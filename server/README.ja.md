@@ -59,9 +59,9 @@ Windows などで Python の名前が `python3` でないときは、先に `PYT
    はじめてのときは、Cloudflare の公式の道具（wrangler）を入れてよいか聞かれるので、`y` を押します。
    ブラウザが開いたら、許可のボタンを押します。
 4. **保管庫（データベース）を作る**：`npx wrangler d1 create minilab`
-   表示された `database_id` の値を、`wrangler.toml` の `PASTE-THE-DATABASE-ID-HERE` と入れかえます。
+   表示された `database_id` の値を、`wrangler.toml` の `database_id` に入れます（このリポジトリには、作者のサーバーの値が入っています）。
 5. **表を作る**：`npx wrangler d1 execute minilab --remote --file schema.sql`
-6. **自分のサイトを登録する**：`wrangler.toml` の `ALLOWED_ORIGINS` を、自分の GitHub Pages のアドレスにします。
+6. **自分のサイトを登録する**：`wrangler.toml` の `ALLOWED_ORIGINS` を、自分の GitHub Pages のアドレスにします（今は作者のサイトのアドレスです）。
    例：`https://your-name.github.io`（後ろにフォルダ名や `/` はつけません）
 7. **動かす**：`npx wrangler deploy`
    `https://psychoacoustics-minilab.（あなたの名前）.workers.dev` のようなアドレスが表示されます。

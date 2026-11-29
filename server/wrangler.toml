@@ -12,10 +12,11 @@ workers_dev = true
 enabled = false
 
 # The database. After `npx wrangler d1 create minilab`, paste the printed database_id here.
+# (The values in this file are those of the author's copy at tsutchy011.github.io; replace them with yours.)
 [[d1_databases]]
 binding = "DB"
 database_name = "minilab"
-database_id = "PASTE-THE-DATABASE-ID-HERE"
+database_id = "6d650dd0-2733-4b1c-8e33-5a8fe05c97a9"
 
 # Once a day (03:17 UTC), delete classes whose time is up, with their results.
 [triggers]
@@ -24,7 +25,7 @@ crons = ["17 3 * * *"]
 [vars]
 # The address of your GitHub Pages site, without a trailing slash.
 # For several sites, separate them with commas.
-ALLOWED_ORIGINS = "https://YOUR-GITHUB-NAME.github.io"
+ALLOWED_ORIGINS = "https://tsutchy011.github.io"
 # "1" also lets pages opened from http://localhost or http://127.0.0.1 use this server (for testing).
 ALLOW_LOCALHOST = "1"
 # Optional limits (these are the defaults):

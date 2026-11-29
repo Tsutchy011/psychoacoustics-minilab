@@ -4,7 +4,8 @@
 //   ""      → the same place as this site (tools/dev-server.mjs on your own computer)
 //   "demo"  → a pretend server inside this browser, for trying the pages (results never leave the browser)
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
-export const API_BASE = LOCAL ? "" : "https://psychoacoustics-minilab.YOUR-SUBDOMAIN.workers.dev";
+// (This is the author's server for tsutchy011.github.io; it answers only that site. Use your own server's address.)
+export const API_BASE = LOCAL ? "" : "https://psychoacoustics-minilab.tsutchy011.workers.dev";
 
 // The folder this file is in is the top of the site (used to build the links students open).
 export const SITE_ROOT = new URL("./", import.meta.url).href;

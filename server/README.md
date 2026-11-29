@@ -55,9 +55,9 @@ Run every command below in a terminal, inside this `server` folder.
    The first time, `npx` asks to download `wrangler` (Cloudflare's official tool). Answer `y`.
    A browser window opens; allow access.
 4. **Make the database:** `npx wrangler d1 create minilab`
-   Copy the `database_id` it prints into `wrangler.toml` (replace `PASTE-THE-DATABASE-ID-HERE`).
+   Copy the `database_id` it prints into `wrangler.toml` (the value there now is the author's server's).
 5. **Make the tables:** `npx wrangler d1 execute minilab --remote --file schema.sql`
-6. **Allow your site:** in `wrangler.toml`, set `ALLOWED_ORIGINS` to your site's address,
+6. **Allow your site:** in `wrangler.toml`, set `ALLOWED_ORIGINS` to your site's address (it now holds the author's),
    for example `https://your-name.github.io` (no path, no slash at the end).
 7. **Start it:** `npx wrangler deploy`
    It prints an address like `https://psychoacoustics-minilab.your-subdomain.workers.dev`.
