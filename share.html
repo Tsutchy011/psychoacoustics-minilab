@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<script>try{if(localStorage.getItem("pc.theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>配布・集計 | 聴覚心理学ミニ実験</title>
@@ -15,9 +16,12 @@
 <div class="wrap wide">
   <header class="bar">
     <a class="crumb" href="./" data-i18n="nav.list"></a>
-    <div class="seg" role="group" aria-label="Language / 言語">
-      <button type="button" data-lang-btn="ja">日本語</button>
-      <button type="button" data-lang-btn="en">English</button>
+    <div class="bar-tools">
+      <button id="themeBtn" class="icon-btn" type="button"></button>
+      <div class="seg" role="group" aria-label="Language / 言語">
+        <button type="button" data-lang-btn="ja">日本語</button>
+        <button type="button" data-lang-btn="en">English</button>
+      </div>
     </div>
   </header>
 

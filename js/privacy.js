@@ -5,6 +5,7 @@ import { t, plain, initLangButtons, lang } from "./i18n.js";
 import { $, el } from "./util.js";
 import { DEMO, fixHomeLinks } from "./api.js";
 import { OPERATOR } from "../config.js";
+import { initThemeButton } from "./theme.js";
 
 function fill() {
   document.title = plain(`${t("privacy.title")} | ${t("site.name")}`);
@@ -21,6 +22,7 @@ function fill() {
 }
 
 initLangButtons();
+initThemeButton($("#themeBtn"));
 fixHomeLinks();
 $("#demoBanner").hidden = !DEMO;
 fill();

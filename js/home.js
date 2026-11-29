@@ -1,15 +1,15 @@
-// Top page: the experiment list (topic tabs and keyword search), the links this browser has shared,
-// and a small "Join with code" box for students whose camera cannot read the QR code.
+// Top page: the experiment list (one section per topic, topic tabs and keyword search), the links this
+// browser has shared, and a small "Join with code" box for students whose camera cannot read the QR code.
 
 import { t, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
 import { $, el, param } from "./util.js";
 import { EXPERIMENTS, TOPICS, pageUrl, byId } from "./experiments.js";
 import { api, DEMO, SID_RE, normalizeCode, mySessions, fixHomeLinks } from "./api.js";
+import { initThemeButton } from "./theme.js";
 import ja from "../locales/ja.js";
 import en from "../locales/en.js";
 
 let cat = "all";        // the topic tab that is on
-let laidOut = 0;        // number of columns the list was last laid out for
 
 function render() {
   document.title = plain(t("site.name"));
@@ -40,13 +40,24 @@ function hay(x) {
 }
 
 function renderCats() {
-  const items = [["all", t("home.all"), EXPERIMENTS.length],
-    ...TOPICS.map(k => [k, t("topic." + k), EXPERIMENTS.filter(x => x.topic === k).length])];
-  $("#cats").replaceChildren(...items.map(([k, label, n]) => el("button", {
+  // Short names and no counts, so that all tabs fit beside the search box (each section heading shows its count).
+  const items = [["all", t("home.all")], ...TOPICS.map(k => [k, t("topic.short." + k)])];
+  $("#cats").replaceChildren(...items.map(([k, label]) => el("button", {
     type: "button", class: "cat", "aria-pressed": String(cat === k),
     onclick: () => { cat = k; renderCats(); renderTopics(); toListTop(); },
-  }, label, el("span", { class: "n", text: t("home.count", { n }) }))));
+  }, label)));
+  const on = $("#cats .cat[aria-pressed='true']");
+  if (on && cat !== "all") on.scrollIntoView({ block: "nearest", inline: "nearest" });
+  fadeCats();
 }
+/** A fade on the side of the tab row that has more tabs out of sight. */
+function fadeCats() {
+  const c = $("#cats"), max = c.scrollWidth - c.clientWidth;
+  c.classList.toggle("more-l", max > 2 && c.scrollLeft > 2);
+  c.classList.toggle("more-r", max > 2 && c.scrollLeft < max - 2);
+}
+$("#cats").addEventListener("scroll", fadeCats, { passive: true });
+addEventListener("resize", fadeCats);
 
 function statusOf(x) {
   if (x.ready) return DEMO ? "ready" : "";
@@ -58,11 +69,11 @@ function card(x) {
   const label = x.collect ? t("home.share") : t("home.shareOnly");
   const canShare = x.collect ? x.ready || DEMO : x.ready;
   const share = canShare
-    ? el("a", { class: "btn primary", href: `share.html#exp=${x.id}`, text: label })
-    : el("span", { class: "btn primary", "aria-disabled": "true", text: label });
+    ? el("a", { class: "btn tint", href: `share.html#exp=${x.id}`, text: label })
+    : el("span", { class: "btn tint", "aria-disabled": "true", text: label });
   const tryIt = x.ready
-    ? el("a", { class: "btn", href: pageUrl(x.id), text: t("home.try") })
-    : el("span", { class: "btn", "aria-disabled": "true", text: t("home.try") });
+    ? el("a", { class: "btn soft", href: pageUrl(x.id), text: t("home.try") })
+    : el("span", { class: "btn soft", "aria-disabled": "true", text: t("home.try") });
   const st = statusOf(x);
   const meta = [t("home.minutes", { n: x.minutes }), t("method." + x.method)];
   if (x.needs !== "earphones") meta.push(t("needs." + x.needs));
@@ -75,48 +86,6 @@ function card(x) {
     el("div", { class: "acts" }, share, tryIt));
 }
 
-/** All ways to give k topics side by side a width of at least 1 column, using at most `cols` columns. */
-function* widths(k, cols) {
-  if (k === 0) { yield []; return; }
-  for (let w = 1; w <= cols - (k - 1); w++) for (const rest of widths(k - 1, cols - w)) yield [w, ...rest];
-}
-
-/**
- * Lay the topics out in rows, keeping their order. Each topic is a block of its cards, `w` columns wide;
- * blocks in one row sit side by side. Choose the plan with the fewest rows of cards (headings count a little),
- * then the fewest empty columns (preferably in the last row), then the fewest empty card places. With 3 columns the full list takes
- * 4 rows of cards: loudness (2 stacked) + frequency (2×2), time + space, then the last three.
- */
-function pack(ns, cols) {
-  const N = ns.length, best = Array(N + 1).fill(null);
-  best[N] = { cost: 0, empty: 0, holes: 0, rows: [] };
-  const better = (a, b) => !b || a.cost < b.cost - 1e-9 || (Math.abs(a.cost - b.cost) < 1e-9 && (a.empty < b.empty || (a.empty === b.empty && a.holes < b.holes)));
-  for (let i = N - 1; i >= 0; i--) {
-    for (let k = 1; k <= cols && i + k <= N; k++) {
-      for (const ws of widths(k, cols)) {
-        if (ws.some((w, j) => w > ns[i + j])) continue;          // never wider than its number of cards
-        const hs = ws.map((w, j) => Math.ceil(ns[i + j] / w));
-        const H = Math.max(...hs), used = ws.reduce((a, b) => a + b, 0), rest = best[i + k];
-        const cand = {
-          cost: H + 0.2 + rest.cost,
-          empty: (cols - used) * H * (i + k < N ? 1 : 0.5) + rest.empty,   // gaps look most natural in the last row
-          holes: ws.reduce((a, w, j) => a + w * H - ns[i + j], 0) + rest.holes,
-          rows: [ws, ...rest.rows],
-        };
-        if (better(cand, best[i])) best[i] = cand;
-      }
-    }
-  }
-  const out = [];
-  best[0].rows.forEach((ws, r) => { let c = 1; for (const w of ws) { out.push({ w, row: r + 1, col: c }); c += w; } });
-  return out;
-}
-
-/** Columns of the list right now: --cols in css/pages.css (1 on phones, 2 on tablets, 3 on a PC). */
-function columnsNow() {
-  return Math.min(3, Math.max(1, Math.round(Number(getComputedStyle($("#topics")).getPropertyValue("--cols")) || 1)));
-}
-
 function renderTopics() {
   const words = norm($("#q").value).split(/\s+/).filter(Boolean);
   const groups = [];
@@ -125,14 +94,12 @@ function renderTopics() {
     const list = EXPERIMENTS.filter(x => x.topic === topic && words.every(w => hay(x).includes(w)));
     if (list.length) groups.push({ topic, list });
   }
-  const cols = (laidOut = columnsNow());
-  const plan = pack(groups.map(g => g.list.length), cols);
-  $("#topics").replaceChildren(...groups.map(({ topic, list }, i) => {
-    const { w, row, col } = plan[i];
-    return el("section", { class: "topic", "aria-labelledby": "h-" + topic, style: `grid-column: ${col} / span ${w}; grid-row: ${row};` },
-      el("h2", { class: "topic-h", id: "h-" + topic }, t("topic." + topic), " ", el("small", { text: t("home.count", { n: list.length }) })),
-      el("div", { class: "cards", style: `grid-template-columns: repeat(${w}, minmax(0, 1fr));` }, list.map(card)));
-  }));
+  // One full-width section per topic; css/pages.css sets 3, 2 or 1 cards across.
+  $("#topics").replaceChildren(...groups.map(({ topic, list }) =>
+    el("section", { class: "topic", "aria-labelledby": "h-" + topic },
+      el("h2", { class: "topic-h", id: "h-" + topic },
+        el("span", { text: t("topic." + topic) }), el("span", { class: "n", text: String(list.length) })),
+      el("div", { class: "cards" }, list.map(card)))));
   $("#noMatch").hidden = groups.length > 0;
 }
 // ---- the tabs follow the page (css: position: sticky) ----
@@ -154,9 +121,6 @@ function toListTop() {
   markStuck();
 }
 
-// The number of columns follows the window width (css/pages.css); lay the blocks out again when it changes.
-let rz = 0;
-addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (columnsNow() !== laidOut) renderTopics(); }, 120); });
 
 // ---------------------------------------------------------------- links shared from this browser
 
@@ -170,7 +134,7 @@ function renderMine() {
       el("div", { class: "stack tight" },
         el("span", { class: "what", text: (s.title ? s.title + " · " : "") + t(`exp.${s.exp}.title`) }),
         el("span", { class: "when", text: `${when} · ${t("home.code")} ${s.sid} · ${t("home.daysLeft", { n: left })}` })),
-      el("a", { class: "btn", href: `share.html#open=${s.sid}`, text: t("home.openMine") }));
+      el("a", { class: "btn soft", href: `share.html#open=${s.sid}`, text: t("home.openMine") }));
   }));
 }
 // Keep the list fresh when the teacher comes back to this tab.
@@ -248,6 +212,7 @@ $("#joinForm").addEventListener("submit", async ev => {
 // ---------------------------------------------------------------- start
 
 initLangButtons();
+initThemeButton($("#themeBtn"));
 fixHomeLinks();
 $("#demoBanner").hidden = !DEMO;
 render();

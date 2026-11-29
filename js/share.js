@@ -7,6 +7,7 @@
 import { t, tIn, lang, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
 import { $, el, param, copyText, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
 import { api, DEMO, HOME, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, updateSession, forgetSession, fixHomeLinks } from "./api.js";
+import { initThemeButton } from "./theme.js";
 import { byId, loadSpec, pageUrl } from "./experiments.js";
 import { resultRegex } from "./formats.js";
 import { summarize, collectTable, fmt } from "./stats.js";
@@ -629,6 +630,7 @@ $("#pasteGo").addEventListener("click", () => {
 
 // ---------------------------------------------------------------- start (after every declaration above)
 initLangButtons();
+initThemeButton($("#themeBtn"));
 fixHomeLinks();
 $("#demoBanner").hidden = !DEMO;
 addEventListener("hashchange", route);
@@ -636,5 +638,6 @@ addEventListener("langchange", () => { refreshTexts(); draw(); });
 let rz = 0;
 addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(draw, 150); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", draw);
+addEventListener("themechange", draw);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.view === "live") poll(true); });
 route();

@@ -1,17 +1,29 @@
 /* Psychoacoustics Minilab: design tokens.
    Layout idea: a quiet classroom lab bench. White work cards on a cool grey ground,
    navy for headings and the one main button on each screen, orange only for class results.
-   Colours follow the instructor's slide style (navy #1E3A8A, orange #E04B0B, blue #0070C0). */
+   Colours follow the instructor's slide style (navy #1E3A8A, orange #E04B0B, blue #0070C0).
+   Light is the default on every device, because it reads best on classroom projectors and in bright rooms;
+   the moon button in the header switches to dark (js/theme.js keeps the choice in this browser).
+   Areas are told apart by the step from --bg to --paper and a faint shadow; --hair is the barely-there edge
+   of cards, --line the clearer edge of inputs and tables. */
 :root {
-  --bg: #F3F5F9;
+  --bg: #EEF2F7;
   --paper: #FFFFFF;
-  --ink: #1F2937;
-  --muted: #5A6474;
+  --ink: #1A2230;
+  --muted: #556070;
+  --faint: #7A8596;
+  --hair: rgba(15, 23, 42, 0.07);
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-hover: 0 2px 4px rgba(15, 23, 42, 0.06), 0 8px 20px rgba(15, 23, 42, 0.08);
+  --pill: #E3E8F0;
+  --pill-hover: #D6DDE8;
   --line: #CBD5E1;
   --soft: #EDF1F6;
   --navy: #1E3A8A;
   --navy-hover: #172E6E;
   --on-navy: #FFFFFF;
+  --navy-soft: #E6ECFA;
+  --navy-soft-hover: #D5DFF7;
   --accent: #E04B0B;
   --accent-soft: #FCE6DB;
   --blue: #0070C0;
@@ -43,46 +55,24 @@
   --tap: 44px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #10151D;
-    --paper: #18202B;
-    --ink: #E6EAF0;
-    --muted: #A2ACBA;
-    --line: #334052;
-    --soft: #1F2835;
-    --navy: #A9BEFF;
-    --navy-hover: #C4D2FF;
-    --on-navy: #0E1420;
-    --accent: #FF7A45;
-    --accent-soft: #3A2218;
-    --blue: #55AEEA;
-    --dot: #6B7A8F;
-    --ok: #5BD68A;
-    --ok-soft: #173225;
-    --warn: #F2B354;
-    --warn-soft: #3A2C14;
-    --err: #FF8A8A;
-    --err-soft: #3B1C1C;
-    --focus: #FF9A57;
-    --chart-bg: #141B25;
-    --grid: #273242;
-    --shade: rgba(0, 0, 0, 0.7);
-    --qr-bg: #FFFFFF;
-    --qr-fg: #101418;
-    color-scheme: dark;
-  }
-}
 :root[data-theme="dark"] {
-  --bg: #10151D;
-  --paper: #18202B;
-  --ink: #E6EAF0;
-  --muted: #A2ACBA;
-  --line: #334052;
-  --soft: #1F2835;
+  --bg: #0D1218;
+  --paper: #1A222E;
+  --ink: #E8ECF2;
+  --muted: #A4AEBC;
+  --faint: #7E8999;
+  --hair: rgba(255, 255, 255, 0.06);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.4), 0 8px 22px rgba(0, 0, 0, 0.35);
+  --pill: #222C3A;
+  --pill-hover: #2C3849;
+  --line: #354255;
+  --soft: #212A37;
   --navy: #A9BEFF;
   --navy-hover: #C4D2FF;
   --on-navy: #0E1420;
+  --navy-soft: rgba(169, 190, 255, 0.13);
+  --navy-soft-hover: rgba(169, 190, 255, 0.22);
   --accent: #FF7A45;
   --accent-soft: #3A2218;
   --blue: #55AEEA;

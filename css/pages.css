@@ -1,78 +1,99 @@
 /* Page layouts: top page, share page, experiment pages. */
 
 /* ---- top page ---- */
-.hero { display: flex; flex-direction: column; gap: 0.5rem; padding-top: 0.6rem; }
+.hero { display: flex; flex-direction: column; gap: 0.45rem; padding-top: 0.4rem; }
 .hero h1 { font-size: clamp(1.5rem, 1.1rem + 1.6vw, var(--step-4)); }
-.hero .how { font-size: var(--step-0); background: var(--paper); border: 1px solid var(--line); border-left: 5px solid var(--focus); border-radius: var(--radius-sm); padding: 0.6rem 1rem; max-width: 52rem; }
+/* How to hand out: one quiet line with an icon, not a boxed notice */
+.hero .how { display: flex; align-items: flex-start; gap: 0.5rem; margin-top: 0.2rem; font-size: 0.875rem; line-height: 1.7; color: var(--muted); }
+.hero .how svg { flex: none; width: 1.05rem; height: 1.05rem; margin-top: 0.22rem; fill: none; stroke: var(--navy); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.hero .how b { color: var(--ink); font-weight: 700; }
 
 .mine-card { padding: 0.8rem 1.1rem; gap: 0.3rem; }
 .mine { list-style: none; padding: 0; gap: 0; }
-.mine li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.3rem 1rem; align-items: center; padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
+.mine li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.3rem 1rem; align-items: center; padding: 0.45rem 0; border-bottom: 1px solid var(--hair); }
 .mine li:last-child { border-bottom: 0; }
 .mine .when { font-size: var(--step--1); color: var(--muted); font-variant-numeric: tabular-nums; }
 .mine .what { font-weight: 700; }
 
-/* Topic tabs and keyword search. The tabs follow the page like a header (sticky) while the list is on
-   screen; on phones only the row of tabs follows, and the search box scrolls away above it. */
-.list { display: flex; flex-direction: column; gap: 1rem; }
+/* Filter bar: the search box on the left and the topic tabs beside it, in one line; the tabs slide sideways
+   when they do not fit (with a fade at the edge), and drop to a line of their own on narrow screens.
+   The bar follows the page like a header while the list is on screen; on phones only the tabs follow. */
+.list { display: flex; flex-direction: column; gap: 1.6rem; }
 .filters {
-  display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: center;
+  display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center;
   position: sticky; top: 0; z-index: 15; background: var(--bg);
   padding-block: 0.6rem; margin-block: -0.6rem; border-bottom: 1px solid transparent;
 }
-.list.stuck .filters { border-bottom-color: var(--line); box-shadow: 0 8px 14px -12px rgba(15, 23, 42, 0.45); }
-.cats { display: flex; flex-wrap: wrap; gap: 0.4rem; flex: 1 1 36rem; min-width: 0; }
-.cat {
-  appearance: none; display: inline-flex; align-items: baseline; gap: 0.3rem; cursor: pointer;
-  font: inherit; font-size: var(--step--1); line-height: 1.3; padding: 0.4rem 0.8rem; min-height: 2.25rem;
-  border: 1.5px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); white-space: nowrap;
+.list.stuck .filters { border-bottom-color: var(--hair); box-shadow: 0 10px 16px -14px rgba(15, 23, 42, 0.35); }
+.search { position: relative; flex: 0 1 21.75rem; min-width: min(100%, 18rem); }
+.search svg { position: absolute; left: 0.75rem; top: 50%; width: 1rem; height: 1rem; transform: translateY(-50%); fill: none; stroke: var(--faint); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.search input { padding-left: 2.25rem; min-height: 2.5rem; font-size: 0.875rem; border: 1px solid var(--hair); background: var(--paper); box-shadow: var(--shadow); border-radius: 999px; }
+.search input::placeholder { color: var(--faint); }
+.search input:focus-visible { border-color: var(--navy); outline-offset: 1px; }
+/* Touch screens: typed text at 16 px, or iPhones zoom in on the box; only the hint is smaller, so it fits */
+@media (pointer: coarse) {
+  .search input { font-size: 1rem; padding-left: 2.1rem; padding-right: 0.6rem; }
+  .search input::placeholder { font-size: 0.8125rem; }
 }
-.cat .n { color: var(--muted); font-variant-numeric: tabular-nums; }
-.cat:hover { border-color: var(--navy); }
-.cat[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: var(--on-navy); font-weight: 700; }
-.cat[aria-pressed="true"] .n { color: var(--on-navy); }
-.search { position: relative; flex: 0 1 22rem; min-width: min(100%, 16rem); }
-.search svg { position: absolute; left: 0.7rem; top: 50%; width: 1.05rem; height: 1.05rem; transform: translateY(-50%); fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
-.search input { padding-left: 2.2rem; }
+.cats { display: flex; flex-wrap: nowrap; gap: 0.35rem; flex: 1 1 26rem; min-width: 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.cats::-webkit-scrollbar { display: none; }
+.cats.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }
+.cats.more-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); }
+.cats.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
+.cat {
+  appearance: none; flex: none; display: inline-flex; align-items: baseline; gap: 0.35rem; cursor: pointer;
+  font: inherit; font-size: 0.8125rem; line-height: 1.3; padding: 0.45rem 0.8rem; min-height: 2.25rem;
+  border: 0; border-radius: 999px; background: var(--pill); color: var(--muted); white-space: nowrap;
+}
+.cat .n { color: var(--faint); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.cat:hover { background: var(--pill-hover); color: var(--ink); }
+.cat[aria-pressed="true"] { background: var(--navy); color: var(--on-navy); font-weight: 700; }
+.cat[aria-pressed="true"] .n { color: var(--on-navy); opacity: 0.75; }
 @media (max-width: 40rem) {
-  /* Phones: one scrolling row of tabs instead of five rows; only this row follows the page */
+  /* Phones: the search box above, then one sliding row of tabs that alone follows the page */
+  .list { gap: 1rem; }
   .filters { display: contents; }
   .search { order: -1; flex: none; }
   .cats {
-    flex: none; align-items: center; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px;
+    flex: none; align-items: center; margin-inline: -16px; padding-inline: 16px;
     position: sticky; top: 0; z-index: 15; background: var(--bg); padding-block: 0.5rem; margin-block: -0.5rem;
     border-bottom: 1px solid transparent;
   }
-  .cats::-webkit-scrollbar { display: none; }
-  .list.stuck .cats { border-bottom-color: var(--line); box-shadow: 0 8px 14px -12px rgba(15, 23, 42, 0.45); }
+  .list.stuck .cats { border-bottom-color: var(--hair); box-shadow: 0 10px 16px -14px rgba(15, 23, 42, 0.35); }
 }
 
-/* The list: 1 column on phones, 2 on tablets, 3 on a PC. js/home.js places each topic's block of cards
-   (grid-column and grid-row), so that small topics share a row and the list stays short. */
-.topics { --cols: 1; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 1.3rem 1rem; align-items: start; }
-.topic { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
-.topic .cards { display: grid; gap: 1rem; }
-@media (min-width: 40rem) { .topics { --cols: 2; } }
-@media (min-width: 60rem) { .topics { --cols: 3; } }
-.topic-h { font-size: var(--step-1); color: var(--navy); display: flex; align-items: baseline; gap: 0.35rem; padding-bottom: 0.25rem; border-bottom: 1px solid var(--line); }
-.topic-h small { font-size: var(--step--1); color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* The list: one full-width section per topic, stacked; inside, 3 cards across on a PC, 2 on tablets, 1 on phones */
+.topics { display: flex; flex-direction: column; gap: 2.25rem; padding-top: 0.4rem; }
+.topic { display: flex; flex-direction: column; gap: 0.85rem; min-width: 0; }
+.topic-h { display: flex; align-items: center; gap: 0.6rem; font-size: 1.0625rem; font-weight: 700; color: var(--ink); line-height: 1.4; }
+.topic-h::before { content: ""; flex: none; width: 4px; height: 1.15em; border-radius: 2px; background: var(--navy); }
+.topic-h::after { content: ""; flex: 1 1 1rem; height: 1px; background: var(--hair); }
+.topic-h .n { flex: none; padding: 0 0.5rem; border-radius: 999px; background: var(--pill); color: var(--muted); font-size: 0.75rem; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.cards { --cols: 1; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 1rem; }
+@media (min-width: 40rem) { .cards { --cols: 2; } }
+@media (min-width: 60rem) { .cards { --cols: 3; } }
 
-.xcard { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.85rem 1rem 0.9rem; display: grid; grid-template-rows: auto 1fr auto auto; gap: 0.4rem; min-width: 0; height: 100%; }
+/* A card: the title leads; the description, then the small facts, are quieter; the two buttons share the foot */
+.xcard {
+  background: var(--paper); border: 1px solid var(--hair); border-radius: 12px; box-shadow: var(--shadow);
+  padding: 18px 20px; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; transition: box-shadow 0.15s;
+}
+.xcard:hover { box-shadow: var(--shadow-hover); }
 .xcard-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }
-.xcard h3 { font-size: var(--step-1); color: var(--ink); line-height: 1.4; }
-.xcard .desc { font-size: var(--step-0); color: var(--muted); line-height: 1.6; }
-.xcard .meta { display: flex; flex-wrap: wrap; gap: 0 0.45rem; font-size: var(--step--1); color: var(--muted); }
-.xcard .meta span + span::before { content: "·"; margin-right: 0.45rem; }
-.xcard .acts { display: flex; gap: 0.5rem; margin-top: 0.15rem; }
-.xcard .acts .btn { min-height: 2.5rem; padding: 0.3rem 0.9rem; }
-.xcard .acts .btn.primary { flex: 1 1 auto; }
-.xcard.wip { background: var(--soft); }
-.badge { flex: none; display: inline-flex; align-items: center; margin-top: 0.15rem; padding: 0 0.5rem; border-radius: 999px; border: 1px solid currentColor; font-size: 0.75rem; font-weight: 700; line-height: 1.6; white-space: nowrap; }
+.xcard h3 { font-size: 1.0625rem; font-weight: 700; color: var(--ink); line-height: 1.45; }
+.xcard .desc { font-size: 0.875rem; color: var(--muted); line-height: 1.65; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.xcard .meta { display: flex; flex-wrap: wrap; gap: 0 0.4rem; margin-top: auto; padding-top: 0.2rem; font-size: 0.8125rem; color: var(--faint); }
+.xcard .meta span + span::before { content: "·"; margin-right: 0.4rem; }
+.xcard .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.55rem; }
+.xcard .acts .btn { min-height: 2.25rem; padding: 0.25rem 0.75rem; font-size: 0.875rem; border-radius: 8px; }
+@media (pointer: coarse) { .xcard .acts .btn { min-height: 2.5rem; } }
+.xcard.wip { background: var(--soft); box-shadow: none; }
+.badge { flex: none; display: inline-flex; align-items: center; margin-top: 0.2rem; padding: 0 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; line-height: 1.6; white-space: nowrap; }
 .badge.ready { color: var(--ok); background: var(--ok-soft); }
 .badge.demo { color: var(--warn); background: var(--warn-soft); }
-.badge.wip { color: var(--muted); background: var(--paper); }
+.badge.wip { color: var(--muted); background: var(--pill); }
 
-footer.site { border-top: 1px solid var(--line); padding-top: 1rem; font-size: var(--step--1); color: var(--muted); display: flex; flex-direction: column; gap: 0.4rem; }
+footer.site { border-top: 1px solid var(--hair); padding-top: 1rem; font-size: var(--step--1); color: var(--muted); display: flex; flex-direction: column; gap: 0.4rem; }
 
 /* ---- share page ---- */
 .start { max-width: 52rem; }

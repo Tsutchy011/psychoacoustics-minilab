@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<script>try{if(localStorage.getItem("pc.theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>聴覚心理学ミニ実験</title>
@@ -20,6 +21,7 @@
     </a>
     <div class="bar-tools">
       <button id="joinBtn" class="btn pill" type="button" aria-haspopup="dialog" data-i18n="home.join"></button>
+      <button id="themeBtn" class="icon-btn" type="button"></button>
       <div class="seg" role="group" aria-label="Language / 言語">
         <button type="button" data-lang-btn="ja">日本語</button>
         <button type="button" data-lang-btn="en">English</button>
@@ -37,7 +39,7 @@
   <section class="hero">
     <h1 data-i18n="home.title">聴覚心理学ミニ実験・クラス集計ツール</h1>
     <p class="lead" data-i18n="home.lead"></p>
-    <p class="how" data-i18n-html="home.how"></p>
+    <p class="how"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="5.5" height="5.5" rx="1"/><rect x="12" y="2.5" width="5.5" height="5.5" rx="1"/><rect x="2.5" y="12" width="5.5" height="5.5" rx="1"/><path d="M12 12h2.2v2.2H12zM15.3 15.3h2.2v2.2h-2.2zM12 16.4v1.1M16.4 12h1.1"/></svg><span data-i18n-html="home.how"></span></p>
   </section>
 
   <section id="mine" class="card mine-card" hidden>
@@ -48,12 +50,12 @@
   <section class="list" aria-labelledby="listHead">
     <h2 id="listHead" class="sr-only" data-i18n="home.listLabel"></h2>
     <div class="filters">
-      <div id="cats" class="cats" role="group" data-i18n-attr="aria-label:home.catLabel"></div>
       <label class="search">
         <span class="sr-only" data-i18n="home.search"></span>
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg>
         <input id="q" type="search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:home.searchPh">
       </label>
+      <div id="cats" class="cats" role="group" data-i18n-attr="aria-label:home.catLabel"></div>
     </div>
     <div id="topics" class="topics"></div>
     <p id="noMatch" class="muted" hidden data-i18n="home.noMatch"></p>
