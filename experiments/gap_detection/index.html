@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>ギャップ検知閾の測定 | 聴覚心理学ミニ実験</title>
+<link rel="stylesheet" href="../../css/tokens.css">
+<link rel="stylesheet" href="../../css/base.css">
+<link rel="stylesheet" href="../../css/pages.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body class="student">
+<div class="wrap narrow">
+  <header class="bar">
+    <a class="crumb" href="../../" data-i18n="nav.list"></a>
+    <div class="seg" role="group" aria-label="Language / 言語">
+      <button type="button" data-lang-btn="ja">日本語</button>
+      <button type="button" data-lang-btn="en">English</button>
+    </div>
+  </header>
+  <p id="demoBanner" class="banner demo" hidden><span data-i18n="demo.bannerStudent"></span> <span id="demoBack"></span></p>
+  <p id="classBanner" class="banner class" hidden></p>
+
+  <section class="xhead">
+    <p class="eyebrow" data-i18n="topic.time"></p>
+    <h1 data-i18n="exp.gap_detection.title"></h1>
+    <p class="lead" data-i18n="exp.gap_detection.lead"></p>
+    <p data-i18n-html="gap_detection.page.how"></p>
+    <p class="hint" data-i18n-html="gap_detection.page.note"></p>
+    <p class="note-warn" data-i18n-html="gap_detection.page.warn"></p>
+  </section>
+
+  <section class="step" id="step1">
+    <h2><span class="no">1</span><span data-i18n="gap_detection.step1.title"></span></h2>
+    <p data-i18n-html="gap_detection.step1.text"></p>
+    <div class="row"><button class="btn" id="testBtn" type="button" data-i18n="gap_detection.step1.play"></button></div>
+  </section>
+
+  <section class="step" id="step2">
+    <h2><span class="no">2</span><span data-i18n="gap_detection.step2.title"></span></h2>
+    <p data-i18n-html="gap_detection.step2.text"></p>
+    <div class="conds" id="conds" role="group" data-i18n-attr="aria-label:gap_detection.conds.aria"></div>
+    <div class="row">
+      <button class="btn primary" id="startBtn" type="button" data-i18n="gap_detection.start"></button>
+      <button class="btn" id="abortBtn" type="button" data-i18n="gap_detection.abort" disabled></button>
+    </div>
+    <div id="restartAsk" class="confirm" hidden>
+      <span id="restartText"></span>
+      <button id="restartYes" class="btn primary" type="button" data-i18n="gap_detection.restartYes"></button>
+      <button id="restartNo" class="btn" type="button" data-i18n="share.cancel"></button>
+    </div>
+    <div class="ab">
+      <button class="btn" id="ansA" type="button" disabled>A<small data-i18n="gap_detection.ansA"></small></button>
+      <button class="btn" id="ansB" type="button" disabled>B<small data-i18n="gap_detection.ansB"></small></button>
+    </div>
+    <p class="feedback" id="feedback" aria-live="polite"></p>
+    <p class="progress" id="progress"></p>
+    <p class="status" id="tStatus" aria-live="polite"></p>
+  </section>
+
+  <section class="step" id="step3">
+    <h2><span class="no">3</span><span data-i18n="gap_detection.step3.title"></span></h2>
+    <p data-i18n="gap_detection.step3.text"></p>
+    <div class="conds" id="plotConds" role="group" data-i18n-attr="aria-label:gap_detection.plotConds.aria"></div>
+    <div class="chart" id="plot" role="img" data-i18n-attr="aria-label:gap_detection.plot.aria"></div>
+    <div class="tablewrap">
+      <table class="tbl" id="table">
+        <thead><tr><th data-i18n="gap_detection.th.cond"></th><th data-i18n="gap_detection.th.thr"></th><th data-i18n="gap_detection.th.n"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="send"></div>
+    <div class="row"><button class="btn" id="clearBtn" type="button" data-i18n="gap_detection.clear"></button></div>
+    <div id="clearAsk" class="confirm" hidden>
+      <span data-i18n="gap_detection.clearAsk"></span>
+      <button id="clearYes" class="btn danger solid" type="button" data-i18n="gap_detection.clearYes"></button>
+      <button id="clearNo" class="btn" type="button" data-i18n="share.cancel"></button>
+    </div>
+    <p class="status" id="rStatus" aria-live="polite"></p>
+  </section>
+
+  <p class="hint" data-i18n-html="gap_detection.about"></p>
+  <p class="hint" data-i18n-html="gap_detection.ref"></p>
+  <footer class="site"><p data-i18n="exp.footer"></p></footer>
+</div>
+</body>
+</html>

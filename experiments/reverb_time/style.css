@@ -1,0 +1,19 @@
+/* Reverberation-time page: input level bar, recording prompt, the result in large type, the chart legend
+   and the notes column of the list. Colours from css/tokens.css (the chart itself uses the same tokens). */
+.rt-meter { height: 10px; background: var(--soft); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.rt-meter span { display: block; height: 100%; width: 0; background: var(--accent); }
+.rt-prompt { font-size: var(--step-1); font-weight: 700; min-height: 1.8em; }
+.rt-prompt.go { color: var(--accent); font-size: var(--step-2); }
+
+.rt-big { font-size: 2.2rem; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; line-height: 1.3; }
+.rt-big .lbl { display: block; font-size: var(--step-0); color: var(--muted); }
+.rt-big .num { white-space: nowrap; }
+
+.rt-legend { display: flex; flex-wrap: wrap; gap: 0.1rem 1rem; font-size: var(--step--1); color: var(--muted); }
+.rt-legend i { display: inline-block; width: 20px; height: 0; border-top: 3px solid var(--accent); vertical-align: middle; margin-right: 0.35rem; }
+.rt-legend i.fit { border-top: 2px dashed var(--blue); }
+.rt-legend i.env { border-top: 1.5px solid var(--dot); }
+.rt-legend i.noise { border-top: 2px dotted var(--muted); }
+
+.tbl th.memo, .tbl td.memo { text-align: left; white-space: normal; color: var(--muted); font-size: var(--step--1); }
+.tbl tr.mean td { font-weight: 700; border-top: 2px solid var(--line); }

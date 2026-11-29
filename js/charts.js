@@ -1,0 +1,310 @@
+// Class charts as SVG strings. Ported from the class version (exp_class.html, 2026-11-27):
+// xy (conditions on a number axis), cat (conditions as items), and the presented × answered matrix.
+// Colours come from a palette: on screen it is read from the CSS tokens; saved images use LIGHT.
+
+import { erbN, signed, fmt, conds, catLabel } from "./stats.js";
+
+const FONT = "Hiragino Sans, Hiragino Kaku Gothic ProN, Yu Gothic UI, Meiryo, Noto Sans JP, system-ui, sans-serif";
+const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+export const LIGHT = {
+  chartBg: "#FBFCFE", line: "#CBD5E1", grid: "#E4E9F0", ink: "#1F2937", muted: "#5A6474",
+  accent: "#E04B0B", accentSoft: "#F8D5C4", blue: "#0070C0", dot: "#94A3B8", gray: "#6B7280",
+};
+
+/** The palette of the current theme, read from the CSS tokens. */
+export function palette() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name, fb) => (cs.getPropertyValue(name).trim() || fb);
+  return {
+    chartBg: v("--chart-bg", LIGHT.chartBg), line: v("--line", LIGHT.line), grid: v("--grid", LIGHT.grid),
+    ink: v("--ink", LIGHT.ink), muted: v("--muted", LIGHT.muted), accent: v("--accent", LIGHT.accent),
+    accentSoft: v("--accent-soft", LIGHT.accentSoft), blue: v("--blue", LIGHT.blue), dot: v("--dot", LIGHT.dot),
+    gray: v("--muted", LIGHT.gray),
+  };
+}
+
+const niceLog = (lo, hi) => {
+  const out = [];
+  for (let p = Math.floor(Math.log10(lo)); p <= Math.ceil(Math.log10(hi)); p++) {
+    for (const k of [1, 2, 5]) { const v = k * Math.pow(10, p); if (v >= lo * 0.999 && v <= hi * 1.001) out.push(v); }
+  }
+  return out;
+};
+
+/** The class chart. `recs` are parsed results, `st` comes from summarize(). */
+export function chartSvg(recs, st, spec, { width = 700, t, pal = LIGHT } = {}) {
+  const ch = spec.chart;
+  const W = Math.max(300, Math.min(760, Math.round(width))), nar = W < 460;
+  const H = nar ? 340 : 420, m = { l: nar ? 50 : 64, r: nar ? 14 : 22, t: nar ? 18 : 22, b: nar ? 74 : 78 };
+  const fT = 12, fA = 13, fN = 11;
+  const plotS = ch.series.filter(s => s.plot !== false);
+  const col = c => pal[c] || c;
+
+  // Value range (the measured value; on the horizontal axis when swap is set)
+  let vals = [];
+  recs.forEach(r => plotS.forEach(s => { if (r[s.id]) Object.values(r[s.id]).forEach(v => { if (isFinite(v)) vals.push(v); }); }));
+  if (ch.type === "cat") ch.cats.forEach(c => { if (c.ref) vals.push(c.ref); });
+  if (ch.fixed) vals.push(...Object.values(ch.fixed));
+  if (ch.ref) ch.xs.forEach(x => vals.push(ch.ref.f(x)));
+  const log = ch.yScale === "log";
+  if (log) vals = vals.filter(v => v > 0);
+  if (!vals.length) vals = log ? [1, 10] : [0, 10];
+  const niceStep = span => [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(k => span / k <= 8) || 2000;
+  let lo, hi, step;
+  if (ch.yRange) { [lo, hi] = ch.yRange; step = niceStep(hi - lo); }
+  else if (log) {
+    lo = Math.pow(10, Math.floor(Math.log10(Math.min(...vals)) * 2) / 2);
+    hi = Math.pow(10, Math.ceil(Math.log10(Math.max(...vals)) * 2) / 2);
+  } else {
+    lo = ch.zero === false ? Math.min(...vals) : Math.min(0, ...vals);
+    hi = ch.zero === false ? Math.max(...vals) : Math.max(10, ...vals);
+    const span = (hi - lo) || 10;
+    step = niceStep(span * 1.1);
+    lo = Math.floor((lo - span * 0.05) / step) * step;
+    hi = Math.ceil((hi + span * 0.05) / step) * step;
+  }
+  const vT = log ? (v => Math.log(v)) : (v => v);
+  let cPos;
+  if (ch.type === "cat") { const n = ch.cats.length; cPos = x => (ch.cats.findIndex(c => c.id === x) + 0.5) / n; }
+  else {
+    const tf = ch.xScale === "log" ? Math.log : ch.xScale === "erb" ? erbN : (v => v);
+    const [a, b] = ch.xScale === "erb" ? ch.xRange : ch.xRange.map(tf);
+    cPos = x => (tf(x) - a) / (b - a);
+  }
+  const vPos = v => (vT(v) - vT(lo)) / (vT(hi) - vT(lo));
+  const clampV = v => Math.min(hi, Math.max(lo, v));
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const P = (c, v) => (ch.swap ? [m.l + vPos(v) * pw, m.t + (1 - cPos(c)) * ph] : [m.l + cPos(c) * pw, m.t + (1 - vPos(v)) * ph]);
+
+  let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" role="img">`;
+  s += `<rect x="0" y="0" width="${W}" height="${H}" fill="${pal.chartBg}"/>`;
+  s += `<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="${pal.chartBg}" stroke="${pal.line}"/>`;
+  const vTicks = log ? niceLog(lo, hi) : (() => { const o = []; for (let v = lo; v <= hi + 1e-9; v += step) o.push(+v.toFixed(6)); return o; })();
+  for (const v of vTicks) {
+    const lab = log ? (v >= 1 ? String(v) : String(+v.toPrecision(1))) : (lo < 0 ? signed(v) : String(v));
+    if (ch.swap) {
+      const [x] = P(ch.xs[0], v);
+      s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${m.t + ph}" stroke="${pal.grid}"/>`;
+      s += `<text x="${x}" y="${m.t + ph + fT + 6}" font-size="${fT}" text-anchor="middle" fill="${pal.muted}">${lab}</text>`;
+    } else {
+      const [, y] = P(conds(ch)[0], v);
+      s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${y}" y2="${y}" stroke="${!log && v === 0 ? pal.dot : pal.grid}"/>`;
+      s += `<text x="${m.l - 8}" y="${y + fT * 0.35}" font-size="${fT}" text-anchor="end" fill="${pal.muted}">${lab}</text>`;
+    }
+  }
+  const cTicks = ch.type === "cat" ? ch.cats.map(c => ({ id: c.id, label: catLabel(c, t) }))
+    : (ch.xTicks || ch.xs).map(x => ({ id: x, label: ch.xTick ? ch.xTick(x) : x }));
+  for (const c of cTicks) {
+    if (ch.swap) {
+      const [, y] = P(c.id, lo);
+      s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${y}" y2="${y}" stroke="${pal.grid}"/>`;
+      s += `<text x="${m.l - 8}" y="${y + fT * 0.35}" font-size="${fT}" text-anchor="end" fill="${pal.muted}">${esc(c.label)}</text>`;
+    } else {
+      const [x] = P(c.id, lo);
+      if (ch.type !== "cat") s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${m.t + ph}" stroke="${pal.grid}"/>`;
+      String(c.label).split("\n").forEach((ln, k) => {
+        s += `<text x="${x}" y="${m.t + ph + fT + 6 + k * (fT + 3)}" font-size="${fT}" text-anchor="middle" fill="${pal.muted}">${esc(ln)}</text>`;
+      });
+    }
+  }
+  if (ch.mark) {
+    const [x] = P(ch.mark.x, lo);
+    s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${m.t + ph}" stroke="${pal.accent}" stroke-dasharray="4 4" opacity=".55"/>`;
+    s += `<text x="${x + 6}" y="${m.t + fN + 4}" font-size="${fN}" fill="${pal.accent}">${esc(t(ch.mark.label))}</text>`;
+  }
+  if (ch.hline) {
+    const [, y] = P(conds(ch)[0], ch.hline.v);
+    s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${y}" y2="${y}" stroke="${pal.dot}" stroke-dasharray="4 4"/>`;
+    s += `<text x="${m.l + pw - 6}" y="${y - 6}" font-size="${fN}" text-anchor="end" fill="${pal.muted}">${esc(t(ch.hline.label))}</text>`;
+  }
+  if (ch.ref) {
+    const pts = [];
+    for (let x = ch.xRange[0]; x <= ch.xRange[1] + 1e-9; x += (ch.xRange[1] - ch.xRange[0]) / 40) {
+      const v = ch.ref.f(x);
+      if (v >= lo && v <= hi) pts.push(P(x, v));
+    }
+    s += `<polyline fill="none" stroke="${pal.dot}" stroke-width="2" stroke-dasharray="6 5" points="${pts.map(p => p.join(",")).join(" ")}"/>`;
+  }
+
+  if (ch.type === "cat") {
+    const bw = pw / ch.cats.length;
+    for (const sr of plotS) for (const r of st[sr.id]) {
+      const [cx] = P(r.x, lo);
+      if (ch.bars && r.v != null) {
+        const [, y] = P(r.x, r.v), [, y0] = P(r.x, lo);
+        s += `<rect x="${cx - bw * 0.28}" y="${y}" width="${bw * 0.56}" height="${Math.max(0, y0 - y)}" fill="${pal.accentSoft}"/>`;
+      }
+      if (r.ref) {
+        const [, y] = P(r.x, r.ref);
+        s += `<line x1="${cx - bw * 0.34}" x2="${cx + bw * 0.34}" y1="${y}" y2="${y}" stroke="${pal.blue}" stroke-width="2" stroke-dasharray="5 4"/>`;
+      }
+      // One dot per person, spread sideways by order (not random, so redraws do not move them)
+      recs.forEach((rec, k) => {
+        const v = rec[sr.id] && rec[sr.id][r.x];
+        if (v == null || !isFinite(v) || (log && !(v > 0))) return;
+        const jit = ((k * 0.6180339887) % 1 - 0.5) * bw * 0.44;
+        const [, y] = P(r.x, clampV(v));
+        s += `<circle cx="${cx + jit}" cy="${y}" r="4" fill="${col(sr.color)}" fill-opacity=".3"/>`;
+      });
+      if (r.ciLo != null) {
+        const [, y1] = P(r.x, clampV(r.ciLo)), [, y2] = P(r.x, clampV(r.ciHi)), cap = bw * 0.07;
+        s += `<line x1="${cx}" x2="${cx}" y1="${y1}" y2="${y2}" stroke="${pal.ink}" stroke-width="2"/>`
+          + `<line x1="${cx - cap}" x2="${cx + cap}" y1="${y1}" y2="${y1}" stroke="${pal.ink}" stroke-width="2"/>`
+          + `<line x1="${cx - cap}" x2="${cx + cap}" y1="${y2}" y2="${y2}" stroke="${pal.ink}" stroke-width="2"/>`;
+      }
+      if (r.v != null) {
+        const [, y] = P(r.x, r.v);
+        s += `<line x1="${cx - bw * 0.3}" x2="${cx + bw * 0.3}" y1="${y}" y2="${y}" stroke="${pal.ink}" stroke-width="3"/>`;
+        s += `<text x="${cx + bw * 0.32}" y="${y + fN * 0.35}" font-size="${fN + 1}" fill="${pal.ink}" font-weight="700">${fmt(r.v)}${ch.unit === "%" ? "%" : ""}</text>`;
+      }
+    }
+  } else {
+    plotS.forEach((sr, si) => {
+      const c = col(sr.color);
+      for (const rec of recs) {
+        const o = Object.assign({}, ch.fixed || {}, rec[sr.id] || {});
+        const pts = Object.keys(o).map(Number).filter(x => isFinite(o[x]) && (!log || o[x] > 0)).sort((a, b) => a - b)
+          .map(x => P(x, clampV(o[x])));
+        if (pts.length > 1) s += `<polyline fill="none" stroke="${c}" stroke-opacity=".18" stroke-width="1.5" points="${pts.map(p => p.join(",")).join(" ")}"/>`;
+        for (const p of pts) s += `<circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="${c}" fill-opacity=".3"/>`;
+      }
+      const off = plotS.length > 1 ? (si - (plotS.length - 1) / 2) * 7 : 0;
+      for (const r of st[sr.id]) {
+        if (r.ciLo == null) continue;
+        const a = P(r.x, clampV(r.ciLo)), b = P(r.x, clampV(r.ciHi));
+        if (ch.swap) {
+          const y = a[1] + off;
+          s += `<line x1="${a[0]}" x2="${b[0]}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="2"/>`
+            + `<line x1="${a[0]}" x2="${a[0]}" y1="${y - 5}" y2="${y + 5}" stroke="${c}" stroke-width="2"/>`
+            + `<line x1="${b[0]}" x2="${b[0]}" y1="${y - 5}" y2="${y + 5}" stroke="${c}" stroke-width="2"/>`;
+        } else {
+          const x = a[0] + off;
+          s += `<line x1="${x}" x2="${x}" y1="${a[1]}" y2="${b[1]}" stroke="${c}" stroke-width="2"/>`
+            + `<line x1="${x - 5}" x2="${x + 5}" y1="${a[1]}" y2="${a[1]}" stroke="${c}" stroke-width="2"/>`
+            + `<line x1="${x - 5}" x2="${x + 5}" y1="${b[1]}" y2="${b[1]}" stroke="${c}" stroke-width="2"/>`;
+        }
+      }
+      const g = st[sr.id].filter(r => r.v != null).map(r => ({ x: r.x, v: r.v }));
+      if (ch.fixed) Object.keys(ch.fixed).forEach(x => g.push({ x: +x, v: ch.fixed[x], fixed: true }));
+      g.sort((a, b) => a.x - b.x);
+      if (g.length > 1) s += `<polyline fill="none" stroke="${c}" stroke-width="3" points="${g.map(r => P(r.x, r.v).join(",")).join(" ")}"/>`;
+      for (const r of g) {
+        const [x, y] = P(r.x, r.v);
+        s += `<circle cx="${x}" cy="${y}" r="${r.fixed ? 4.5 : 6}" fill="${r.fixed ? c : pal.chartBg}" stroke="${c}" stroke-width="2.5"/>`;
+        if (!r.fixed && plotS.length === 1) {
+          s += `<text x="${x + 9}" y="${y + 4}" font-size="${fN + 1}" fill="${pal.ink}" font-weight="700" paint-order="stroke" stroke="${pal.chartBg}" stroke-width="3">${log ? fmt(r.v) : signed(Math.round(r.v))}</text>`;
+        }
+      }
+    });
+  }
+  // Legend (outside the plot, above the axis name)
+  let lg = m.l;
+  const ly = H - 34;
+  const item = (html, w) => { s += html(lg); lg += w; };
+  if (plotS.length > 1) plotS.forEach(sr => item(x => `<line x1="${x}" x2="${x + 20}" y1="${ly}" y2="${ly}" stroke="${col(sr.color)}" stroke-width="3"/><text x="${x + 26}" y="${ly + 4}" font-size="${fN}" fill="${pal.ink}">${esc(t(sr.label))}</text>`, nar ? 110 : 150));
+  if (ch.ref) item(x => `<line x1="${x}" x2="${x + 20}" y1="${ly}" y2="${ly}" stroke="${pal.dot}" stroke-width="2" stroke-dasharray="6 5"/><text x="${x + 26}" y="${ly + 4}" font-size="${fN}" fill="${pal.ink}">${esc(t(ch.ref.label))}</text>`, nar ? 150 : 190);
+  item(x => ch.swap
+    ? `<line x1="${x}" x2="${x + 20}" y1="${ly}" y2="${ly}" stroke="${pal.ink}" stroke-width="2"/><line x1="${x}" x2="${x}" y1="${ly - 5}" y2="${ly + 5}" stroke="${pal.ink}" stroke-width="2"/><line x1="${x + 20}" x2="${x + 20}" y1="${ly - 5}" y2="${ly + 5}" stroke="${pal.ink}" stroke-width="2"/><text x="${x + 26}" y="${ly + 4}" font-size="${fN}" fill="${pal.ink}">${esc(t("chart.ci"))}</text>`
+    : `<line x1="${x + 6}" x2="${x + 6}" y1="${ly - 7}" y2="${ly + 7}" stroke="${pal.ink}" stroke-width="2"/><line x1="${x + 1}" x2="${x + 11}" y1="${ly - 7}" y2="${ly - 7}" stroke="${pal.ink}" stroke-width="2"/><line x1="${x + 1}" x2="${x + 11}" y1="${ly + 7}" y2="${ly + 7}" stroke="${pal.ink}" stroke-width="2"/><text x="${x + 18}" y="${ly + 4}" font-size="${fN}" fill="${pal.ink}">${esc(t("chart.ci"))}</text>`, 130);
+  if (ch.refLabel) item(x => `<line x1="${x}" x2="${x + 20}" y1="${ly}" y2="${ly}" stroke="${pal.blue}" stroke-width="2" stroke-dasharray="5 4"/><text x="${x + 26}" y="${ly + 4}" font-size="${fN}" fill="${pal.ink}">${esc(t(ch.refLabel))}</text>`, 150);
+  s += `<text x="${m.l + pw / 2}" y="${H - 8}" font-size="${fA}" text-anchor="middle" fill="${pal.ink}">${esc(t(ch.swap ? ch.yLabel : ch.xLabel || ""))}</text>`;
+  s += `<text transform="translate(${fA + 2} ${m.t + ph / 2}) rotate(-90)" font-size="${fA}" text-anchor="middle" fill="${pal.ink}">${esc(t(ch.swap ? ch.xLabel : ch.yLabel))}</text>`;
+  return s + "</svg>";
+}
+
+// ---- presented direction × answered direction (sound localization) ----
+
+export function matrixOf(recs, spec) {
+  const mx = spec.chart.matrix, k = mx.dirs.length, out = {};
+  for (const c of spec.chart.cats) {
+    const m = Array.from({ length: k }, () => Array(k).fill(0));
+    let n = 0;
+    for (const r of recs) {
+      const a = r._ans && r._ans[c.id];
+      if (!a || a.length !== k * mx.rep) continue;
+      n++;
+      for (let i = 0; i < a.length; i++) m[Math.floor(i / mx.rep)][+a[i] - 1]++;
+    }
+    out[c.id] = { label: c.label, n, m };
+  }
+  return out;
+}
+
+/** Bubble chart: rows = presented (bottom to top), columns = answered. Circle area = number of answers. */
+export function matrixSvg(mat, spec, { width = 700, t, pal = LIGHT } = {}) {
+  const mx = spec.chart.matrix, k = mx.dirs.length, cats = spec.chart.cats;
+  const W = Math.max(300, Math.min(760, Math.round(width)));
+  const cols = W >= 560 ? cats.length : 1, rowsN = Math.ceil(cats.length / cols);
+  const yT = 22, gap = cols > 1 ? 12 : 0, LA = 42, RP = 6;
+  const G = Math.min((W - yT - LA - RP - gap * (cols - 1)) / cols, 320), cell = G / k;
+  const left = yT + LA + (W - yT - LA - RP - gap * (cols - 1) - G * cols) / 2;
+  const fs = cell < 40 ? 10 : 11, TT = 26, XL = 2 * fs + 12, RG = 14;
+  const PH = TT + G + XL, gy = rowsN * PH + (rowsN - 1) * RG, H = gy + 70;
+  const FB = mx.fb || [];
+  const color = (a, b) => (a === b ? pal.accent : FB.includes(a) && FB.includes(b) ? pal.blue : pal.gray);
+  const dirs = mx.dirs.map(d => t(d));
+  let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" role="img">`;
+  s += `<rect x="0" y="0" width="${W}" height="${H}" fill="${pal.chartBg}"/>`;
+  cats.forEach((c, ci) => {
+    const d = mat[c.id], col = ci % cols, row = Math.floor(ci / cols);
+    const x0 = left + col * (G + gap), y0 = row * (PH + RG) + TT;
+    s += `<text x="${x0 + G / 2}" y="${y0 - 9}" font-size="12.5" text-anchor="middle" fill="${pal.ink}" font-weight="700">${esc(catLabel(c, t))}<tspan font-weight="400" fill="${pal.muted}">${esc(t("chart.people", { n: d.n }))}</tspan></text>`;
+    s += `<rect x="${x0}" y="${y0}" width="${G}" height="${G}" fill="${pal.chartBg}" stroke="${pal.line}"/>`;
+    for (let i = 1; i < k; i++) {
+      s += `<line x1="${x0 + i * cell}" x2="${x0 + i * cell}" y1="${y0}" y2="${y0 + G}" stroke="${pal.grid}"/>`
+        + `<line x1="${x0}" x2="${x0 + G}" y1="${y0 + i * cell}" y2="${y0 + i * cell}" stroke="${pal.grid}"/>`;
+    }
+    s += `<line x1="${x0}" y1="${y0 + G}" x2="${x0 + G}" y2="${y0}" stroke="${pal.dot}" stroke-dasharray="4 4"/>`;
+    dirs.forEach((lab, i) => {
+      if (col === 0) s += `<text x="${x0 - 5}" y="${y0 + G - (i + 0.5) * cell + fs * 0.36}" font-size="${fs}" text-anchor="end" fill="${pal.muted}">${esc(lab)}</text>`;
+      const [t1, t2] = String(lab).split(" "), xx = x0 + (i + 0.5) * cell;
+      s += `<text x="${xx}" y="${y0 + G + fs + 5}" font-size="${fs}" text-anchor="middle" fill="${pal.muted}">${esc(t1)}</text>`;
+      if (t2) s += `<text x="${xx}" y="${y0 + G + 2 * fs + 8}" font-size="${fs}" text-anchor="middle" fill="${pal.muted}">${esc(t2)}</text>`;
+    });
+    d.m.forEach((rv, tIdx) => {
+      const tot = rv.reduce((a, b) => a + b, 0);
+      rv.forEach((v, a) => {
+        if (!v) return;
+        const r = cell * 0.46 * Math.sqrt(v / tot), cx = x0 + (a + 0.5) * cell, cy = y0 + G - (tIdx + 0.5) * cell;
+        s += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${Math.max(r, 1.5).toFixed(2)}" fill="${color(tIdx, a)}" fill-opacity=".85"><title>${esc(t("chart.matrixTip", { from: dirs[tIdx], to: dirs[a], n: v, p: Math.round(v / tot * 100) }))}</title></circle>`;
+        const f = Math.min(11, r * 0.9);
+        if (r >= 9) s += `<text x="${cx.toFixed(1)}" y="${(cy + f * 0.36).toFixed(1)}" font-size="${f.toFixed(1)}" text-anchor="middle" fill="#FFFFFF" font-weight="700">${v}</text>`;
+      });
+    });
+    if (!d.n) s += `<text x="${x0 + G / 2}" y="${y0 + G / 2 + 4}" font-size="12" text-anchor="middle" fill="${pal.muted}">${esc(t("chart.noData"))}</text>`;
+  });
+  s += `<text x="${yT + (W - yT) / 2}" y="${gy + 16}" font-size="13" text-anchor="middle" fill="${pal.ink}">${esc(t("chart.answered"))}</text>`;
+  s += `<text transform="translate(14 ${gy / 2}) rotate(-90)" font-size="13" text-anchor="middle" fill="${pal.ink}">${esc(t("chart.presented"))}</text>`;
+  let lx = yT + 4;
+  const ly = gy + 40;
+  for (const [c, key] of [[pal.accent, "chart.correct"], [pal.blue, "chart.frontBack"], [pal.gray, "chart.otherAnswer"]]) {
+    const label = t(key);
+    s += `<circle cx="${lx + 6}" cy="${ly - 4}" r="6" fill="${c}" fill-opacity=".85"/><text x="${lx + 16}" y="${ly}" font-size="11" fill="${pal.ink}">${esc(label)}</text>`;
+    const bare = label.replace(/\u200b/g, "");   // without line-break marks (js/wrap-ja.js)
+    lx += 16 + bare.length * (/^[\x00-\x7f]*$/.test(bare) ? 6.2 : 11) + 16;
+  }
+  s += `<text x="${yT + 4}" y="${ly + 20}" font-size="11" fill="${pal.muted}">${esc(t("chart.matrixNote"))}</text>`;
+  return s + "</svg>";
+}
+
+/** Draw an SVG string onto a white canvas and return a PNG Blob. */
+export function svgToPng(svg, scale = 2) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const vb = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+    const w = vb ? +vb[1] : 760, h = vb ? +vb[2] : 420;
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = Math.round(w * scale);
+      c.height = Math.round(h * scale);
+      const g = c.getContext("2d");
+      g.fillStyle = "#FFFFFF";
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => (b ? resolve(b) : reject(new Error("png"))), "image/png");
+    };
+    img.onerror = reject;
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  });
+}

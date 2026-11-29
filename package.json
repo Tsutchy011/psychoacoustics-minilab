@@ -1,0 +1,11 @@
+{
+  "name": "psychoacoustics-minilab",
+  "private": true,
+  "type": "module",
+  "description": "Short hearing experiments for class, with live class results. Static site + a small Cloudflare Worker.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test server/test/",
+    "dev": "node tools/dev-server.mjs"
+  }
+}

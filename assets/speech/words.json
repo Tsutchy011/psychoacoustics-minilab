@@ -1,0 +1,198 @@
+{
+ "model": "gemini-3.8-flash-tts",
+ "fs": 24000,
+ "languages": {
+  "ja": {
+   "voice": "ja_male_20s",
+   "voice_prompt": "A native Japanese speaker born and raised in Tokyo, speaking standard Japanese (hyojungo) with natural Japanese pitch accent, rhythm and intonation, and no foreign accent. A friendly male voice in his 20s with a clear, medium pitch, natural and relaxed.",
+   "style": "Read this single word calmly and clearly, as in a word-list recording, with standard Tokyo Japanese pitch accent.",
+   "words": [
+    "アオジソ",
+    "アシバヤ",
+    "イキギレ",
+    "クラヤミ",
+    "ザツダン",
+    "ザンコク",
+    "スイハン",
+    "ソノママ",
+    "ダビング",
+    "チョクバイ",
+    "ツワモノ",
+    "ドクヘビ",
+    "ドンブリ",
+    "ナカナカ",
+    "ニュウヨク",
+    "ノドモト",
+    "バイパス",
+    "パチンコ",
+    "ヒトゴミ",
+    "フデバコ",
+    "マンプク",
+    "モリソバ",
+    "リモコン",
+    "ワリコミ"
+   ],
+   "reverb_plan": {
+    "steady_dry": [
+     "フデバコ",
+     "ドンブリ",
+     "マンプク",
+     "チョクバイ",
+     "クラヤミ",
+     "ノドモト",
+     "バイパス",
+     "アオジソ"
+    ],
+    "mod_dry": [
+     "リモコン",
+     "ドクヘビ",
+     "ナカナカ",
+     "アシバヤ",
+     "スイハン",
+     "イキギレ",
+     "ニュウヨク",
+     "ヒトゴミ"
+    ],
+    "mod_rev": [
+     "パチンコ",
+     "ダビング",
+     "モリソバ",
+     "ザンコク",
+     "ワリコミ",
+     "ソノママ",
+     "ザツダン",
+     "ツワモノ"
+    ]
+   },
+   "reverb_plan_numbers": {
+    "steady_dry": [
+     20,
+     13,
+     21,
+     10,
+     4,
+     16,
+     17,
+     1
+    ],
+    "mod_dry": [
+     23,
+     12,
+     14,
+     2,
+     7,
+     3,
+     15,
+     19
+    ],
+    "mod_rev": [
+     18,
+     9,
+     22,
+     6,
+     24,
+     8,
+     5,
+     11
+    ]
+   },
+   "reverb_sample": "テブクロ"
+  },
+  "en": {
+   "voice": "en_male_20s",
+   "voice_prompt": "A native speaker of General American English, born and raised in the United States, with natural American English stress, rhythm and intonation, and no foreign accent. A friendly male voice in his 20s with a clear, medium pitch, natural and relaxed.",
+   "style": "Read this single word calmly and clearly, as in a word-list recording, with standard American English pronunciation and both syllables equally stressed.",
+   "words": [
+    "airplane",
+    "armchair",
+    "baseball",
+    "bathtub",
+    "birthday",
+    "blackboard",
+    "cowboy",
+    "cupcake",
+    "doorbell",
+    "earthquake",
+    "football",
+    "iceberg",
+    "mailbox",
+    "mushroom",
+    "pancake",
+    "playground",
+    "popcorn",
+    "railroad",
+    "raincoat",
+    "sailboat",
+    "sidewalk",
+    "snowman",
+    "sunset",
+    "toothbrush"
+   ],
+   "reverb_plan": {
+    "steady_dry": [
+     "sailboat",
+     "mailbox",
+     "sidewalk",
+     "earthquake",
+     "bathtub",
+     "playground",
+     "popcorn",
+     "airplane"
+    ],
+    "mod_dry": [
+     "sunset",
+     "iceberg",
+     "mushroom",
+     "armchair",
+     "cowboy",
+     "baseball",
+     "pancake",
+     "raincoat"
+    ],
+    "mod_rev": [
+     "railroad",
+     "doorbell",
+     "snowman",
+     "blackboard",
+     "toothbrush",
+     "cupcake",
+     "birthday",
+     "football"
+    ]
+   },
+   "reverb_plan_numbers": {
+    "steady_dry": [
+     20,
+     13,
+     21,
+     10,
+     4,
+     16,
+     17,
+     1
+    ],
+    "mod_dry": [
+     23,
+     12,
+     14,
+     2,
+     7,
+     3,
+     15,
+     19
+    ],
+    "mod_rev": [
+     18,
+     9,
+     22,
+     6,
+     24,
+     8,
+     5,
+     11
+    ]
+   },
+   "reverb_sample": "horseshoe"
+  }
+ }
+}

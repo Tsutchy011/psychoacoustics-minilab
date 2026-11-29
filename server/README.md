@@ -1,0 +1,121 @@
+# The results server (Cloudflare Worker + D1)
+
+日本語の説明は [README.ja.md](README.ja.md) にあります。
+
+This small program only passes anonymous result strings (such as `8,12,16,20,14,10,8,22,15,11`)
+from students' phones to the teacher's page. It runs on Cloudflare Workers with a D1 (SQLite)
+database. The site itself (GitHub Pages) works without it; only the live class results need it.
+
+## What it keeps, and what it does not
+
+| Kept | Not kept |
+| --- | --- |
+| For each class handout: the experiment, the title and language the teacher typed, an optional link to the class form, open or closed, when it expires | Names, student numbers, email addresses |
+| The SHA-256 hash of the teacher's key (never the key itself) | IP addresses, browser details, locations |
+| For each device: a random ID the browser made for that class only, the result string, when it arrived | Sound or recordings (the reverberation-time page never sends audio) |
+
+- Everything is deleted 30 days after the class handout is made (the teacher can choose 1–90 days),
+  or at once when the teacher deletes it. A daily job removes expired data.
+- Request logs are switched off in `wrangler.toml`, and the code never logs bodies, keys, values or addresses.
+
+## Cost
+
+It is made to fit Cloudflare's free plan. The free daily limits (checked November 2026) are
+100,000 Worker requests, 5 million D1 rows read and 100,000 rows written, with 5 GB of storage.
+One class of 40 students uses about 300 requests, 120 rows written and 10,000 rows read,
+so roughly 300 classes a day fit. When a limit is reached, the server stops answering until the
+daily limits reset (00:00 UTC).
+
+## Try it on your computer first (no account needed)
+
+From the repository root:
+
+```bash
+node tools/dev-server.mjs
+```
+
+Open http://127.0.0.1:8790/. It serves the site and runs this same Worker on a local SQLite file
+(`tools/.dev/minilab.sqlite`). It needs Node.js 18 or later and Python 3, and installs nothing.
+If your Python is not called `python3` (for example on Windows), set `PYTHON=python` first.
+
+- `http://127.0.0.1:8790/__dev/fail?n=3` makes the next 3 requests fail (to see the pages retry).
+- `http://127.0.0.1:8790/__dev/delay?ms=3000` slows every answer by 3 seconds; `ms=0` turns it off.
+- `http://127.0.0.1:8790/__dev/reset` empties the local database.
+
+Tests: `npm test` (the same as `node --test server/test/`).
+
+## Put it on the internet (about 15 minutes)
+
+You need: Node.js (the LTS version from https://nodejs.org/), and the address of your GitHub Pages site.
+Run every command below in a terminal, inside this `server` folder.
+
+1. **Make a free Cloudflare account** at https://dash.cloudflare.com/sign-up (do this yourself).
+2. **Go to this folder:** `cd psychoacoustics-minilab/server`
+3. **Log in:** `npx wrangler login`
+   The first time, `npx` asks to download `wrangler` (Cloudflare's official tool). Answer `y`.
+   A browser window opens; allow access.
+4. **Make the database:** `npx wrangler d1 create minilab`
+   Copy the `database_id` it prints into `wrangler.toml` (replace `PASTE-THE-DATABASE-ID-HERE`).
+5. **Make the tables:** `npx wrangler d1 execute minilab --remote --file schema.sql`
+6. **Allow your site:** in `wrangler.toml`, set `ALLOWED_ORIGINS` to your site's address,
+   for example `https://your-name.github.io` (no path, no slash at the end).
+7. **Start it:** `npx wrangler deploy`
+   It prints an address like `https://psychoacoustics-minilab.your-subdomain.workers.dev`.
+8. **Check it:** open `https://…workers.dev/v1/health` in a browser. You should see `{"ok":true,"version":"0.1.0"}`.
+9. **Connect the site:** put that address into `config.js` (`API_BASE`) at the repository root,
+   then commit and push. GitHub Pages updates within a few minutes.
+
+After changing `wrangler.toml` or the code, run `npx wrangler deploy` again.
+
+### Limits you can change
+
+In `wrangler.toml` under `[vars]`: `MAX_DEVICES` (devices per class, 500), `CREATE_PER_MIN`
+(new classes per minute for everyone together, 60) and `MAX_SESSIONS` (classes at the same time, 20,000).
+The commented `[[ratelimits]]` block switches to Cloudflare's rate limiting binding
+(10 new classes per minute per address). It is optional; whether it is offered on your plan
+is shown in the Cloudflare dashboard.
+
+## Delete everything
+
+```bash
+npx wrangler delete
+```
+
+```bash
+npx wrangler d1 delete minilab
+```
+
+The first removes the Worker, the second removes the database with every result in it.
+
+## When something does not work
+
+- The page says it cannot reach the server, and the browser console mentions CORS:
+  `ALLOWED_ORIGINS` does not match the page's address exactly. Fix it and deploy again.
+- `npx: command not found`: Node.js is not installed yet.
+- `D1_ERROR: no such table`: step 5 was skipped.
+
+## API (for developers)
+
+Base path `/v1`. POST bodies are JSON sent as `text/plain` (a CORS "simple request", so no preflight);
+`application/json` is accepted too. Replies are JSON with `Cache-Control: no-store`.
+Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are UNIX milliseconds.
+
+| Call | Who | Body | Reply |
+| --- | --- | --- | --- |
+| `POST /v1/sessions` | teacher | `{exp, config?, days?}` | 201 `{sid, key, exp, config, open, expires_at}` |
+| `GET /v1/sessions/{sid}` | student | – | `{sid, exp, config, open, expires_at}` |
+| `POST /v1/sessions/{sid}/submit` | student | `{device, value}` | `{n, same?}` |
+| `POST /v1/sessions/{sid}/results` | teacher | `{key, since?}` | `{now, exp, config, open, expires_at, devices, items:[{device, value, omit, n, updated_at}]}` |
+| `POST /v1/sessions/{sid}/update` | teacher | `{key, config?, open?, days?}` | `{config, open, expires_at}` |
+| `POST /v1/sessions/{sid}/exclude` | teacher | `{key, devices:[…], omit}` | `{changed}` |
+| `POST /v1/sessions/{sid}/delete` | teacher | `{key, what: "results" \| "session"}` | `{deleted}` (results removed) |
+| `GET /v1/health` | anyone | – | `{version}` |
+
+- `exp` is one of the ids in `js/formats.js`; `value` must match that experiment's pattern (at most 600 characters).
+- `config` is cleaned by the server: `title` (≤ 80 characters), `lang` (`ja` or `en`),
+  `link` `{mode: "none"}`, `{mode: "gform", form, entry}` or `{mode: "page", url (https only), label?}`.
+- `sid`: 7 characters from `23456789abcdefghjkmnpqrstuvwxyz`. `key`: 22 characters (128 random bits).
+- Sending the same value again is accepted without writing. A device may change its value every 6 seconds at most.
+- Bodies are limited to 2 KB, so one `exclude` call carries up to about 100 device ids.
+- Errors: 400 `bad_request`, 403 `bad_key`, 404 `not_found` (also expired), 409 `closed`,
+  413 `too_large`, 429 `too_fast`, 507 `full`.

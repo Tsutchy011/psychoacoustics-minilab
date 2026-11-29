@@ -1,0 +1,15 @@
+/* Page of words in modulated noise and reverberation: the five SNR steps ("ease of listening") and the four
+   candidate words. Colours from css/tokens.css. */
+.snrbox { display: flex; flex-direction: column; gap: 0.35rem; }
+.snrlab { font-size: var(--step-0); color: var(--muted); }
+.snrlab b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.snrs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.4rem; }
+.snrs .btn { padding-inline: 0; font-variant-numeric: tabular-nums; }
+.snrs .btn[aria-checked="true"] { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); font-weight: 700; }
+.snr-ends { display: flex; justify-content: space-between; font-size: var(--step--1); color: var(--muted); }
+
+/* The candidates: two by two, large; shown (locked) while the sound plays */
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.choices .btn { min-height: 3.6rem; font-size: var(--step-1); font-weight: 700; }
+
+.progress { text-align: center; font-size: var(--step--1); color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.5em; }

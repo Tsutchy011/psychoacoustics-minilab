@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>音源定位 | 聴覚心理学ミニ実験</title>
+<link rel="stylesheet" href="../../css/tokens.css">
+<link rel="stylesheet" href="../../css/base.css">
+<link rel="stylesheet" href="../../css/pages.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body class="student">
+<div class="wrap narrow">
+  <header class="bar">
+    <a class="crumb" href="../../" data-i18n="nav.list"></a>
+    <div class="seg" role="group" aria-label="Language / 言語">
+      <button type="button" data-lang-btn="ja">日本語</button>
+      <button type="button" data-lang-btn="en">English</button>
+    </div>
+  </header>
+  <p id="demoBanner" class="banner demo" hidden><span data-i18n="demo.bannerStudent"></span> <span id="demoBack"></span></p>
+  <p id="classBanner" class="banner class" hidden></p>
+
+  <section class="xhead">
+    <p class="eyebrow" data-i18n="topic.space"></p>
+    <h1 data-i18n="exp.localization.title"></h1>
+    <p class="lead" data-i18n="exp.localization.lead"></p>
+    <p data-i18n-html="localization.page.how"></p>
+    <p class="hint" data-i18n-html="localization.page.note"></p>
+    <p class="note-warn" data-i18n-html="localization.page.warn"></p>
+  </section>
+
+  <section class="step" id="step1">
+    <h2><span class="no">1</span><span data-i18n="localization.step1.title"></span></h2>
+    <p data-i18n-html="localization.step1.text"></p>
+    <div class="row"><button class="btn" id="testBtn" type="button" data-i18n="localization.step1.play"></button></div>
+    <p class="status" id="loadStatus" aria-live="polite"></p>
+  </section>
+
+  <section class="step" id="step2">
+    <h2><span class="no">2</span><span data-i18n="localization.step2.title"></span></h2>
+    <p data-i18n-html="localization.step2.text"></p>
+    <details class="refbox" id="refBox" open>
+      <summary><span class="refsum"><b data-i18n="localization.panel.title"></b><span class="reftg" id="refTg" aria-hidden="true"></span></span></summary>
+      <p class="hint" data-i18n="localization.panel.text"></p>
+      <div class="refhead" id="refHead" role="slider" tabindex="0" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0"
+           data-i18n-attr="aria-label:localization.panel.aria"></div>
+      <div class="row">
+        <button class="btn" id="refPlay" type="button" aria-pressed="false"></button>
+        <button class="btn" id="refSpin" type="button" aria-pressed="false"></button>
+      </div>
+      <p class="status" id="refStatus" aria-live="polite"></p>
+    </details>
+    <div class="row">
+      <button class="btn primary" id="startBtn" type="button" data-i18n="localization.start"></button>
+      <button class="btn" id="againBtn" type="button" data-i18n="localization.again" disabled></button>
+      <button class="btn" id="abortBtn" type="button" data-i18n="localization.abort" disabled></button>
+    </div>
+    <div id="restartAsk" class="confirm" hidden>
+      <span data-i18n="localization.restartAsk"></span>
+      <button id="restartYes" class="btn primary" type="button" data-i18n="localization.restartYes"></button>
+      <button id="restartNo" class="btn" type="button" data-i18n="share.cancel"></button>
+    </div>
+    <div class="abc" id="ansRow" role="group" data-i18n-attr="aria-label:localization.ans.aria"></div>
+    <p class="progress" id="progress"></p>
+    <p class="status" id="tStatus" aria-live="polite"></p>
+  </section>
+
+  <section class="step" id="step3">
+    <h2><span class="no">3</span><span data-i18n="localization.step3.title"></span></h2>
+    <p data-i18n-html="localization.step3.text"></p>
+    <div class="chart" id="head" role="img" data-i18n-attr="aria-label:localization.head.aria"></div>
+    <div class="row">
+      <button class="btn primary" id="playBtn" type="button" disabled></button>
+      <button class="btn" id="soundToo" type="button" aria-pressed="true"></button>
+    </div>
+    <p class="status" id="aStatus" aria-live="polite"></p>
+    <div class="tablewrap" id="tableBox" hidden>
+      <table class="tbl" id="table">
+        <thead><tr><th data-i18n="localization.series.hit"></th><th data-i18n="localization.series.lat"></th><th data-i18n="localization.series.fb"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="chart" id="mat" role="img" hidden data-i18n-attr="aria-label:localization.own.aria"></div>
+    <p class="hint" data-i18n-html="localization.note.lat"></p>
+    <p class="hint" data-i18n-html="localization.note.fb"></p>
+    <p class="hint" data-i18n="localization.note.value"></p>
+    <div id="send"></div>
+    <div class="row"><button class="btn" id="clearBtn" type="button" data-i18n="localization.clear"></button></div>
+    <div id="clearAsk" class="confirm" hidden>
+      <span data-i18n="localization.clearAsk"></span>
+      <button id="clearYes" class="btn danger solid" type="button" data-i18n="localization.clearYes"></button>
+      <button id="clearNo" class="btn" type="button" data-i18n="share.cancel"></button>
+    </div>
+    <p class="status" id="rStatus" aria-live="polite"></p>
+  </section>
+
+  <p class="hint" data-i18n="localization.about"></p>
+  <p class="hint" data-i18n="localization.about2"></p>
+  <p class="hint" data-i18n="localization.stim"></p>
+  <p class="hint"><span data-i18n-html="localization.hrir"></span> <a href="../../assets/hrir/README.md" data-i18n="localization.hrirLink"></a></p>
+  <p class="hint" data-i18n-html="localization.ref"></p>
+  <footer class="site"><p data-i18n="exp.footer"></p></footer>
+</div>
+</body>
+</html>

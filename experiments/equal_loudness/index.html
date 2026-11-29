@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>等ラウドネス曲線の測定 | 聴覚心理学ミニ実験</title>
+<link rel="stylesheet" href="../../css/tokens.css">
+<link rel="stylesheet" href="../../css/base.css">
+<link rel="stylesheet" href="../../css/pages.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body class="student">
+<div class="wrap narrow">
+  <header class="bar">
+    <a class="crumb" href="../../" data-i18n="nav.list"></a>
+    <div class="seg" role="group" aria-label="Language / 言語">
+      <button type="button" data-lang-btn="ja">日本語</button>
+      <button type="button" data-lang-btn="en">English</button>
+    </div>
+  </header>
+  <p id="demoBanner" class="banner demo" hidden><span data-i18n="demo.bannerStudent"></span> <span id="demoBack"></span></p>
+  <p id="classBanner" class="banner class" hidden></p>
+
+  <section class="xhead">
+    <p class="eyebrow" data-i18n="topic.loudness"></p>
+    <h1 data-i18n="exp.equal_loudness.title"></h1>
+    <p class="lead" data-i18n="exp.equal_loudness.lead"></p>
+    <p class="hint" data-i18n="equal_loudness.page.note"></p>
+    <p class="note-warn" data-i18n-html="equal_loudness.page.warn"></p>
+  </section>
+
+  <section class="step" id="step1">
+    <h2><span class="no">1</span><span data-i18n="equal_loudness.step1.title"></span></h2>
+    <p data-i18n-html="equal_loudness.step1.text"></p>
+    <div class="row"><button class="btn" id="testBtn" type="button" data-i18n="equal_loudness.step1.play"></button></div>
+  </section>
+
+  <section class="step" id="step2">
+    <h2><span class="no">2</span><span data-i18n="equal_loudness.step2.title"></span></h2>
+    <p data-i18n-html="equal_loudness.step2.text"></p>
+    <p data-i18n-html="equal_loudness.step2.text2"></p>
+    <div class="picks" id="picks" role="group" data-i18n-attr="aria-label:equal_loudness.picks.aria"></div>
+    <div class="lamps" aria-hidden="true"><span id="lampRef" data-i18n="equal_loudness.lamp.ref"></span><span id="lampCmp" data-i18n="equal_loudness.lamp.cmp"></span></div>
+    <div class="level">
+      <label for="levelRange" data-i18n="equal_loudness.range.label"></label>
+      <input type="range" id="levelRange" disabled>
+      <div class="steppers" id="steppers"></div>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="recordBtn" type="button" disabled data-i18n="equal_loudness.record"></button>
+      <button class="btn" id="stopBtn" type="button" data-i18n="equal_loudness.stopSound"></button>
+      <button class="btn" id="clearBtn" type="button" data-i18n="equal_loudness.clear"></button>
+    </div>
+    <div id="clearAsk" class="confirm" hidden>
+      <span data-i18n="equal_loudness.clearAsk"></span>
+      <button id="clearYes" class="btn danger solid" type="button" data-i18n="equal_loudness.clearYes"></button>
+      <button id="clearNo" class="btn" type="button" data-i18n="share.cancel"></button>
+    </div>
+    <p class="status" id="mStatus" aria-live="polite"></p>
+  </section>
+
+  <p class="status" id="step3Wait" data-i18n="equal_loudness.wait"></p>
+  <section class="step" id="step3" hidden>
+    <h2><span class="no">3</span><span data-i18n="equal_loudness.step3.title"></span></h2>
+    <p data-i18n="equal_loudness.step3.text"></p>
+    <div class="chart" id="ownPlot" role="img" data-i18n-attr="aria-label:equal_loudness.own.aria"></div>
+    <div class="tablewrap">
+      <table class="tbl" id="ownTable">
+        <thead><tr><th data-i18n="equal_loudness.th.freq"></th><th data-i18n="equal_loudness.th.rel"></th><th data-i18n="equal_loudness.th.iso"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="send"></div>
+  </section>
+
+  <p class="hint" data-i18n-html="equal_loudness.ref"></p>
+  <footer class="site"><p data-i18n="exp.footer"></p></footer>
+</div>
+</body>
+</html>

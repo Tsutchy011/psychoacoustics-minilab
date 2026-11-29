@@ -1,0 +1,640 @@
+// The "share & collect" page.
+//   #exp=<id>            before handing out: one button makes the student link and its QR code
+//   #open=<code>         handing out: QR code (classroom screen) and link (Moodle etc.), responses, the class chart
+//   #s=<code>&k=<key>    the teacher URL for another computer or a bookmark (saved, then removed from the address bar)
+//   #paste=<id>          no server: paste results gathered in a form or spreadsheet
+
+import { t, tIn, lang, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
+import { $, el, param, copyText, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
+import { api, DEMO, HOME, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, updateSession, forgetSession, fixHomeLinks } from "./api.js";
+import { byId, loadSpec, pageUrl } from "./experiments.js";
+import { resultRegex } from "./formats.js";
+import { summarize, collectTable, fmt } from "./stats.js";
+import { chartSvg, matrixOf, matrixSvg, palette, LIGHT, svgToPng } from "./charts.js";
+import { qrSvg } from "./qr.js";
+import { SITE_ROOT } from "../config.js";
+
+const S = {
+  view: "", exp: null, meta: null, spec: null,
+  sid: "", key: "", info: null, items: new Map(), since: 0,
+  hidden: false, timer: 0, lastChange: 0, polling: false, recs: [], pasteRecs: null,
+};
+
+// ---------------------------------------------------------------- routing
+async function route() {
+  stopPolling();
+  closeBig();
+  message("");
+  // The teacher's own link: keep the key in this browser, then take it out of the address bar.
+  const ls = normalizeCode(param("s")), lk = param("k");
+  if (ls && lk && SID_RE.test(ls)) {
+    const known = findSession(ls);
+    try {
+      const r = await api.results(ls, lk, 0);
+      rememberSession({ sid: ls, key: lk, exp: r.exp, title: r.config.title, expires_at: r.expires_at, created_at: known ? known.created_at : Date.now() });
+      history.replaceState(null, "", location.pathname + "#open=" + ls);
+    } catch (e) {
+      history.replaceState(null, "", location.pathname);
+      message(e.code === "bad_key" || e.code === "not_found" ? t("share.badAdmin") : t("err.network"));
+      return;
+    }
+  }
+  const open = normalizeCode(param("open")), exp = param("exp"), paste = param("paste");
+  if (open && SID_RE.test(open)) return showLive(open);
+  if (paste && byId(paste)) return showPaste(paste);
+  if (exp && byId(exp)) return showStart(exp);
+  location.replace(HOME);
+}
+
+function showOnly(id) {
+  for (const s of ["start", "live", "paste"]) $("#" + s).hidden = s !== id;
+  S.view = id;
+  scrollTo(0, 0);
+}
+
+function message(text, kind = "") {
+  const m = $("#pageMsg");
+  m.hidden = !text;
+  m.textContent = text;
+  m.className = "banner" + (kind ? " " + kind : "");
+}
+
+function tagsFor(x) {
+  return [t("home.minutes", { n: x.minutes }), t("needs." + x.needs), t("method." + x.method)]
+    .map(s => el("span", { class: "tag", text: s }));
+}
+
+// ---------------------------------------------------------------- 1. before handing out
+let optLang = lang();
+
+async function showStart(id) {
+  S.meta = byId(id);
+  S.exp = id;
+  showOnly("start");
+  S.spec = S.meta.collect ? await loadSpec(id) : null;
+  optLang = lang();
+  $("#plainBox").hidden = true;
+  $("#plainQr").setAttribute("aria-expanded", "false");
+  // An experiment without class results (reverberation time): hand out the page itself.
+  const collect = !!S.meta.collect;
+  $("#startCard").hidden = !collect;
+  $("#pasteOpen").hidden = !collect;
+  $("#offCard").classList.toggle("flat", collect);
+  refreshTexts();
+  const can = collect && (S.meta.ready || DEMO);
+  $("#startBtn").disabled = !can || !CONFIGURED;
+  $("#plainQr").disabled = !collect && !S.meta.ready;
+  if (!collect && !S.meta.ready) message(t("home.wip"));
+  else if (!collect) { if (!$("#plainQr").disabled) $("#plainQr").click(); }
+  else if (!CONFIGURED) message(t("share.noServer"));
+  else if (!can) message(t("home.wip"));
+}
+
+function refreshTexts() {
+  if (S.view === "start" && S.meta) {
+    $("#expTitle").textContent = t(`exp.${S.exp}.title`);
+    $("#expLead").textContent = t(`exp.${S.exp}.lead`);
+    $("#expTags").replaceChildren(...tagsFor(S.meta));
+    $("#startNote").textContent = t("share.startNote", { n: daysValue() });
+    $("#offHead").textContent = S.meta.collect ? t("share.offline") : t("share.plainHead");
+    $("#offText").textContent = S.meta.collect ? t("share.offlineText") : t("share.noCollect");
+    for (const b of document.querySelectorAll("#optLang button")) b.setAttribute("aria-pressed", String(b.dataset.v === optLang));
+    const eyebrow = S.meta.collect ? t("share.eyebrow") : t("home.shareOnly");
+    $("#start .eyebrow").textContent = eyebrow;
+    document.title = plain(`${eyebrow} | ${t(`exp.${S.exp}.title`)}`);
+  }
+  if (S.view === "live") fillLive();
+  if (S.view === "paste" && S.meta) {
+    $("#pasteTitle").textContent = t(`exp.${S.exp}.title`);
+    document.title = plain(`${t("share.pasteEyebrow")} | ${t(`exp.${S.exp}.title`)}`);
+  }
+}
+
+const daysValue = () => Math.min(90, Math.max(1, Math.round(Number($("#optDays").value) || 30)));
+$("#optDays").addEventListener("input", () => { $("#startNote").textContent = t("share.startNote", { n: daysValue() }); });
+for (const b of document.querySelectorAll("#optLang button")) {
+  b.addEventListener("click", () => { optLang = b.dataset.v; refreshTexts(); });
+}
+for (const r of document.querySelectorAll('input[name="link"]')) {
+  r.addEventListener("change", () => {
+    $("#gformBox").hidden = !$("#linkGform").checked;
+    $("#pageBox").hidden = !$("#linkPage").checked;
+  });
+}
+
+/** Read a Google Form "pre-filled link": the form id and the question that holds "x" (or the only one). */
+function readGform(raw) {
+  const fm = raw.match(/\/forms\/d\/e\/([\w-]+)\/(?:viewform|formResponse)/);
+  const ents = [...raw.matchAll(/[?&]entry\.(\d+)=([^&#]*)/g)].map(m => {
+    let v = m[2];
+    try { v = decodeURIComponent(v.replace(/\+/g, " ")); } catch { /* keep */ }
+    return { id: m[1], v };
+  });
+  if (!fm) return { error: t("share.gformNotForm") };
+  if (!ents.length) return { error: t("share.gformNoEntry") };
+  const x = ents.find(e => e.v.trim().toLowerCase() === "x") || (ents.length === 1 ? ents[0] : null);
+  if (!x) return { error: t("share.gformWhich") };
+  return { form: fm[1], entry: x.id };
+}
+$("#gformUrl").addEventListener("input", () => {
+  const raw = $("#gformUrl").value.trim();
+  const g = raw ? readGform(raw) : null;
+  const m = $("#gformMsg");
+  m.className = "hint" + (g && g.error ? " err-text" : g ? " ok-text" : "");
+  m.textContent = !g ? "" : g.error || t("share.gformOk");
+});
+
+function readOptions() {
+  const config = { title: $("#optTitle").value.trim().slice(0, 80), lang: optLang, link: { mode: "none" } };
+  if ($("#linkGform").checked) {
+    const g = readGform($("#gformUrl").value.trim());
+    if (g.error) return { error: g.error, focus: "#gformUrl" };
+    config.link = { mode: "gform", form: g.form, entry: g.entry };
+  } else if ($("#linkPage").checked) {
+    const u = $("#pageUrl").value.trim();
+    let ok = false;
+    try { ok = /^https:\/\//.test(u) && !!new URL(u); } catch { ok = false; }
+    if (!ok) return { error: t("share.pageBad"), focus: "#pageUrl" };
+    config.link = { mode: "page", url: u, label: "" };
+  }
+  return { config, days: daysValue() };
+}
+
+$("#startBtn").addEventListener("click", async () => {
+  const err = $("#startErr");
+  err.hidden = true;
+  const o = readOptions();
+  if (o.error) {
+    $("#opts").open = true;
+    err.textContent = o.error;
+    err.hidden = false;
+    $(o.focus).focus();
+    return;
+  }
+  const btn = $("#startBtn");
+  btn.disabled = true;
+  btn.textContent = t("share.starting");
+  try {
+    const r = await api.create(S.exp, o.config, o.days);
+    rememberSession({ sid: r.sid, key: r.key, exp: S.exp, title: r.config.title, expires_at: r.expires_at, created_at: Date.now() });
+    location.hash = "open=" + r.sid;
+  } catch (e) {
+    err.textContent = errorText(e);
+    err.hidden = false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = t("share.start");
+  }
+});
+
+$("#pasteOpen").addEventListener("click", () => { location.hash = "paste=" + S.exp; });
+// No server: the URL and QR code of the experiment page itself; students copy their result into the class form.
+$("#plainQr").addEventListener("click", () => {
+  const box = $("#plainBox");
+  box.hidden = !box.hidden;
+  $("#plainQr").setAttribute("aria-expanded", String(!box.hidden));
+  if (box.hidden) return;
+  const url = pageUrl(S.exp);
+  $("#plainUrl").textContent = url;
+  $("#plainQrBox").innerHTML = qrSvg(url, { label: t("share.qrLabel") });
+});
+$("#plainCopy").addEventListener("click", () => copyFrom($("#plainUrl")));
+$("#plainBig").addEventListener("click", () => openBig(pageUrl(S.exp), t(`exp.${S.exp}.title`), "", null));
+
+/** Copy the text of an element; if the browser does not allow it, select the text for copying by hand. */
+async function copyFrom(node, text = node.textContent) {
+  if (await copyText(text)) { toast(t("share.copied")); return true; }
+  if (node.closest("details")) node.closest("details").open = true;
+  selectText(node);
+  toast(t("share.copyHand"));
+  return false;
+}
+
+function errorText(e) {
+  return {
+    network: t("err.network"), timeout: t("err.network"), server: t("err.server"),
+    too_fast: t("err.tooFast"), full: t("err.full"), no_server: t("share.noServer"),
+  }[e.code] || t("err.other", { code: e.code });
+}
+
+// ---------------------------------------------------------------- 2. handing out
+async function showLive(sid) {
+  const mine = findSession(sid);
+  if (!mine) {
+    message(t("share.notMine", { code: sid }));
+    showOnly("");
+    return;
+  }
+  S.sid = sid;
+  S.key = mine.key;
+  S.exp = mine.exp;
+  S.meta = byId(mine.exp);
+  S.items = new Map();
+  S.since = 0;
+  S.info = { config: { title: mine.title || "" }, open: true, expires_at: mine.expires_at };
+  S.hidden = false;
+  S.spec = await loadSpec(mine.exp);
+  pasteLayout(false);
+  showOnly("live");
+  const url = studentLink(sid);
+  $("#qrBox").innerHTML = qrSvg(url, { label: t("share.qrLabel") });
+  $("#studentUrl").textContent = url;
+  $("#liveCode").textContent = sid;
+  $("#qrCode").textContent = sid;
+  $("#noticeBox").open = false;
+  $("#demoTools").hidden = !DEMO;
+  $("#demoStudentP").hidden = !DEMO || !S.meta.ready;
+  $("#demoStudent").href = pageUrl(S.exp, sid, { hash: true });
+  $("#secretBox").hidden = true;
+  $("#otherPc").setAttribute("aria-expanded", "false");
+  $("#confirmBox").hidden = true;
+  fillLive();
+  draw();
+  await poll(true);
+}
+
+function studentLink(sid) {
+  return DEMO ? new URL("index.html#s=" + sid, SITE_ROOT).href : new URL("./?s=" + sid, SITE_ROOT).href;
+}
+const adminLink = () => new URL(`share.html#s=${S.sid}&k=${S.key}`, SITE_ROOT).href;
+
+/** A few lines for Moodle or another LMS, in the language of the student page. */
+function noticeText() {
+  const cfg = (S.info && S.info.config) || {};
+  const l = cfg.lang || lang();
+  const title = tIn(l, `exp.${S.exp}.title`);
+  const lines = [
+    cfg.title ? tIn(l, "notice.headClass", { title, cls: cfg.title }) : tIn(l, "notice.head", { title }),
+    tIn(l, "notice.url", { url: studentLink(S.sid) }),
+    tIn(l, "notice.code", { code: S.sid }),
+    tIn(l, "notice.time", { n: S.meta.minutes }),
+    tIn(l, "notice.needs", { needs: tIn(l, "needs." + S.meta.needs) }),
+    tIn(l, "notice.send"),
+  ];
+  const mode = cfg.link && cfg.link.mode;
+  if (mode === "gform" || mode === "page") lines.push(tIn(l, "notice.form"));
+  return lines.join("\n");
+}
+
+function fillLive() {
+  if (!S.meta) return;
+  const title = t(`exp.${S.exp}.title`);
+  const cfg = S.info.config || {};
+  $("#liveTitle").textContent = cfg.title || title;
+  $("#liveSub").textContent = cfg.title ? title : t(`exp.${S.exp}.lead`);
+  document.title = plain(`${t("share.liveEyebrow")} ${S.sid} | ${title}`);
+  const open = S.info.open !== false;
+  const chip = $("#openChip");
+  chip.className = "chip " + (open ? "ok" : "mute");
+  chip.textContent = open ? t("share.isOpen") : t("share.isClosed");
+  $("#toggleOpen").textContent = open ? t("share.stop") : t("share.reopen");
+  const n = S.items.size, off = [...S.items.values()].filter(i => i.omit).length;
+  $("#countN").textContent = n;
+  $("#countLabel").textContent = t("share.countLabel", { n });
+  $("#bigCount").textContent = n;
+  $("#bigCountLabel").textContent = t("share.countLabel", { n });
+  const last = Math.max(0, ...[...S.items.values()].map(i => i.updated_at));
+  $("#lastAt").textContent = n ? t("share.lastAt", { time: fmtTime(last) }) + (off ? " · " + t("share.offCount", { n: off }) : "") : t("share.waiting");
+  $("#hideChart").textContent = S.hidden ? t("share.showChart") : t("share.hideChart");
+  $("#expiry").textContent = t("share.expiry", { date: fmtDate(S.info.expires_at, { year: "numeric", month: "short", day: "numeric" }) });
+  $("#peopleBox summary span").textContent = t("share.peopleN", { n });
+  $("#noticeText").textContent = noticeText();
+  renderPeople();
+}
+
+function stopPolling() {
+  clearTimeout(S.timer);
+  S.timer = 0;
+}
+
+/** Ask for new results. Every 5 s while results keep coming, every 15 s when quiet, paused in a hidden tab. */
+async function poll(now = false) {
+  stopPolling();
+  if (S.view !== "live" || !S.sid) return;
+  if (document.hidden) return;
+  if (S.polling) return;
+  S.polling = true;
+  try {
+    const r = await api.results(S.sid, S.key, S.since);
+    $("#connMsg").hidden = true;
+    S.info = { config: r.config, open: r.open, expires_at: r.expires_at };
+    updateSession(S.sid, { title: r.config.title, expires_at: r.expires_at, n: r.devices });
+    let changed = false;
+    for (const it of r.items) {
+      const old = S.items.get(it.device);
+      if (!old || old.updated_at !== it.updated_at || old.omit !== it.omit) { S.items.set(it.device, it); changed = true; }
+    }
+    S.since = Math.max(0, r.now - 5000);   // overlap a little, in case a result arrived while we read
+    if (changed) S.lastChange = Date.now();
+    fillLive();
+    if (changed || now) draw();
+  } catch (e) {
+    if (e.code === "bad_key" || e.code === "not_found") {
+      forgetSession(S.sid);
+      message(t("share.gone"));
+      showOnly("");
+      S.polling = false;
+      return;
+    }
+    const m = $("#connMsg");
+    m.hidden = false;
+    m.textContent = t("share.connLost");
+  }
+  S.polling = false;
+  const quiet = Date.now() - S.lastChange > 60000;
+  S.timer = setTimeout(poll, quiet ? 15000 : 5000);
+}
+
+function currentRecs() {
+  if (S.view === "paste") return S.pasteRecs || [];
+  return [...S.items.values()].filter(i => !i.omit).map(i => S.spec.parse(i.value)).filter(Boolean);
+}
+
+function draw() {
+  if (!S.spec || (S.view !== "live" && S.view !== "paste")) return;
+  const recs = currentRecs();
+  S.recs = recs;
+  const has = recs.length > 0;
+  $("#emptyMsg").hidden = has || S.hidden;
+  $("#hiddenMsg").hidden = !S.hidden;
+  $("#chartArea").hidden = !has || S.hidden;
+  if (!has || S.hidden) return;
+  const st = summarize(recs, S.spec, t);
+  const w = $("#chart").getBoundingClientRect().width || 700;
+  $("#chart").innerHTML = chartSvg(recs, st, S.spec, { width: w, t, pal: palette() });
+  $("#chart").setAttribute("aria-label", t("share.chartAria", { n: recs.length }));
+  $("#summary").textContent = S.spec.summary ? S.spec.summary(st, t) : "";
+  $("#summary").hidden = !$("#summary").textContent;
+  const ch = S.spec.chart;
+  const statName = t("stat." + ch.stat);
+  $("#chartNote").textContent = [
+    t(ch.type === "cat" ? "share.noteCat" : "share.noteXy", { stat: statName }),
+    t("share.noteCi", { stat: statName, how: t("ci." + ch.stat), dir: t(ch.swap ? "share.dirH" : "share.dirV") }),
+    ch.stat === "median" ? t("share.noteMedian") : "",
+    t("share.noteN", { n: recs.length }),
+  ].filter(Boolean).join(t("share.sp"));
+  // Presented × answered (sound localization)
+  const mxOn = !!ch.matrix;
+  $("#matrixArea").hidden = !mxOn;
+  if (mxOn) {
+    const mat = matrixOf(recs, S.spec);
+    const any = Object.values(mat).some(d => d.n);
+    $("#matrixArea").hidden = !any;
+    if (any) $("#matrix").innerHTML = matrixSvg(mat, S.spec, { width: $("#matrix").getBoundingClientRect().width || w, t, pal: palette() });
+  }
+  renderTable(st);
+}
+
+function renderTable(st) {
+  const ch = S.spec.chart, multi = ch.series.length > 1;
+  const hasMiss = !!ch.missLabel, hasRef = ch.type === "cat" && ch.cats.some(c => c.ref);
+  const head = [t("tbl.cond"), t("tbl.n"), t("tbl.value"), t("tbl.ci"), t("tbl.range")];
+  if (hasRef) head.push(t("tbl.ref"));
+  if (hasMiss) head.push(t(ch.missLabel));
+  $("#tbl thead").replaceChildren(el("tr", {}, head.map(h => el("th", { text: h }))));
+  const rows = [];
+  for (const sr of ch.series) {
+    for (const r of st[sr.id]) {
+      const u = sr.unit != null ? sr.unit : (ch.unit || "");
+      const name = sr.single ? t(sr.label) : (multi && sr.label ? t(sr.label) + " · " : "") + r.label;
+      const cells = [
+        el("td", { text: name }),
+        el("td", { text: String(r.n) }),
+        el("td", {}, r.v == null ? "—" : fmt(r.v) + u, el("span", { class: "stat", text: `(${t("stat." + (sr.stat || ch.stat))})` })),
+        el("td", { text: r.ciLo != null ? `${fmt(r.ciLo)}–${fmt(r.ciHi)}${u}` : "—" }),
+        el("td", { text: r.n ? `${fmt(r.min)}–${fmt(r.max)}${u}` : "—" }),
+      ];
+      if (hasRef) cells.push(el("td", { text: r.ref ? r.ref + u : "—" }));
+      if (hasMiss) cells.push(el("td", { text: t("tbl.people", { n: r.miss }) }));
+      rows.push(el("tr", {}, cells));
+    }
+  }
+  $("#tbl tbody").replaceChildren(...rows);
+}
+
+function renderPeople() {
+  const list = [...S.items.values()].sort((a, b) => b.updated_at - a.updated_at);
+  $("#people").replaceChildren(...list.map(i => el("li", { class: i.omit ? "off" : "" },
+    el("span", { class: "t", text: fmtTime(i.updated_at) }),
+    el("span", { class: "v", title: i.value, text: i.value }),
+    el("button", {
+      class: "btn", type: "button", text: i.omit ? t("share.include") : t("share.exclude"),
+      onclick: () => setOmit(i.device, !i.omit),
+    }))));
+}
+
+async function setOmit(device, omit) {
+  try {
+    await api.exclude(S.sid, S.key, [device], omit);
+    const it = S.items.get(device);
+    if (it) it.omit = omit;
+    fillLive();
+    draw();
+    poll();
+  } catch (e) { toast(errorText(e)); }
+}
+
+$("#toggleOpen").addEventListener("click", async () => {
+  try {
+    const r = await api.update(S.sid, S.key, { open: !(S.info.open !== false) });
+    S.info.open = r.open;
+    fillLive();
+    toast(r.open ? t("share.reopened") : t("share.stopped"));
+  } catch (e) { toast(errorText(e)); }
+});
+
+$("#hideChart").addEventListener("click", () => { S.hidden = !S.hidden; fillLive(); draw(); });
+
+$("#copyLink").addEventListener("click", () => copyFrom($("#studentUrl")));
+$("#copyNotice").addEventListener("click", () => {
+  $("#noticeText").textContent = noticeText();
+  copyFrom($("#noticeText"));
+});
+$("#copyAdmin").addEventListener("click", async () => {
+  // Shown in the session box as well, so the teacher can see what was copied.
+  $("#adminUrl").textContent = adminLink();
+  if (!(await copyText(adminLink()))) {
+    $("#aboutBox").open = true;
+    $("#secretBox").hidden = false;
+    $("#otherPc").setAttribute("aria-expanded", "true");
+    selectText($("#adminUrl"));
+    toast(t("share.copyHand"));
+  } else toast(t("share.copied"));
+});
+
+$("#extend").addEventListener("click", async () => {
+  try {
+    const r = await api.update(S.sid, S.key, { days: 30 });
+    S.info.expires_at = r.expires_at;
+    updateSession(S.sid, { expires_at: r.expires_at });
+    fillLive();
+    toast(t("share.extended"));
+  } catch (e) { toast(errorText(e)); }
+});
+
+// Deleting asks once more, inside the page.
+let pendingDelete = "";
+function askDelete(what) {
+  pendingDelete = what;
+  $("#confirmText").textContent = what === "session" ? t("share.askSession") : t("share.askResults", { n: S.items.size });
+  $("#confirmYes").textContent = what === "session" ? t("share.delSession") : t("share.delResults");
+  $("#confirmBox").hidden = false;
+  $("#confirmNo").focus();
+}
+$("#delResults").addEventListener("click", () => askDelete("results"));
+$("#delSession").addEventListener("click", () => askDelete("session"));
+$("#confirmNo").addEventListener("click", () => { $("#confirmBox").hidden = true; });
+$("#confirmYes").addEventListener("click", async () => {
+  const what = pendingDelete;
+  $("#confirmBox").hidden = true;
+  try {
+    await api.remove(S.sid, S.key, what);
+    if (what === "session") {
+      forgetSession(S.sid);
+      stopPolling();
+      toast(t("share.deletedSession"));
+      await sleep(600);
+      location.href = HOME;
+    } else {
+      S.items = new Map();
+      S.since = 0;
+      fillLive();
+      draw();
+      toast(t("share.deletedResults"));
+    }
+  } catch (e) { toast(errorText(e)); }
+});
+
+$("#otherPc").addEventListener("click", () => {
+  const box = $("#secretBox");
+  box.hidden = !box.hidden;
+  $("#otherPc").setAttribute("aria-expanded", String(!box.hidden));
+  $("#adminUrl").textContent = adminLink();
+});
+$("#copyAdmin2").addEventListener("click", () => copyFrom($("#adminUrl")));
+
+// Saving
+const stamp = () => {
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+};
+$("#savePng").addEventListener("click", async () => {
+  const recs = S.recs;
+  if (!recs.length) return;
+  const st = summarize(recs, S.spec, t);
+  try {
+    const png = await svgToPng(chartSvg(recs, st, S.spec, { width: 760, t, pal: LIGHT }));
+    saveBlob(png, `${S.exp}_class_${stamp()}.png`);
+    toast(DEMO ? t("demo.saveNote") : t("share.saved"));
+  } catch { toast(t("err.other", { code: "png" })); }
+});
+$("#saveCsv").addEventListener("click", () => {
+  const recs = S.recs;
+  if (!recs.length) return;
+  const st = summarize(recs, S.spec, t);
+  const q = v => { const s = v == null ? "" : plain(String(v)); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const lines = [[t("csv.exp"), t(`exp.${S.exp}.title`)], [t("csv.n"), recs.length], [t("csv.when"), new Date().toISOString()], []];
+  lines.push([t("tbl.cond"), t("tbl.n"), t("tbl.value"), t("csv.stat"), t("csv.ciLo"), t("csv.ciHi"), t("csv.min"), t("csv.max")]);
+  for (const sr of S.spec.chart.series) for (const r of st[sr.id]) {
+    lines.push([sr.single ? t(sr.label) : (sr.label ? t(sr.label) + " · " : "") + r.label, r.n, r.v, t("stat." + (sr.stat || S.spec.chart.stat)), r.ciLo, r.ciHi, r.min, r.max]);
+  }
+  lines.push([], [t("csv.each")], [t("csv.no"), t("csv.value")]);
+  const values = S.view === "paste" ? (S.pasteValues || []) : [...S.items.values()].filter(i => !i.omit).map(i => i.value);
+  values.forEach((v, i) => lines.push([i + 1, v]));
+  const csv = "\ufeff" + lines.map(r => r.map(q).join(",")).join("\r\n") + "\r\n";
+  saveBlob(new Blob([csv], { type: "text/csv" }), `${S.exp}_class_${stamp()}.csv`);
+  toast(DEMO ? t("demo.saveNote") : t("share.saved"));
+});
+
+// Pretend students (trial version only)
+function rng() {
+  return {
+    normal(m, sd) { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return m + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); },
+    chance: p => Math.random() < p,
+  };
+}
+$("#addSamples").addEventListener("click", async () => {
+  const b = $("#addSamples");
+  b.disabled = true;
+  try {
+    for (let i = 0; i < 5; i++) await api.submit(S.sid, "sample-" + randomId(6), S.spec.sample(rng()));
+    await poll(true);
+  } catch (e) { toast(errorText(e)); }
+  b.disabled = false;
+});
+
+// ---------------------------------------------------------------- projector view
+let bigUrl = "";
+function openBig(url, title, code, count) {
+  bigUrl = url;
+  $("#bigQr").innerHTML = qrSvg(url, { label: t("share.qrLabel") });
+  $("#bigTitle").textContent = title;
+  $("#bigUrl").textContent = url;
+  $("#bigCode").parentElement.hidden = !code;
+  $("#bigCode").textContent = code;
+  $("#bigCount").parentElement.hidden = count == null;
+  $("#overlay").hidden = false;
+  $("#bigClose").focus();
+  document.documentElement.requestFullscreen?.().catch(() => {});
+}
+function closeBig() {
+  if ($("#overlay").hidden) return;
+  $("#overlay").hidden = true;
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+}
+$("#bigBtn").addEventListener("click", () => {
+  const cfg = (S.info && S.info.config) || {};
+  openBig(studentLink(S.sid), cfg.title || t(`exp.${S.exp}.title`), S.sid, S.items.size);
+});
+$("#bigClose").addEventListener("click", closeBig);
+addEventListener("keydown", e => { if (e.key === "Escape") closeBig(); });
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && !$("#overlay").hidden && bigUrl) { /* stay open; Esc closes */ } });
+
+// ---------------------------------------------------------------- 3. paste (no server)
+async function showPaste(id) {
+  S.exp = id;
+  S.meta = byId(id);
+  S.spec = await loadSpec(id);
+  S.pasteRecs = null;
+  S.hidden = false;
+  showOnly("paste");
+  pasteLayout(true);
+  refreshTexts();
+  draw();
+}
+
+/** The paste view reuses the results card of the live view, without the QR code and the count. */
+function pasteLayout(on) {
+  if (on) $("#live").hidden = false;
+  for (const sel of ["#live .live-head", "#live .share-grid", "#peopleBox", "#aboutBox", "#countCard", "#hideChart"]) $(sel).hidden = on;
+}
+$("#pasteGo").addEventListener("click", () => {
+  const text = $("#pasteIn").value;
+  const msg = $("#pasteMsg");
+  if (!text.trim()) { msg.textContent = t("share.pasteEmpty"); return; }
+  const c = collectTable(text, S.spec, resultRegex(S.exp));
+  if (!c.recs.length) { msg.className = "hint err-text"; msg.textContent = t("share.pasteNone"); S.pasteRecs = []; draw(); return; }
+  const notes = [];
+  if (c.skipped) notes.push(t("share.pasteSkipped", { n: c.skipped }));
+  if (c.bad) notes.push(t("share.pasteBad", { n: c.bad }));
+  if (c.other) notes.push(t("share.pasteOther", { n: c.other }));
+  if (c.dup > 0) notes.push(t("share.pasteDup", { n: c.dup, id: c.idName }));
+  msg.className = "hint";
+  msg.textContent = t("share.pasteRead", { n: c.recs.length }) + (notes.length ? " " + t("share.pasteUnused", { list: notes.join(t("share.listJoin")) }) : "")
+    + (c.hasId ? "" : " " + t("share.pasteNoId"));
+  S.pasteRecs = c.recs;
+  S.pasteValues = c.values;
+  draw();
+});
+
+// ---------------------------------------------------------------- start (after every declaration above)
+initLangButtons();
+fixHomeLinks();
+$("#demoBanner").hidden = !DEMO;
+addEventListener("hashchange", route);
+addEventListener("langchange", () => { refreshTexts(); draw(); });
+let rz = 0;
+addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(draw, 150); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", draw);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.view === "live") poll(true); });
+route();

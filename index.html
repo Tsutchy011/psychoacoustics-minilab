@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>聴覚心理学ミニ実験</title>
+<meta name="description" content="各自のスマホ・PCで短い聴覚心理学の実験を実施し、クラスの結果をその場で共有できるサイトです。 / Short psychoacoustics experiments for class, with live class results.">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/pages.css">
+<script type="module" src="js/home.js"></script>
+</head>
+<body>
+<div class="wrap wide">
+  <header class="bar">
+    <a class="brand" href="./">
+      <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke-width="2.6" stroke-linecap="round"><path d="M6 16h0"/><path d="M11 11.5a6.4 6.4 0 0 1 0 9"/><path d="M16 7.5a12 12 0 0 1 0 17"/><path d="M21 3.8a17.4 17.4 0 0 1 0 24.4"/></svg>
+      <span data-i18n="site.name">聴覚心理学ミニ実験</span>
+    </a>
+    <div class="bar-tools">
+      <button id="joinBtn" class="btn pill" type="button" aria-haspopup="dialog" data-i18n="home.join"></button>
+      <div class="seg" role="group" aria-label="Language / 言語">
+        <button type="button" data-lang-btn="ja">日本語</button>
+        <button type="button" data-lang-btn="en">English</button>
+      </div>
+    </div>
+  </header>
+
+  <p id="demoBanner" class="banner demo" hidden data-i18n="demo.banner"></p>
+
+  <section id="opening" class="banner class" hidden aria-live="polite">
+    <span id="openingText"></span>
+    <button id="openingRetry" class="btn" type="button" hidden data-i18n="home.joinAgain"></button>
+  </section>
+
+  <section class="hero">
+    <h1 data-i18n="home.title">聴覚心理学ミニ実験・クラス集計ツール</h1>
+    <p class="lead" data-i18n="home.lead"></p>
+    <p class="how" data-i18n-html="home.how"></p>
+  </section>
+
+  <section id="mine" class="card mine-card" hidden>
+    <h2 class="h-sm" data-i18n="home.mine"></h2>
+    <ul id="mineList" class="mine"></ul>
+  </section>
+
+  <section class="list" aria-labelledby="listHead">
+    <h2 id="listHead" class="sr-only" data-i18n="home.listLabel"></h2>
+    <div class="filters">
+      <div id="cats" class="cats" role="group" data-i18n-attr="aria-label:home.catLabel"></div>
+      <label class="search">
+        <span class="sr-only" data-i18n="home.search"></span>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg>
+        <input id="q" type="search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:home.searchPh">
+      </label>
+    </div>
+    <div id="topics" class="topics"></div>
+    <p id="noMatch" class="muted" hidden data-i18n="home.noMatch"></p>
+  </section>
+
+  <footer class="site">
+    <p><span data-i18n="home.privacy"></span> <a href="privacy.html" data-i18n="home.privacyLink"></a></p>
+    <p data-i18n="home.license"></p>
+  </footer>
+</div>
+
+<dialog id="joinDlg" class="dlg" aria-labelledby="joinTitle">
+  <form id="joinForm" class="stack" novalidate>
+    <h2 id="joinTitle" class="h-sm" data-i18n="home.joinTitle"></h2>
+    <p class="hint" data-i18n="home.joinHow"></p>
+    <label for="joinCode" class="sr-only" data-i18n="home.code"></label>
+    <input id="joinCode" class="code-input" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200" data-i18n-attr="placeholder:home.joinPh">
+    <p id="joinMsg" class="hint" role="status" aria-live="polite"></p>
+    <div class="row end">
+      <button id="joinCancel" class="btn" type="button" data-i18n="share.cancel"></button>
+      <button id="joinGo" class="btn primary" type="submit" data-i18n="home.joinGo"></button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

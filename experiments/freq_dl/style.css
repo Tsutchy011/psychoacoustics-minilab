@@ -1,0 +1,15 @@
+/* Two-interval pages: the condition choice and the big A / B answer buttons. Colours from css/tokens.css. */
+.conds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.cond { flex-direction: column; gap: 0.05rem; padding-block: 0.4rem; }
+.cond[aria-pressed="true"] { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); font-weight: 700; }
+.cond .mark { font-size: var(--step--1); font-weight: 400; color: var(--muted); }
+.cond.done .mark { color: var(--ok); }
+
+.ab { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+.ab .btn { flex-direction: column; gap: 0.1rem; min-height: 6rem; font-size: 1.5rem; font-weight: 700; }
+.ab .btn small { font-size: var(--step--1); font-weight: 400; color: var(--muted); }
+/* The interval that is sounding: lit even though the buttons cannot be pressed yet */
+.ab .btn.playing { opacity: 1; background: var(--accent-soft); border-color: var(--accent); }
+
+.feedback { text-align: center; font-weight: 700; min-height: 1.75em; }
+.progress { text-align: center; font-size: var(--step--1); color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.5em; }

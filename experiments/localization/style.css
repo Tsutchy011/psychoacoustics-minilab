@@ -1,0 +1,28 @@
+/* Sound-localization page: the reference panel (drag the dot around the head), the six answer buttons
+   (top row left 90° … right 90°, the back under the front) and the progress line. Colours from css/tokens.css. */
+
+/* The reference panel opens and closes from its heading line (the span inside the summary is the flex box:
+   a flex summary breaks in older Safari). */
+.refbox { border: 1.5px dashed var(--accent); border-radius: var(--radius); padding: 0.2rem 0.85rem 0.6rem; background: var(--paper); }
+.refbox > * + * { margin-top: 0.45rem; }
+.refbox > summary { display: block; list-style: none; cursor: pointer; border-radius: var(--radius-sm); }
+.refbox > summary::-webkit-details-marker { display: none; }
+.refsum { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; min-height: var(--tap); }
+.reftg { flex: none; border: 1.5px solid var(--accent); color: var(--accent); background: var(--paper); border-radius: 999px; padding: 0.1rem 0.75rem; font-size: var(--step--1); font-weight: 700; white-space: nowrap; }
+.refbox > summary:hover .reftg { background: var(--accent-soft); }
+.refhead { max-width: 380px; margin-inline: auto; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; border-radius: var(--radius-sm); }
+.refhead svg { display: block; width: 100%; height: auto; }
+
+/* Answer buttons: five across, the back under the front */
+.abc { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.35rem; }
+.abc .btn { flex-direction: column; gap: 0.05rem; min-height: 4.9rem; padding: 0.35rem 0.1rem; font-weight: 700; }
+.abc .btn .ar { font-size: 1.25rem; font-weight: 400; color: var(--muted); line-height: 1; }
+.abc .btn .kb { font-size: 0.7rem; font-weight: 400; color: var(--muted); }
+.abc .btn.back { grid-column: 3; }
+@media (min-width: 35rem) {
+  .abc { gap: 0.5rem; }
+  .abc .btn { min-height: 5.75rem; font-size: var(--step-1); }
+  .abc .btn .ar { font-size: 1.5rem; }
+}
+
+.progress { text-align: center; font-size: var(--step--1); color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.5em; }

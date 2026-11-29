@@ -1,0 +1,40 @@
+# Cloudflare Worker that collects class results for psychoacoustics-minilab.
+# Deploying: see README.md (English) or README.ja.md (日本語) in this folder.
+# Run the commands from this folder (server/).
+
+name = "psychoacoustics-minilab"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Keep no request logs. The code itself never logs bodies, keys, values or IP addresses.
+[observability]
+enabled = false
+
+# The database. After `npx wrangler d1 create minilab`, paste the printed database_id here.
+[[d1_databases]]
+binding = "DB"
+database_name = "minilab"
+database_id = "PASTE-THE-DATABASE-ID-HERE"
+
+# Once a day (03:17 UTC), delete classes whose time is up, with their results.
+[triggers]
+crons = ["17 3 * * *"]
+
+[vars]
+# The address of your GitHub Pages site, without a trailing slash.
+# For several sites, separate them with commas.
+ALLOWED_ORIGINS = "https://YOUR-GITHUB-NAME.github.io"
+# "1" also lets pages opened from http://localhost or http://127.0.0.1 use this server (for testing).
+ALLOW_LOCALHOST = "1"
+# Optional limits (these are the defaults):
+# MAX_DEVICES = "500"       # devices per class
+# CREATE_PER_MIN = "60"     # new classes per minute, all teachers together (used when CREATE_LIMITER is off)
+# MAX_SESSIONS = "20000"    # classes that exist at the same time
+
+# Optional: Cloudflare's rate limiting binding, 10 new classes per minute per address.
+# Without it, the overall limit above (CREATE_PER_MIN) is used, which is enough for normal use.
+# [[ratelimits]]
+# name = "CREATE_LIMITER"
+# namespace_id = "1001"
+# simple = { limit = 10, period = 60 }

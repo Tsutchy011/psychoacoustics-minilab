@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>ラウドネスのマグニチュード推定 | 聴覚心理学ミニ実験</title>
+<link rel="stylesheet" href="../../css/tokens.css">
+<link rel="stylesheet" href="../../css/base.css">
+<link rel="stylesheet" href="../../css/pages.css">
+<script type="module" src="main.js"></script>
+</head>
+<body class="student">
+<div class="wrap narrow">
+  <header class="bar">
+    <a class="crumb" href="../../" data-i18n="nav.list"></a>
+    <div class="seg" role="group" aria-label="Language / 言語">
+      <button type="button" data-lang-btn="ja">日本語</button>
+      <button type="button" data-lang-btn="en">English</button>
+    </div>
+  </header>
+  <p id="demoBanner" class="banner demo" hidden><span data-i18n="demo.bannerStudent"></span> <span id="demoBack"></span></p>
+  <p id="classBanner" class="banner class" hidden></p>
+
+  <section class="xhead">
+    <p class="eyebrow" data-i18n="topic.loudness"></p>
+    <h1 data-i18n="exp.magnitude.title"></h1>
+    <p class="lead" data-i18n="exp.magnitude.lead"></p>
+    <p class="hint" data-i18n="magnitude.page.note"></p>
+    <p class="note-warn" data-i18n-html="magnitude.page.warn"></p>
+  </section>
+
+  <section class="step" id="step1">
+    <h2><span class="no">1</span><span data-i18n="magnitude.step1.title"></span></h2>
+    <p data-i18n-html="magnitude.step1.text"></p>
+    <div class="row"><button class="btn" id="testBtn" type="button" data-i18n="magnitude.step1.play"></button></div>
+  </section>
+
+  <section class="step" id="step2">
+    <h2><span class="no">2</span><span data-i18n="magnitude.step2.title"></span></h2>
+    <p data-i18n-html="magnitude.step2.text"></p>
+    <p data-i18n="magnitude.step2.text2"></p>
+    <div class="lamps" aria-hidden="true"><span id="lampRef" data-i18n="magnitude.lamp.ref"></span><span id="lampCmp" data-i18n="magnitude.lamp.cmp"></span></div>
+    <div class="trials" id="trials"></div>
+    <p class="status" id="tStatus" aria-live="polite"></p>
+    <div class="row">
+      <button class="btn" id="stopBtn" type="button" data-i18n="magnitude.stopSound"></button>
+      <button class="btn" id="clearBtn" type="button" data-i18n="magnitude.clear"></button>
+    </div>
+    <div id="clearAsk" class="confirm" hidden>
+      <span data-i18n="magnitude.clearAsk"></span>
+      <button id="clearYes" class="btn danger solid" type="button" data-i18n="magnitude.clearYes"></button>
+      <button id="clearNo" class="btn" type="button" data-i18n="share.cancel"></button>
+    </div>
+  </section>
+
+  <p class="status" id="step3Wait" data-i18n="magnitude.wait"></p>
+  <section class="step" id="step3" hidden>
+    <h2><span class="no">3</span><span data-i18n="magnitude.step3.title"></span></h2>
+    <p data-i18n="magnitude.step3.text"></p>
+    <div class="chart" id="ownPlot" role="img" data-i18n-attr="aria-label:magnitude.own.aria"></div>
+    <p class="result-line" id="ownResult"></p>
+    <div class="tablewrap">
+      <table class="tbl" id="ownTable">
+        <thead><tr><th data-i18n="magnitude.th.level"></th><th data-i18n="magnitude.th.first"></th><th data-i18n="magnitude.th.second"></th><th data-i18n="magnitude.th.mean"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="send"></div>
+  </section>
+
+  <p class="hint" data-i18n-html="magnitude.ref"></p>
+  <footer class="site"><p data-i18n="exp.footer"></p></footer>
+</div>
+</body>
+</html>

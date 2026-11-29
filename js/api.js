@@ -1,0 +1,120 @@
+// Talking to the results server (server/src/index.js). With API_BASE = "demo",
+// a pretend server inside this browser answers instead (js/demo-server.js).
+
+import { API_BASE, SITE_ROOT } from "../config.js";
+
+export const DEMO = API_BASE === "demo";
+// The top page. Inside the trial viewer, folders do not open their index.html by themselves.
+export const HOME = DEMO ? new URL("index.html", SITE_ROOT).href : SITE_ROOT;
+/** Point "back to the list" links at HOME (needed only in the trial viewer). */
+export function fixHomeLinks(root = document) {
+  if (!DEMO) return;
+  for (const a of root.querySelectorAll('a[href="./"], a[href="../../"]')) a.href = HOME;
+}
+export const CONFIGURED = DEMO || !/YOUR-/.test(API_BASE);
+
+// Trial version only: show script errors on the page, so problems inside embedded viewers can be reported.
+if (DEMO) {
+  const show = msg => {
+    let b = document.getElementById("demoErr");
+    if (!b) {
+      b = document.createElement("p");
+      b.id = "demoErr";
+      b.className = "banner";
+      b.setAttribute("role", "alert");
+      b.style.cssText = "border-color: var(--err); background: var(--err-soft); font-family: var(--font-mono); font-size: 12px;";
+      (document.querySelector(".wrap") || document.body).prepend(b);
+    }
+    b.textContent = (b.textContent ? b.textContent + " / " : "trial error: ") + msg;
+  };
+  addEventListener("error", e => show(String(e.message || e.type) + (e.filename ? ` (${e.filename.split("/").slice(-2).join("/")}:${e.lineno})` : "")));
+  addEventListener("unhandledrejection", e => show(String((e.reason && (e.reason.message || e.reason)) || "rejected")));
+}
+// Class codes: 7 characters from 31 (no 0, 1, i, l or o, which are easy to misread).
+export const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
+
+/** A class code as typed or pasted: any case, full-width characters, spaces or hyphens, or the whole student link. */
+export function normalizeCode(v) {
+  let s = String(v == null ? "" : v).normalize("NFKC").trim();
+  const m = s.match(/[?#&]s=([^&#\s]+)/);
+  if (m) s = m[1];
+  return s.toLowerCase().replace(/[^0-9a-z]/g, "");
+}
+
+export class ApiError extends Error {
+  constructor(code, status = 0) {
+    super(code);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+let demo = null;
+async function request(method, path, body, { timeout = 10000, keepalive = false } = {}) {
+  if (DEMO) {
+    demo = demo || (await import("./demo-server.js"));
+    return demo.handle(method, path, body);
+  }
+  if (!CONFIGURED) throw new ApiError("no_server");
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const res = await fetch(API_BASE + path, {
+      method,
+      // text/plain keeps this a "simple" request: no CORS preflight, works with keepalive
+      headers: body ? { "Content-Type": "text/plain;charset=UTF-8" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: ctl.signal, keepalive, cache: "no-store", credentials: "omit",
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* not JSON */ }
+    if (!res.ok || !data || data.ok === false) {
+      throw new ApiError((data && data.error) || (res.status >= 500 ? "server" : "bad_request"), res.status);
+    }
+    return data;
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(e && e.name === "AbortError" ? "timeout" : "network");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Worth trying again later (no connection, slow, busy). */
+export const retryable = e => ["network", "timeout", "server", "too_fast"].includes(e.code) || e.status >= 500;
+
+export const api = {
+  create: (exp, config, days) => request("POST", "/v1/sessions", { exp, config, days }),
+  get: sid => request("GET", `/v1/sessions/${sid}`),
+  submit: (sid, device, value, opt) => request("POST", `/v1/sessions/${sid}/submit`, { device, value }, opt),
+  results: (sid, key, since = 0) => request("POST", `/v1/sessions/${sid}/results`, { key, since }),
+  update: (sid, key, patch) => request("POST", `/v1/sessions/${sid}/update`, { key, ...patch }),
+  exclude: (sid, key, devices, omit) => request("POST", `/v1/sessions/${sid}/exclude`, { key, devices, omit }),
+  remove: (sid, key, what) => request("POST", `/v1/sessions/${sid}/delete`, { key, what }),
+};
+
+// ---- the teacher's list of class codes (this browser only) ----
+import { store } from "./util.js";
+const LIST = "pc.sessions";
+
+export function mySessions() {
+  const now = Date.now();
+  const all = store.get(LIST, []);
+  const live = Array.isArray(all) ? all.filter(s => s && SID_RE.test(s.sid) && s.key && s.expires_at > now) : [];
+  if (live.length !== (all || []).length) store.set(LIST, live);
+  return live;
+}
+export function rememberSession(s) {
+  const list = mySessions().filter(x => x.sid !== s.sid);
+  list.unshift({ sid: s.sid, key: s.key, exp: s.exp, title: s.title || "", created_at: s.created_at || Date.now(), expires_at: s.expires_at, n: s.n || 0 });
+  store.set(LIST, list.slice(0, 40));
+}
+export function updateSession(sid, patch) {
+  const list = mySessions();
+  const i = list.findIndex(x => x.sid === sid);
+  if (i >= 0) { list[i] = { ...list[i], ...patch }; store.set(LIST, list); }
+}
+export function forgetSession(sid) {
+  store.set(LIST, mySessions().filter(x => x.sid !== sid));
+}
+export const findSession = sid => mySessions().find(x => x.sid === sid) || null;

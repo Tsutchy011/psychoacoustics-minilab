@@ -1,0 +1,103 @@
+/* Psychoacoustics Minilab: design tokens.
+   Layout idea: a quiet classroom lab bench. White work cards on a cool grey ground,
+   navy for headings and the one main button on each screen, orange only for class results.
+   Colours follow the instructor's slide style (navy #1E3A8A, orange #E04B0B, blue #0070C0). */
+:root {
+  --bg: #F3F5F9;
+  --paper: #FFFFFF;
+  --ink: #1F2937;
+  --muted: #5A6474;
+  --line: #CBD5E1;
+  --soft: #EDF1F6;
+  --navy: #1E3A8A;
+  --navy-hover: #172E6E;
+  --on-navy: #FFFFFF;
+  --accent: #E04B0B;
+  --accent-soft: #FCE6DB;
+  --blue: #0070C0;
+  --dot: #94A3B8;
+  --ok: #15803D;
+  --ok-soft: #E3F4E8;
+  --warn: #A15C07;
+  --warn-soft: #FCF1DC;
+  --err: #B91C1C;
+  --err-soft: #FBE4E4;
+  --focus: #DD6B20;
+  --chart-bg: #FBFCFE;
+  --grid: #E4E9F0;
+  --shade: rgba(15, 23, 42, 0.55);
+  /* QR codes stay dark on white in every theme: some phone cameras cannot read inverted codes. */
+  --qr-bg: #FFFFFF;
+  --qr-fg: #101418;
+
+  --font-body: "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.0625rem;
+  --step-2: 1.25rem;
+  --step-3: 1.625rem;
+  --step-4: 2.125rem;
+  --radius: 10px;
+  --radius-sm: 7px;
+  --tap: 44px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10151D;
+    --paper: #18202B;
+    --ink: #E6EAF0;
+    --muted: #A2ACBA;
+    --line: #334052;
+    --soft: #1F2835;
+    --navy: #A9BEFF;
+    --navy-hover: #C4D2FF;
+    --on-navy: #0E1420;
+    --accent: #FF7A45;
+    --accent-soft: #3A2218;
+    --blue: #55AEEA;
+    --dot: #6B7A8F;
+    --ok: #5BD68A;
+    --ok-soft: #173225;
+    --warn: #F2B354;
+    --warn-soft: #3A2C14;
+    --err: #FF8A8A;
+    --err-soft: #3B1C1C;
+    --focus: #FF9A57;
+    --chart-bg: #141B25;
+    --grid: #273242;
+    --shade: rgba(0, 0, 0, 0.7);
+    --qr-bg: #FFFFFF;
+    --qr-fg: #101418;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10151D;
+  --paper: #18202B;
+  --ink: #E6EAF0;
+  --muted: #A2ACBA;
+  --line: #334052;
+  --soft: #1F2835;
+  --navy: #A9BEFF;
+  --navy-hover: #C4D2FF;
+  --on-navy: #0E1420;
+  --accent: #FF7A45;
+  --accent-soft: #3A2218;
+  --blue: #55AEEA;
+  --dot: #6B7A8F;
+  --ok: #5BD68A;
+  --ok-soft: #173225;
+  --warn: #F2B354;
+  --warn-soft: #3A2C14;
+  --err: #FF8A8A;
+  --err-soft: #3B1C1C;
+  --focus: #FF9A57;
+  --chart-bg: #141B25;
+  --grid: #273242;
+  --shade: rgba(0, 0, 0, 0.7);
+  --qr-bg: #FFFFFF;
+  --qr-fg: #101418;
+  color-scheme: dark;
+}

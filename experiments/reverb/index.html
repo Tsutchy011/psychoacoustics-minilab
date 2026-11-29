@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>変調雑音・残響下の語音了解度 | 聴覚心理学ミニ実験</title>
+<link rel="stylesheet" href="../../css/tokens.css">
+<link rel="stylesheet" href="../../css/base.css">
+<link rel="stylesheet" href="../../css/pages.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body class="student">
+<div class="wrap narrow">
+  <header class="bar">
+    <a class="crumb" href="../../" data-i18n="nav.list"></a>
+    <div class="seg" role="group" aria-label="Language / 言語">
+      <button type="button" data-lang-btn="ja">日本語</button>
+      <button type="button" data-lang-btn="en">English</button>
+    </div>
+  </header>
+  <p id="demoBanner" class="banner demo" hidden><span data-i18n="demo.bannerStudent"></span> <span id="demoBack"></span></p>
+  <p id="classBanner" class="banner class" hidden></p>
+
+  <section class="xhead">
+    <p class="eyebrow" data-i18n="topic.speech"></p>
+    <h1 data-i18n="exp.reverb.title"></h1>
+    <p class="lead" data-i18n="exp.reverb.lead"></p>
+    <p data-i18n-html="reverb.page.how"></p>
+    <p class="hint" data-i18n-html="reverb.page.note"></p>
+    <p class="hint" data-i18n="reverb.page.lang"></p>
+    <p class="note-warn" data-i18n-html="reverb.page.warn"></p>
+  </section>
+
+  <section class="step" id="step1">
+    <h2><span class="no">1</span><span data-i18n="reverb.step1.title"></span></h2>
+    <p data-i18n-html="reverb.step1.text"></p>
+    <p data-i18n-html="reverb.step1.text2"></p>
+    <div class="snrbox">
+      <p class="snrlab" id="snrLabel"><span data-i18n="reverb.snr.label"></span> <b id="snrNow"></b></p>
+      <div class="snrs" id="snrs" role="radiogroup" aria-labelledby="snrLabel"></div>
+      <div class="snr-ends" aria-hidden="true"><span data-i18n="reverb.snr.hard"></span><span data-i18n="reverb.snr.easy"></span></div>
+    </div>
+    <div class="row"><button class="btn" id="testBtn" type="button" data-i18n="reverb.step1.play"></button></div>
+    <p class="status" id="loadStatus" aria-live="polite"></p>
+  </section>
+
+  <section class="step" id="step2">
+    <h2><span class="no">2</span><span data-i18n="reverb.step2.title"></span></h2>
+    <p data-i18n-html="reverb.step2.text"></p>
+    <div class="row">
+      <button class="btn primary" id="startBtn" type="button" data-i18n="reverb.start"></button>
+      <button class="btn" id="againBtn" type="button" data-i18n="reverb.again" disabled></button>
+      <button class="btn" id="abortBtn" type="button" data-i18n="reverb.abort" disabled></button>
+    </div>
+    <div id="startAsk" class="confirm" hidden>
+      <span data-i18n="reverb.startAsk"></span>
+      <button id="startYes" class="btn primary" type="button" data-i18n="reverb.startYes"></button>
+      <button id="startNo" class="btn" type="button" data-i18n="share.cancel"></button>
+    </div>
+    <div id="langAsk" class="confirm" hidden>
+      <span id="langText"></span>
+      <button id="langYes" class="btn primary" type="button"></button>
+      <button id="langNo" class="btn" type="button" data-i18n="reverb.langNo"></button>
+    </div>
+    <div class="choices" id="choices" role="group" data-i18n-attr="aria-label:reverb.choices.aria"></div>
+    <p class="progress" id="progress"></p>
+    <p class="status" id="tStatus" aria-live="polite"></p>
+    <div class="row"><button class="btn" id="clearBtn" type="button" data-i18n="reverb.clear"></button></div>
+    <div id="clearAsk" class="confirm" hidden>
+      <span data-i18n="reverb.clearAsk"></span>
+      <button id="clearYes" class="btn danger solid" type="button" data-i18n="reverb.clearYes"></button>
+      <button id="clearNo" class="btn" type="button" data-i18n="share.cancel"></button>
+    </div>
+  </section>
+
+  <p class="status" id="step3Wait" data-i18n="reverb.wait"></p>
+  <section class="step" id="step3" hidden>
+    <h2><span class="no">3</span><span data-i18n="reverb.step3.title"></span></h2>
+    <p data-i18n="reverb.step3.text"></p>
+    <p class="hint" id="usedSnr"></p>
+    <div class="chart" id="plot" role="img" data-i18n-attr="aria-label:reverb.plot.aria"></div>
+    <div class="tablewrap">
+      <table class="tbl" id="table">
+        <thead><tr><th data-i18n="reverb.th.cond"></th><th data-i18n="reverb.th.pc"></th><th data-i18n="reverb.th.n"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="send"></div>
+  </section>
+
+  <p class="hint" data-i18n="reverb.stim"></p>
+  <p class="hint" data-i18n="reverb.stim2"></p>
+  <p class="hint" data-i18n="reverb.stim3"></p>
+  <p class="hint" data-i18n="reverb.words"></p>
+  <p class="hint" data-i18n-html="reverb.ref"></p>
+  <footer class="site"><p data-i18n="exp.footer"></p></footer>
+</div>
+</body>
+</html>

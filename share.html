@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>配布・集計 | 聴覚心理学ミニ実験</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/pages.css">
+<script type="module" src="js/share.js"></script>
+</head>
+<body>
+<div class="wrap wide">
+  <header class="bar">
+    <a class="crumb" href="./" data-i18n="nav.list"></a>
+    <div class="seg" role="group" aria-label="Language / 言語">
+      <button type="button" data-lang-btn="ja">日本語</button>
+      <button type="button" data-lang-btn="en">English</button>
+    </div>
+  </header>
+
+  <p id="demoBanner" class="banner demo" hidden data-i18n="demo.banner"></p>
+  <p id="pageMsg" class="banner" hidden role="alert"></p>
+
+  <!-- 1. Before handing out: one button -->
+  <section id="start" class="stack start" hidden>
+    <div class="stack tight">
+      <p class="eyebrow" data-i18n="share.eyebrow"></p>
+      <h1 id="expTitle"></h1>
+      <p id="expLead" class="lead"></p>
+      <div id="expTags" class="row"></div>
+    </div>
+
+    <div class="card start-card" id="startCard">
+      <button id="startBtn" class="btn primary big" type="button" data-i18n="share.start"></button>
+      <p id="startNote" class="hint"></p>
+      <p class="tip" data-i18n="share.startTip"></p>
+      <p id="startErr" class="err-text" role="alert" hidden></p>
+
+      <details class="more" id="opts">
+        <summary><span data-i18n="share.opts"></span><span class="summary-note" data-i18n="share.optsNote"></span></summary>
+        <div class="stack">
+          <label class="field"><span data-i18n="share.titleLabel"></span>
+            <input id="optTitle" type="text" maxlength="80" data-i18n-attr="placeholder:share.titlePh">
+          </label>
+          <div class="field">
+            <span data-i18n="share.langLabel"></span>
+            <div class="seg" id="optLang" role="group">
+              <button type="button" data-v="ja">日本語</button>
+              <button type="button" data-v="en">English</button>
+            </div>
+          </div>
+          <fieldset class="field plain">
+            <legend data-i18n="share.formLabel"></legend>
+            <label class="choice"><input type="radio" name="link" id="linkNone" value="none" checked><span data-i18n="share.linkNone"></span></label>
+            <label class="choice"><input type="radio" name="link" id="linkGform" value="gform"><span data-i18n="share.linkGform"></span></label>
+            <div id="gformBox" class="sub" hidden>
+              <p class="hint" data-i18n-html="share.gformHow"></p>
+              <textarea id="gformUrl" rows="3" spellcheck="false" data-i18n-attr="placeholder:share.gformPh"></textarea>
+              <p id="gformMsg" class="hint" role="status"></p>
+            </div>
+            <label class="choice"><input type="radio" name="link" id="linkPage" value="page"><span data-i18n="share.linkPage"></span></label>
+            <div id="pageBox" class="sub" hidden>
+              <p class="hint" data-i18n="share.pageHow"></p>
+              <input id="pageUrl" type="url" spellcheck="false" placeholder="https://">
+              <p id="pageMsg2" class="hint" role="status"></p>
+            </div>
+          </fieldset>
+          <label class="field"><span data-i18n="share.daysLabel"></span>
+            <span class="row"><input id="optDays" type="number" min="1" max="90" value="30" style="width:6rem;"><span data-i18n="share.daysUnit"></span></span>
+          </label>
+        </div>
+      </details>
+    </div>
+
+    <div class="card flat start-card" id="offCard">
+      <h2 class="h-sm" id="offHead"></h2>
+      <p class="muted" id="offText"></p>
+      <div class="row">
+        <button id="pasteOpen" class="btn" type="button" data-i18n="share.pasteOpen"></button>
+        <button id="plainQr" class="btn" type="button" aria-expanded="false" aria-controls="plainBox" data-i18n="share.plainQr"></button>
+      </div>
+      <div id="plainBox" class="plain-box" hidden>
+        <div id="plainQrBox" class="qr"></div>
+        <div class="stack tight">
+          <p id="plainUrl" class="url"></p>
+          <p class="hint" data-i18n="share.plainNote"></p>
+          <div class="row">
+            <button id="plainCopy" class="btn" type="button" data-i18n="share.copyUrl"></button>
+            <button id="plainBig" class="btn" type="button" data-i18n="share.big"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Handing out: share by QR code or by link, responses, results -->
+  <section id="live" class="stack" hidden>
+    <div class="live-head">
+      <div class="stack tight">
+        <p class="eyebrow"><span data-i18n="share.liveEyebrow"></span> · <span data-i18n="home.code"></span> <span id="liveCode" class="code"></span></p>
+        <h1 id="liveTitle"></h1>
+        <p id="liveSub" class="muted"></p>
+      </div>
+    </div>
+
+    <div class="share-grid">
+      <section class="card share-card qr-card" aria-labelledby="qrHead">
+        <h2 id="qrHead" class="h-sm" data-i18n="share.qrHead"></h2>
+        <div class="qr-row">
+          <div id="qrBox" class="qr"></div>
+          <div class="stack tight">
+            <p class="hint" data-i18n="share.scan"></p>
+            <p class="code-line"><span data-i18n="home.code"></span> <span id="qrCode" class="code"></span></p>
+            <div class="row"><button id="bigBtn" class="btn primary" type="button" data-i18n="share.big"></button></div>
+          </div>
+        </div>
+        <p id="demoStudentP" class="hint" hidden><a id="demoStudent" href="#" data-i18n="demo.openStudent"></a></p>
+      </section>
+
+      <section class="card share-card link-card" aria-labelledby="linkHead">
+        <h2 id="linkHead" class="h-sm" data-i18n="share.linkHead"></h2>
+        <p id="studentUrl" class="url"></p>
+        <div class="row">
+          <button id="copyLink" class="btn primary" type="button" data-i18n="share.copyLink"></button>
+          <button id="copyNotice" class="btn" type="button" data-i18n="share.copyNotice"></button>
+        </div>
+        <p class="hint" data-i18n="share.linkNote"></p>
+        <details class="more" id="noticeBox">
+          <summary data-i18n="share.noticeShow"></summary>
+          <pre id="noticeText" class="notice"></pre>
+        </details>
+        <div class="admin-box">
+          <div class="row"><button id="copyAdmin" class="btn" type="button" data-i18n="share.copyAdmin"></button></div>
+          <p class="hint" data-i18n="share.adminNote"></p>
+        </div>
+      </section>
+    </div>
+
+    <div class="card status-card" id="countCard">
+      <p class="count" aria-live="polite"><b id="countN" class="num">0</b><span id="countLabel"></span></p>
+      <div class="stack tight grow">
+        <p><span id="openChip" class="chip ok"></span></p>
+        <p id="lastAt" class="hint"></p>
+        <p id="connMsg" class="hint err-text" hidden role="status"></p>
+      </div>
+      <div class="row">
+        <button id="toggleOpen" class="btn" type="button"></button>
+      </div>
+      <div id="demoTools" class="row demo-tools" hidden>
+        <button id="addSamples" class="btn" type="button" data-i18n="demo.add"></button>
+        <span class="hint" data-i18n="demo.addNote"></span>
+      </div>
+    </div>
+
+    <div class="card" id="resultsCard">
+      <div class="row between">
+        <h2 class="h-md" data-i18n="share.results"></h2>
+        <button id="hideChart" class="btn" type="button"></button>
+      </div>
+      <p id="emptyMsg" class="muted" data-i18n="share.empty"></p>
+      <div id="hiddenMsg" class="chart-hidden" hidden data-i18n="share.hiddenMsg"></div>
+      <div id="chartArea" class="stack results-body" hidden>
+        <p id="summary" class="lead"></p>
+        <div id="chart" class="chart" role="img"></div>
+        <p id="chartNote" class="hint"></p>
+        <div id="matrixArea" class="stack" hidden>
+          <h3 class="h-sm" data-i18n="share.matrix"></h3>
+          <div id="matrix" class="chart" role="img"></div>
+        </div>
+        <details class="more">
+          <summary data-i18n="share.table"></summary>
+          <div class="tablewrap"><table class="tbl" id="tbl"><thead></thead><tbody></tbody></table></div>
+        </details>
+        <div class="row">
+          <button id="savePng" class="btn" type="button" data-i18n="share.savePng"></button>
+          <button id="saveCsv" class="btn" type="button" data-i18n="share.saveCsv"></button>
+        </div>
+      </div>
+    </div>
+
+    <details class="more card" id="peopleBox">
+      <summary><span data-i18n="share.people"></span></summary>
+      <div class="stack">
+        <p class="hint" data-i18n="share.peopleNote"></p>
+        <ul id="people" class="people"></ul>
+      </div>
+    </details>
+
+    <details class="more card" id="aboutBox">
+      <summary data-i18n="share.about"></summary>
+      <div class="stack">
+        <p id="expiry"></p>
+        <div class="row">
+          <button id="extend" class="btn" type="button" data-i18n="share.extend"></button>
+        </div>
+        <div class="row">
+          <button id="delResults" class="btn danger" type="button" data-i18n="share.delResults"></button>
+          <button id="delSession" class="btn danger" type="button" data-i18n="share.delSession"></button>
+        </div>
+        <div id="confirmBox" class="confirm" hidden>
+          <span id="confirmText"></span>
+          <button id="confirmYes" class="btn danger solid" type="button"></button>
+          <button id="confirmNo" class="btn" type="button" data-i18n="share.cancel"></button>
+        </div>
+        <button id="otherPc" class="btn quiet" type="button" aria-expanded="false" aria-controls="secretBox" data-i18n="share.otherPc" style="align-self:flex-start;"></button>
+        <div id="secretBox" class="secret" hidden>
+          <p data-i18n="share.secretWarn"></p>
+          <p id="adminUrl" class="url"></p>
+          <div class="row"><button id="copyAdmin2" class="btn" type="button" data-i18n="share.copyAdminShort"></button></div>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <!-- 3. Without the server: paste results gathered elsewhere -->
+  <section id="paste" class="stack" hidden>
+    <div class="stack tight">
+      <p class="eyebrow" data-i18n="share.pasteEyebrow"></p>
+      <h1 id="pasteTitle"></h1>
+    </div>
+    <div class="card">
+      <p data-i18n="share.pasteHow"></p>
+      <textarea id="pasteIn" rows="8" spellcheck="false" data-i18n-attr="placeholder:share.pastePh"></textarea>
+      <div class="row"><button id="pasteGo" class="btn primary" type="button" data-i18n="share.pasteGo"></button></div>
+      <p id="pasteMsg" class="hint" role="status"></p>
+    </div>
+  </section>
+</div>
+
+<!-- Projector view -->
+<div id="overlay" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="bigTitle">
+  <button id="bigClose" class="btn close" type="button" data-i18n="share.close"></button>
+  <div id="bigQr" class="qr"></div>
+  <div class="info">
+    <p id="bigTitle" class="big-title"></p>
+    <p class="muted" data-i18n="share.bigHow"></p>
+    <p id="bigUrl" class="big-url"></p>
+    <p><span data-i18n="home.code"></span> <span id="bigCode" class="big-code"></span></p>
+    <p class="count"><b id="bigCount" class="num">0</b><span id="bigCountLabel"></span></p>
+  </div>
+</div>
+</body>
+</html>
