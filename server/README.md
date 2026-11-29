@@ -46,7 +46,7 @@ Tests: `npm test` (the same as `node --test server/test/`).
 
 ## Put it on the internet (about 15 minutes)
 
-You need: Node.js (the LTS version from https://nodejs.org/), and the address of your GitHub Pages site.
+You need: Node.js (the LTS version from https://nodejs.org/; wrangler needs 22.12 or later as of November 2026, while trying things on your own computer works with 18 or later), and the address of your GitHub Pages site.
 Run every command below in a terminal, inside this `server` folder.
 
 1. **Make a free Cloudflare account** at https://dash.cloudflare.com/sign-up (do this yourself).
@@ -92,6 +92,7 @@ The first removes the Worker, the second removes the database with every result 
 - The page says it cannot reach the server, and the browser console mentions CORS:
   `ALLOWED_ORIGINS` does not match the page's address exactly. Fix it and deploy again.
 - `npx: command not found`: Node.js is not installed yet.
+- `Wrangler requires at least Node.js v22.12.0`: your Node.js is too old. Install the LTS from https://nodejs.org/, or with Homebrew run `brew install node@24` and put `PATH="/opt/homebrew/opt/node@24/bin:$PATH"` before each wrangler command (e.g. `PATH="/opt/homebrew/opt/node@24/bin:$PATH" npx wrangler login`).
 - `D1_ERROR: no such table`: step 5 was skipped.
 
 ## API (for developers)

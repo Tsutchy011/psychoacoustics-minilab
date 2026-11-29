@@ -2,6 +2,8 @@
 
 Short hearing experiments for class. Students use their own phones; the class results appear on the teacher's screen as they arrive.
 
+**Site:** https://tsutchy011.github.io/psychoacoustics-minilab/ (Japanese and English)
+
 - **Hand out an experiment in two presses:** *Share & collect* → *Create the link and QR code*. No sign-up. You get a QR code for the classroom screen and a link (with a ready-made notice) for Moodle or another LMS.
 - **No names collected.** Results are anonymous strings of numbers, deleted after 30 days (1–90, the teacher chooses).
 - **Japanese and English** throughout.

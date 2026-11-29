@@ -49,7 +49,7 @@ Windows などで Python の名前が `python3` でないときは、先に `PYT
 
 ## インターネットに出す（15分ほど）
 
-用意するもの：Node.js（https://nodejs.org/ の「LTS」と書かれたもの）と、GitHub Pages のサイトのアドレス。
+用意するもの：Node.js（https://nodejs.org/ の「LTS」と書かれたもの。wrangler には 22.12 以上が要ります（2026年11月の時点）。手元で試すだけなら 18 以上で動きます）と、GitHub Pages のサイトのアドレス。
 ターミナル（Mac は「ターミナル」、Windows は「PowerShell」）を開き、次の順に進めます。
 コマンドは、どれもこの `server` フォルダの中で打ちます。
 
@@ -96,6 +96,7 @@ npx wrangler d1 delete minilab
 - ページに「サーバーにつながりません」と出て、ブラウザの開発ツールに CORS と出る：
   `ALLOWED_ORIGINS` がページのアドレスと1文字でも違っています。直してから `npx wrangler deploy` を打ちます。
 - `npx: command not found` と出る：Node.js がまだ入っていません。
+- `Wrangler requires at least Node.js v22.12.0` と出る：Node.js が古いままです。https://nodejs.org/ の LTS を入れ直すか、Homebrew なら `brew install node@24` のあと、wrangler のコマンドの前に `PATH="/opt/homebrew/opt/node@24/bin:$PATH"` をつけて打ちます（例：`PATH="/opt/homebrew/opt/node@24/bin:$PATH" npx wrangler login`）。
 - `D1_ERROR: no such table` と出る：5 の「表を作る」がまだです。
 
 呼び口（API）の細かい決まりは、[README.md](README.md) の「API」の節にあります。
