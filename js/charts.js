@@ -281,7 +281,7 @@ export function matrixSvg(mat, spec, { width = 700, t, pal = LIGHT } = {}) {
   for (const [c, key] of [[pal.accent, "chart.correct"], [pal.blue, "chart.frontBack"], [pal.gray, "chart.otherAnswer"]]) {
     const label = t(key);
     s += `<circle cx="${lx + 6}" cy="${ly - 4}" r="6" fill="${c}" fill-opacity=".85"/><text x="${lx + 16}" y="${ly}" font-size="11" fill="${pal.ink}">${esc(label)}</text>`;
-    const bare = label.replace(/\u200b/g, "");   // without line-break marks (js/wrap-ja.js)
+    const bare = label.replace(/[\u200b\u2060]/g, "");   // without line-break marks (js/wrap-ja.js)
     lx += 16 + bare.length * (/^[\x00-\x7f]*$/.test(bare) ? 6.2 : 11) + 16;
   }
   s += `<text x="${yT + 4}" y="${ly + 20}" font-size="11" fill="${pal.muted}">${esc(t("chart.matrixNote"))}</text>`;

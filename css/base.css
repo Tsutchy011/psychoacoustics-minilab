@@ -17,9 +17,12 @@ body {
   line-break: strict;
   overflow-wrap: break-word;        /* last resort for a single phrase longer than the line */
 }
+/* Safari and iPhone browsers: a bracket or punctuation mark and its neighbour, kept on one line (js/wrap-ja.js) */
+.jg { white-space: nowrap; }
 body.student { font-size: 1.0625rem; }
 h1, h2, h3, h4 { margin: 0; line-height: 1.35; text-wrap: balance; }
-h1 { font-size: var(--step-4); color: var(--navy); font-weight: 700; letter-spacing: 0.01em; }
+/* Smaller on phones, so that a long word such as 方向性マスキング解除 still fits on one line (26px at 320px wide) */
+h1 { font-size: clamp(var(--step-3), 1.2rem + 2vw, var(--step-4)); color: var(--navy); font-weight: 700; letter-spacing: 0.01em; }
 h2 { font-size: var(--step-3); color: var(--navy); font-weight: 700; }
 h3 { font-size: var(--step-2); font-weight: 700; }
 p { margin: 0; }

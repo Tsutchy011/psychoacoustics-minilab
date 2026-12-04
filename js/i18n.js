@@ -6,7 +6,7 @@
 import ja from "../locales/ja.js";
 import en from "../locales/en.js";
 import { $$, store, param } from "./util.js";
-import { breakJa, plain } from "./wrap-ja.js";
+import { breakJa, plain, startGlue } from "./wrap-ja.js";
 
 export { plain };
 
@@ -24,6 +24,8 @@ function initial() {
 
 let cur = initial();
 document.documentElement.lang = cur;
+// Safari and iPhone browsers: keep bracketed words and punctuation on one line (js/wrap-ja.js).
+try { startGlue(); } catch { /* no layout here (tests): nothing to glue */ }
 
 export const lang = () => cur;
 /** True when the person picked a language on this site (not just the browser default). */

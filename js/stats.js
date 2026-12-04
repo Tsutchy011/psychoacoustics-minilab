@@ -96,7 +96,7 @@ const HEAD_HINTS = [...ID_HEADERS, "タイムスタンプ", "Timestamp"];
  * Returns { recs, values, bad, skipped, other, dup, hasId, idName }.
  */
 export function collectTable(text, spec, re) {
-  const { rows, d } = parseTable(text.replace(/[\u200b-\u200d\ufeff]/g, ""));
+  const { rows, d } = parseTable(text.replace(/[\u200b-\u200d\u2060\ufeff]/g, ""));
   const hdr = rows.find(r => r.some(c => HEAD_HINTS.includes(c.trim())));
   const col = name => (hdr ? hdr.findIndex(c => c.trim() === name) : -1);
   const idName = ID_HEADERS.find(h => col(h) >= 0) || "";

@@ -59,7 +59,7 @@ export function randomId(bytes = 12) {
 /** Copy text inside a click handler. Returns true when it worked.
  *  Embedded pages may block the clipboard API, so an old-style copy is tried as well. */
 export async function copyText(text) {
-  text = String(text).replace(/\u200b/g, "");   // no line-break marks (js/wrap-ja.js) in what people paste
+  text = String(text).replace(/[\u200b\u2060]/g, "");   // no line-break marks (js/wrap-ja.js) in what people paste
   try {
     await navigator.clipboard.writeText(text);
     return true;
