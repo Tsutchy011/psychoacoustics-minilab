@@ -2,6 +2,8 @@
 // The procedure, timing, levels and scoring are the same (all numbers in logic.js): 24 words from the front, noise from
 // the front or 90° to the right, 6 blocks of 4 words (2 directions × SNR −6, −3, 0 dB) in random order, one after
 // another without showing the condition; afterwards the conditions are shown and any one can be measured again.
+// Which words go into which block is drawn once on each device and kept with the answers (as in the class version
+// since 2026-12-06; see readPerm in logic.js). It is saved when a run starts, and drawn again when the answers are cleared.
 // Different from the class version:
 //   - the sounds are assets/speech/<lang>/srm/ (the same processing and levels; directions from the SADIE II HRIRs).
 //     They are fetched when the page opens and decoded on the first press, when the AudioContext is made;
@@ -22,9 +24,9 @@ import { DEMO, fixHomeLinks } from "../../js/api.js";
 import { palette } from "../../js/charts.js";
 import { signed } from "../../js/stats.js";
 import {
-  DIRS, SNRS, BLOCKS, PER, N_TRIALS, NOISE_DB, LEAD, TAIL, ANSWER_AFTER, NEXT_MS, BLOCK_GAP_MS, TEST_SEC, PLAN,
+  DIRS, SNRS, BLOCKS, PER, N_TRIALS, NOISE_DB, LEAD, TAIL, ANSWER_AFTER, NEXT_MS, BLOCK_GAP_MS, TEST_SEC,
   gain, score, blockDone, allDone, hasProgress, doneCount, blockQueue, runLanguage, pc, pm, srmDb, resultString,
-  readSaved, noiseOffset, soundFiles,
+  readSaved, readPerm, newPerm, planOf, noiseOffset, soundFiles,
 } from "./logic.js";
 
 const KEY = "pc.exp.srm";
@@ -53,9 +55,14 @@ const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 const blockOf = key => BLOCKS.find(b => b.key === key);
 const blockName = key => { const b = blockOf(key); return t("srm.block", { dir: t(DIR_KEY[b.d]), snr: signed(b.s) }); };
 
-// ---- saved answers: { lang, ans: { "az0:-6": [4 answers], … }, updated } (finished blocks only) ----
-let st = readSaved(store.get(KEY));
-const save = () => { st.updated = new Date().toISOString(); store.set(KEY, st); };
+// ---- saved answers: { lang, ans: { "az0:-6": [4 answers], … }, perm, updated } (finished blocks only) ----
+// perm: the order of the 24 words on this device, which decides the words of each block (plan)
+const saved = store.get(KEY);
+let perm = readPerm(saved);
+let plan = planOf(perm);
+let st = readSaved(saved, plan);
+const save = () => { st.updated = new Date().toISOString(); store.set(KEY, { ...st, perm }); };
+const redraw = () => { perm = newPerm(); plan = planOf(perm); };     // with the answers cleared: a new order
 const nextLang = () => runLanguage(st, lang());       // a run keeps the language of its saved answers
 
 // ---- audio ----
@@ -235,6 +242,7 @@ async function begin(single) {
     if (!queue.length) return;
     seq = { lang: l, single: false, block: queue.shift(), i: 0, ans: [], bufs: banks[l].bufs };
   }
+  save();                                     // keeps the order of the words from the first run on
   paint();
   next();
 }
@@ -242,7 +250,7 @@ function next() {
   if (!seq) return;
   if (seq.i >= PER) { endBlock(); return; }
   seq.gap = false;
-  const wi = PLAN[seq.block.key][seq.i];
+  const wi = plan[seq.block.key][seq.i];
   hideAnswer();
   progress();
   say("srm.listen");
@@ -317,7 +325,7 @@ function submit() {
   const inp = $("#ansInput");
   inp.disabled = true;
   $("#ansBtn").disabled = true;
-  seq.ans.push(score(seq.lang, PLAN[seq.block.key][seq.i], inp.value));
+  seq.ans.push(score(seq.lang, plan[seq.block.key][seq.i], inp.value));
   seq.i++;
   later(next, NEXT_MS);
 }
@@ -397,6 +405,7 @@ $("#langYes").addEventListener("click", () => {
   queueLang = null;
   selected = null;
   st = { lang: null, ans: {} };
+  redraw();
   save();
   progress();
   paint();
@@ -415,6 +424,7 @@ $("#clearYes").addEventListener("click", () => {
   if (seq) return;
   hush();
   st = { lang: null, ans: {} };
+  redraw();
   queue = [];
   queueLang = null;
   selected = null;

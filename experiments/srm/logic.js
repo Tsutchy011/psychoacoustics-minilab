@@ -2,9 +2,11 @@
 // The procedure and the numbers are those of the class version (exp_srm.html, 2026-11-17: answers typed in hiragana):
 //   24 words, always from the front, in speech-shaped noise from the front (az0, co-located) or from 90° to the right
 //   (az90, separated). 6 blocks (2 noise directions × SNR −6, −3, 0 dB) of 4 words. Which words go into which block is
-//   fixed by a seeded shuffle (the same on every device, so that the difficulty of the words does not follow the
-//   condition); within a block the words come in that order. The order of the blocks is random, and the 6 blocks run
-//   one after another without saying which condition is playing.
+//   drawn once on each device (a random order of the 24 words, kept with the saved answers), so that across a class the
+//   difficulty of the words does not follow the condition; within a block the words come in that order. (Until
+//   2026-12-06 one seeded order was used on every device, which tied each word to one condition for everybody; answers
+//   saved then keep that order.) The order of the blocks is random, and the 6 blocks run one after another without
+//   saying which condition is playing.
 //   One trial: the noise starts at a random place in its 8 s file (looping) at NOISE_DB and lasts LEAD + word + TAIL;
 //   the word starts LEAD after the noise, at NOISE_DB + SNR. The answer box opens ANSWER_AFTER after the word ends;
 //   the next trial starts NEXT_MS after the answer, and the next block BLOCK_GAP_MS after a block ends.
@@ -53,28 +55,57 @@ export const ANSWER_AFTER = 0.15;             // s after the word ends until the
 export const NEXT_MS = 400;                   // ms from an answer to the next trial
 export const BLOCK_GAP_MS = 1600;             // ms from the end of a block to the next block
 export const TEST_SEC = 2.5;                  // s, the left–right check noise
-export const SEED = 20260917;                 // the word-to-block assignment (the same on every device)
+export const SEED = 20260917;                 // the old word-to-block order (the same on every device; see readPerm)
 
 export const gain = db => Math.pow(10, db / 20);
 export const bkey = (d, s) => d + ":" + s;
 export const BLOCKS = DIRS.flatMap(d => SNRS.map(s => ({ d: d.id, s, key: bkey(d.id, s) })));
 
-/** Words (indices into WORDS) of each block, as in the class version's assign(). */
-export function assign(seed = SEED) {
+/** The old order of the 24 words (a seeded shuffle, the same on every device), as in the class version's legacyPerm(). */
+export function legacyPerm(seed = SEED) {
   let x = seed;
-  // The same expression as the class version (floating-point product, then the low 31 bits), so the same plan.
+  // The same expression as the class version (floating-point product, then the low 31 bits), so the same order.
   const rnd = () => (x = (x * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   const idx = Array.from({ length: N_WORDS }, (_, i) => i);
   for (let i = idx.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
     [idx[i], idx[j]] = [idx[j], idx[i]];
   }
+  return idx;
+}
+/** A new order of the 24 words for this device (a random shuffle). */
+export function newPerm(rnd = Math.random) {
+  const idx = Array.from({ length: N_WORDS }, (_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [idx[i], idx[j]] = [idx[j], idx[i]];
+  }
+  return idx;
+}
+/** Whether p is an order of the 24 words (each index 0–23 once). */
+export const okPerm = p => Array.isArray(p) && p.length === N_WORDS && p.every(Number.isInteger)
+  && [...p].sort((a, b) => a - b).every((v, i) => v === i);
+/** Words (indices into WORDS) of each block for an order of the words: 4 words per block, in the order of BLOCKS. */
+export function planOf(perm) {
   const map = {};
   let k = 0;
-  for (const b of BLOCKS) { map[b.key] = idx.slice(k, k + PER); k += PER; }
+  for (const b of BLOCKS) { map[b.key] = perm.slice(k, k + PER); k += PER; }
   return map;
 }
-export const PLAN = assign();
+/** The old plan, as in the class version's assign() before 2026-12-06. */
+export const assign = (seed = SEED) => planOf(legacyPerm(seed));
+export const PLAN = assign();                 // the old plan (the same on every device)
+
+/**
+ * The order of the words on this device, from what is saved: the saved order; for answers saved before 2026-12-06
+ * (no order saved), the old order, so that their blocks still match; otherwise a new random order.
+ */
+export function readPerm(raw, rnd = Math.random) {
+  if (!raw || typeof raw !== "object") return newPerm(rnd);
+  if (okPerm(raw.perm)) return raw.perm.slice();
+  const ans = raw.ans && typeof raw.ans === "object" ? Object.values(raw.ans) : [];
+  return ans.some(r => Array.isArray(r) && r.length) ? legacyPerm() : newPerm(rnd);
+}
 
 export function shuffle(a, rnd = Math.random) {
   for (let i = a.length - 1; i > 0; i--) {
@@ -229,19 +260,19 @@ export function resultString(st) {
 }
 
 /**
- * Saved answers as read from storage: only finished blocks whose words match the plan. The saved answer (already
- * normalized) is kept as it is; whether it is correct is worked out again from it.
+ * Saved answers as read from storage: only finished blocks whose words match the plan (of this device: planOf(readPerm(raw))).
+ * The saved answer (already normalized) is kept as it is; whether it is correct is worked out again from it.
  */
-export function readSaved(raw) {
+export function readSaved(raw, plan = PLAN) {
   const st = { lang: null, ans: {} };
   if (!raw || typeof raw !== "object" || !LANGS.includes(raw.lang) || !raw.ans || typeof raw.ans !== "object") return st;
   const lang = raw.lang;
   for (const b of BLOCKS) {
     const r = raw.ans[b.key];
     if (!Array.isArray(r) || r.length !== PER) continue;
-    const words = PLAN[b.key].map(i => target(lang, i));
+    const words = plan[b.key].map(i => target(lang, i));
     if (!r.every((x, k) => x && typeof x === "object" && x.w === words[k] && (x.a == null || typeof x.a === "string"))) continue;
-    st.ans[b.key] = r.map((x, k) => scoreOf(lang, PLAN[b.key][k], x.a || ""));
+    st.ans[b.key] = r.map((x, k) => scoreOf(lang, plan[b.key][k], x.a || ""));
   }
   if (hasProgress(st)) st.lang = lang;
   if (typeof raw.updated === "string") st.updated = raw.updated;
