@@ -1,7 +1,7 @@
 // Words shared by the survey pages (editor, student page, teacher's results). Looked up as "sv.<key>".
 export default {
   "name": "Surveys and quizzes",
-  "lead": "Write questions in the same formats as Google Forms (multiple choice, short answer, linear scale and more) and hand them out by QR code or link. Results are counted live on this page, and you choose for each question whether students see the class results.",
+  "lead": "Write multiple-choice, short-answer, linear-scale and other questions and hand them out by QR code or link. Results are counted live on this page, and you choose for each question whether students see the class results.",
 
   "type.short": "Short answer",
   "type.paragraph": "Paragraph",

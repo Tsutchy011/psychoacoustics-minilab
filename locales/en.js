@@ -44,7 +44,7 @@ export default {
   "home.privacy": "No names, student numbers or email addresses are collected. Only result numbers and survey answers are sent, and they are deleted automatically after the period the teacher set (30 days by default).",
   "home.survey.eyebrow": "Class tools",
   "home.survey.title": "Surveys and quizzes",
-  "home.survey.lead": "Write questions in the same formats as Google Forms (multiple choice, short answer, linear scale and more) and hand them out by QR code or link. Results are counted on the spot, and you choose for each question whether students see them.",
+  "home.survey.lead": "Write multiple-choice, short-answer, linear-scale and other questions and hand them out by QR code or link. Results are counted on the spot, and you choose for each question whether students see them.",
   "home.survey.make": "Create & share",
   "home.survey.try": "Try an example",
   "home.license": "Code: MIT licence. Text: CC BY 4.0. Sound sources are credited on each experiment page.",

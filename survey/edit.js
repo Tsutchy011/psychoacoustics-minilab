@@ -1,26 +1,37 @@
 // The survey editor (survey/edit.html): write a survey or quiz, check it, preview it and hand it out.
 //
+// The page: a slim toolbar (新規 / 見本 / 開く ▾ / 保存 ▾ and the autosave time), then three tabs:
+//   質問  the title block and the items, one card per item; a dock at the bottom adds items
+//   設定  quiz marking, and who sees the class results (all questions at once)
+//   配布  the check before handing out, and the button that makes the link and QR code
+// The tab bar (with the state of the check and Preview) and the dock follow the page.
+//
 // Kept in this browser (localStorage):
-//   pc.survey.draft    the draft being edited, saved shortly after every change:
-//                      { v: 1, form, savedId, base, bulk, at }
+//   pc.survey.draft    the draft, saved shortly after every change: { v: 1, form, savedId, base, bulk, created, at }
 //                      savedId: the saved copy it belongs to; base: the draft as last opened or saved (JSON),
 //                      to tell whether it changed since; bulk: the visibility chosen for all questions.
 //   pc.survey.saved    named copies, up to 20: [{ id, title, saved_at, form }]
 //   pc.survey.preview  the form that the student page shows with ?preview=1 (nothing is sent anywhere)
-// #from=<code>         copies the questions of a survey that this browser handed out into a new draft.
+// Files: 保存 ▾ → ファイルに保存 writes one HTML file (survey/keepfile.js) that reads and prints well and carries
+// the draft; 開く ▾ → ファイルを開く (or a file dropped on the page) reads it back, and older JSON files too.
+// #from=<code> copies the questions of a survey that this browser handed out into a new draft.
 //
 // The form format and every check are in js/survey/form.js (cleanForm). This page only builds forms in that
-// shape and shows the first problem that cleanForm finds. Words: "sv." (js/survey/i18n/) and "sve." (survey/i18n/).
+// shape. A problem shows once the teacher has typed in the box concerned and left it, or tries to preview or
+// hand out (a box just added and still empty is not an error yet).
+// Words: "sv." (js/survey/i18n/) and "sve." (survey/i18n/edit.*.js).
 
 import { t, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i18n.js";
-import { $, $$, el, param, store, toast, saveBlob } from "../js/util.js";
+import { $, $$, el, param, store, saveBlob } from "../js/util.js";
 import { api, DEMO, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks } from "../js/api.js";
 import { initThemeButton } from "../js/theme.js";
+import { SITE_ROOT } from "../config.js";
 import {
   SURVEY, FORM_V, TYPES, BLOCKS, VIS, TEXT_TYPES, CHOICE_TYPES, GRID_TYPES, GRADABLE, ICONS, LIMITS,
   FormError, cleanForm, formBytes, blankItem, newId, sampleForm, youtubeId, defaultVis,
 } from "../js/survey/form.js";
 import { addSurveyWords, addPageWords } from "../js/survey/words.js";
+import { buildKeepFile, keepFileName, readSurveyFile } from "./keepfile.js";
 import jaWords from "./i18n/edit.ja.js";
 import enWords from "./i18n/edit.en.js";
 
@@ -31,35 +42,46 @@ const DRAFT = "pc.survey.draft";
 const SAVED = "pc.survey.saved";
 const PREVIEW = "pc.survey.preview";
 const SAVED_MAX = 20;
-const FILE_MAX = 1_000_000;                          // bytes: a larger JSON file is not one of these surveys
+const FILE_MAX = 5_000_000;                          // bytes: a saved file is far smaller (the form twice, < 100 KB)
 const ID_RE = /^[a-z0-9]{1,8}$/;
 const RESERVED = new Set(["next", "submit", "form"]); // jump targets and the "whole form" of FormError: never item ids
 const LIST_MAX = { options: LIMITS.options, rows: LIMITS.rows, cols: LIMITS.cols };
 const LIST_WORD = { options: "opt", rows: "row", cols: "col" };   // sve.opt.n, sve.row.n, sve.col.n …
 const DEFAULT_LABEL = /^(?:選択肢|行|列|Option|Row|Column) ?\d+$/; // labels that new options get: typing replaces them
 const VALID_KINDS = { short: ["number", "length", "email", "url", "contains", "not_contains", "regex"], paragraph: ["length", "regex"] };
-const MEDIA_KINDS = ["none", "image", "audio", "video", "tone"];
+const MEDIA_KINDS = ["tone", "image", "video", "audio"];       // pure tones first: this site's strength
 const NEW_TONE = { f: 1000, ms: 500, db: -20 };
 const UNTITLED = { section: "sve.untitledSec", text: "sve.untitledBlock", image: "sve.untitledBlock", video: "sve.untitledBlock" };
+const TABS = ["q", "s", "d"];
 // The student page. Inside the trial viewer, folders do not open their index.html by themselves.
 const PREVIEW_URL = DEMO ? "index.html?preview=1" : "./?preview=1";
+// Text areas that grow with their text: CSS does it where field-sizing is known, this page elsewhere.
+const SIZES = typeof CSS !== "undefined" && !!CSS.supports && CSS.supports("field-sizing", "content");
 
 const S = {
   form: null,            // the draft: the shape of js/survey/form.js, possibly with problems still in it
   savedId: "",           // the saved copy this draft belongs to ("" = none)
   base: "",              // the draft as last opened or saved (JSON)
   bulk: "",              // the visibility chosen for all questions; new questions get it too
+  created: 0,            // when this draft was started (kept in saved files)
   savedAt: 0,            // the last autosave
+  tab: "q",              // q (questions) | s (settings) | d (handing out)
+  scroll: {},            // the scroll position of each tab when it was left
   cur: "",               // the selected item: new items go after it
   folded: new Set(),     // collapsed items
   descOpen: new Set(),   // items whose (empty) description box was opened
-  mediaOpen: new Set(),  // items whose media box was opened ("none" chosen so far)
-  problem: null,         // the FormError of the last check, or null
-  go: null,              // where "go to the problem" leads: an item id, "add", or null
+  problems: [],          // [{ at, code }] from the last check: at is an item id or "form"
+  clean: null,           // the form as cleanForm returns it, when it passes
+  goNext: 0,             // the problem the status button goes to next
+  fresh: new Set(),      // "<id>:<code>": problems not shown yet (a box just added and not typed in)
+  titleSeen: new Set(),  // questions whose title box was visited (an empty one then gets a quiet note)
   previewed: false,      // a preview was opened from this page: keep it up to date
   pending: null,         // a start action waiting for the answer to "save the draft first?"
   askFrom: null,         // the button that asked
-  undo: null,            // { snap, focusId, timer } behind the undo bar
+  undo: null,            // { snap, focusId } behind the message in the dock
+  msgTimer: 0,
+  menu: "",              // the open add menu: "type" | "more" | ""
+  panel: "",             // the open toolbar panel: "open" | "save" | ""
   optLang: lang(),       // the language of the student page
   optLangSet: false,     // … chosen by the teacher (otherwise it follows this page)
   renaming: "",          // the saved copy whose name is being edited
@@ -118,7 +140,7 @@ function check(label, checked, onChange, cls = "") {
 const labelled = (text, control, unit = "") => el("label", { class: "sve-inline" }, el("span", {}, text), control, unit ? el("span", {}, unit) : null);
 const setFlag = (obj, k, on) => { if (on) obj[k] = true; else delete obj[k]; changed(); };
 
-/** Read out a short message (moving and adding items). */
+/** Read out a short message (moving and adding items, messages in the dock). */
 function say(msg) {
   const sr = $("#sr");
   sr.textContent = "";
@@ -126,12 +148,16 @@ function say(msg) {
 }
 
 /** Numbers in the editor: Q1, Q2 … for questions; sections count from 2, because the top of the form is
- *  page 1 (as in Google Forms). */
+ *  page 1 (as in Google Forms). `page` gives each item's page (0 = the top of the form). */
 function numbering() {
-  const map = new Map();
+  const map = new Map(), page = new Map();
   let q = 0, s = 1;
-  for (const it of S.form.items) map.set(it.id, isQ(it) ? ++q : it.type === "section" ? ++s : 0);
-  return { map, questions: q, pages: s };
+  for (const it of S.form.items) {
+    if (it.type === "section") s++;
+    map.set(it.id, isQ(it) ? ++q : it.type === "section" ? s : 0);
+    page.set(it.id, s - 1);
+  }
+  return { map, page, questions: q, pages: s };
 }
 
 /** What an item is called in headings and messages: "Q3", "Section 2 / 3", "Item 5 (Image)". */
@@ -214,6 +240,7 @@ function readDraft() {
   S.base = typeof d.base === "string" ? d.base : "";
   S.bulk = VIS.includes(d.bulk) ? d.bulk : "";
   S.savedAt = Number(d.at) || 0;
+  S.created = Number(d.created) || S.savedAt || Date.now();
   return true;
 }
 
@@ -222,13 +249,13 @@ function persist() {
   clearTimeout(saveTimer);
   saveTimer = 0;
   S.savedAt = Date.now();
-  store.set(DRAFT, { v: 1, form: S.form, savedId: S.savedId, base: S.base, bulk: S.bulk, at: S.savedAt });
+  store.set(DRAFT, { v: 1, form: S.form, savedId: S.savedId, base: S.base, bulk: S.bulk, created: S.created, at: S.savedAt });
   if (S.previewed) writePreview();
   renderDraftState();
 }
 const flush = () => { if (saveTimer) persist(); };
 
-/** After every change to the draft: save and check it shortly after; the undo bar goes away. */
+/** After every change to the draft: save and check it shortly after; an offer to undo goes away. */
 function changed() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(persist, 600);
@@ -242,40 +269,55 @@ const isBlank = f => !f.title.trim() && !str(f.desc).trim()
 /** Changed since it was last opened or saved, so replacing it would lose work. */
 const isDirty = () => !isBlank(S.form) && JSON.stringify(S.form) !== S.base;
 
-const snapshot = () => ({ form: clone(S.form), savedId: S.savedId, base: S.base, bulk: S.bulk });
+const snapshot = () => ({ form: clone(S.form), savedId: S.savedId, base: S.base, bulk: S.bulk, created: S.created });
 
-// ---------------------------------------------------------------- undo (deleting, replacing, changing many at once)
+// ---------------------------------------------------------------- messages and undo (in the dock at the bottom)
 
-function offerUndo(snap, msg, focusId = "") {
-  dropUndo();
-  $("#undoText").textContent = msg;
-  $("#undoBar").hidden = false;
-  S.undo = { snap, focusId, timer: 0 };
-  hideUndoLater();
+/** A short message in the dock (never over the page): with `undo`, a button that brings back the snapshot. */
+function notify(msg, { undo = null, focusId = "", error = false } = {}) {
+  clearTimeout(S.msgTimer);
+  const box = $("#dockMsg");
+  S.undo = undo ? { snap: undo, focusId } : null;
+  box.className = "sve-msg" + (error ? " err" : "");
+  box.replaceChildren(el("span", { class: "sve-msg-text" }, msg));
+  if (undo) box.append(el("button", { type: "button", class: "btn sve-undo", "aria-keyshortcuts": "Control+Z Meta+Z", onclick: doUndo }, t("sve.undo")));
+  box.hidden = false;
+  renderDock();
   say(msg);
+  const later = () => {
+    S.msgTimer = setTimeout(() => (box.contains(document.activeElement) ? later() : clearMsg()), undo || error ? 9000 : 4500);
+  };
+  later();
 }
-function hideUndoLater() {
-  clearTimeout(S.undo.timer);
-  // Stays while the undo button has the keyboard focus.
-  S.undo.timer = setTimeout(() => { if (S.undo && $("#undoBar").contains(document.activeElement)) hideUndoLater(); else dropUndo(); }, 9000);
-}
-function dropUndo() {
-  if (!S.undo) return;
-  clearTimeout(S.undo.timer);
+function clearMsg() {
+  clearTimeout(S.msgTimer);
+  const box = $("#dockMsg");
+  const hadFocus = box.contains(document.activeElement);
   S.undo = null;
-  const bar = $("#undoBar");
-  if (bar.contains(document.activeElement)) $("#addQ").focus();
-  bar.hidden = true;
+  box.hidden = true;
+  box.replaceChildren();
+  renderDock();
+  if (hadFocus) (S.tab === "q" ? $("#addQ") : $("#tab" + S.tab.toUpperCase())).focus();
 }
-function undo() {
+const dropUndo = () => { if (S.undo) clearMsg(); };
+function doUndo() {
   const u = S.undo;
   if (!u) return;
-  dropUndo();
+  clearMsg();
   Object.assign(S, u.snap);
   persist();
   renderAll();
   if (u.focusId && cardOf(u.focusId)) focusCard(u.focusId);
-  say(t("sve.undone"));
+  notify(t("sve.undone"));
+}
+
+/** The dock: the add buttons on the Questions tab, and messages on every tab (it shows only for them elsewhere). */
+function renderDock() {
+  const msg = !$("#dockMsg").hidden;
+  $("#dock").hidden = S.tab !== "q" && !msg;
+  $("#dockAdd").hidden = S.tab !== "q";
+  $("#addWhere").hidden = msg || S.tab !== "q";
+  $("#dock").classList.toggle("has-msg", msg);
 }
 
 // ---------------------------------------------------------------- the check (the same as the server's)
@@ -286,66 +328,138 @@ function scheduleCheck() {
   checkTimer = setTimeout(runCheck, 350);
 }
 
+/** The first problem of one item, checked on its own ("" when there is none). */
+function itemCode(it) {
+  const probe = { id: it.id === "l0" ? "l1" : "l0", type: "short", title: "" };   // ids the editor never makes
+  try {
+    cleanForm({ title: "", quiz: { on: S.form.quiz.on }, items: isQ(it) ? [it] : [it, probe] });
+    return "";
+  } catch (e) {
+    return e instanceof FormError ? e.code : "bad_item";
+  }
+}
+
+/** Every problem: each item's own, then those of the whole form (cleanForm, as the server runs it). */
 function runCheck() {
   clearTimeout(checkTimer);
-  let clean = null;
-  S.problem = null;
-  try { clean = cleanForm(S.form); } catch (e) {
+  const out = [];
+  for (const it of S.form.items) {
+    const code = itemCode(it);
+    if (code) out.push({ at: it.id, code });
+  }
+  S.clean = null;
+  try { S.clean = cleanForm(S.form); } catch (e) {
     if (!(e instanceof FormError)) console.error(e);
-    S.problem = e instanceof FormError ? e : new FormError("bad_form");
+    const fe = e instanceof FormError ? e : new FormError("bad_form");
+    const it = findItem(fe.at);
+    if (!it) out.push({ at: "form", code: fe.code });
+    else if (!out.some(x => x.at === it.id)) out.push({ at: it.id, code: fe.code });
   }
-  renderCheck(clean);
+  S.problems = out;
+  renderCheck();
 }
 
-function problemText(e) {
-  const it = findItem(e.at);
-  // bad_media speaks of addresses; for synthesized tones it is the frequency that is wrong.
-  if (e.code === "bad_media" && it && isObj(it.media) && it.media.kind === "tone") return t("sve.err.tone");
-  const key = "sv.formErr." + e.code, s = t(key);
-  return s === key ? t("err.other", { code: e.code }) : s;
-}
-
-/** One line: the first problem (with a button to go there), or that the form is ready; and the size. */
-function renderCheck(clean) {
-  const e = S.problem, nums = numbering();
-  let msg, kind;
-  if (e) {
-    const it = findItem(e.at);
-    msg = it ? t("sve.check.at", { where: plain(itemName(it, nums)), msg: problemText(e) }) : problemText(e);
-    kind = "bad";
-    S.go = it ? it.id : e.code === "no_questions" ? "add" : null;
-  } else {
-    const empty = S.form.items.filter(it => isQ(it) && !it.title.trim());
-    msg = empty.length ? t("sve.check.okEmpty", { n: empty.length }) : t("sve.check.ok");
-    kind = empty.length ? "soft" : "ok";
-    S.go = empty.length ? empty[0].id : null;
+function problemText(pr) {
+  const it = findItem(pr.at);
+  if (pr.code === "bad_media" && it) {
+    // The shared message speaks of addresses in general: say plainly what is wrong here.
+    const m = isQ(it) ? (isObj(it.media) ? it.media : null) : it;
+    if (m && m.kind === "tone") return t("sve.err.tone");
+    if (m && !str(m.src).trim()) return t("sve.err.noUrl");
   }
-  $("#check").className = "sve-check " + kind;
-  if ($("#checkMsg").textContent !== msg) $("#checkMsg").textContent = msg;
-  $("#checkGo").hidden = !S.go;
-  const bytes = formBytes(clean || S.form);
-  const size = $("#checkSize");
-  size.textContent = t("sve.check.size", { kb: (bytes / 1000).toFixed(1), max: LIMITS.formBytes / 1000 });
-  size.classList.toggle("over", bytes > LIMITS.formBytes);
-  markProblem();
+  const key = "sv.formErr." + pr.code, s = t(key);
+  return s === key ? t("err.other", { code: pr.code }) : s;
+}
+const problemLine = pr => {
+  const it = findItem(pr.at);
+  return it ? t("sve.check.at", { where: plain(itemName(it)), msg: problemText(pr) }) : problemText(pr);
+};
+
+/** Shown now? Not while the box concerned is fresh (added, not typed in), nor while it is being typed in
+ *  (it shows when the box is left). A box the cursor was just taken to still shows its problem. */
+function shown(pr) {
+  if (pr.at === "form") return true;
+  if (S.fresh.has(pr.at + ":" + pr.code)) return false;
+  const a = document.activeElement, card = cardOf(pr.at);
+  return !(card && a && card.contains(a) && a.dataset && a.dataset.typing && str(a.dataset.fix).split(" ").includes(pr.code));
 }
 
-/** The card with the problem gets a red edge and the message at its top. */
-function markProblem() {
+/** The state in the tab bar, the marks on the cards, and the list on the Hand out tab. */
+function renderCheck() {
+  const all = S.problems, vis = all.filter(shown);
+  const state = vis.length ? "bad" : all.length ? "pending" : "ok";
+  const long = state === "bad" ? t("sve.status.bad", { n: vis.length }) : state === "pending" ? t("sve.status.pending", { n: all.length }) : t("sve.status.ok");
+  const chip = $("#statusChip");
+  chip.className = "sve-chip " + state;
+  chip.title = p(state === "ok" ? "sve.status.okTip" : "sve.status.goTip");
+  if ($("#statusLong").textContent !== long) $("#statusLong").textContent = long;
+  $("#statusShort").textContent = state === "bad" ? "⚠ " + vis.length : state === "pending" ? "… " + all.length : "✓";
+  markCards(vis);
+  renderCheckList();
+}
+
+/** Cards with a problem shown: a red edge and the message at the top. */
+function markCards(vis) {
   for (const c of $$(".sve-item.bad")) {
     c.classList.remove("bad");
-    const m = c.querySelector(".sve-err");
-    if (m) m.remove();
+    for (const m of c.querySelectorAll(".sve-err")) m.remove();
   }
-  const card = S.problem && cardOf(S.problem.at);
-  if (!card) return;
-  card.classList.add("bad");
-  card.querySelector(".sve-head").after(el("p", { class: "sve-err" }, problemText(S.problem)));
+  for (const pr of vis) {
+    const card = cardOf(pr.at);
+    if (!card) continue;
+    card.classList.add("bad");
+    card.querySelector(".sve-head").after(el("p", { class: "sve-err" }, problemText(pr)));
+  }
+}
+
+function renderCheckList() {
+  const all = S.problems, rows = [];
+  const go = pr => el("button", { type: "button", class: "btn quiet", onclick: () => goTo(pr) }, t("sve.check.go"));
+  if (!all.length) rows.push(el("p", { class: "ok-text" }, t("sve.check.ok")));
+  else {
+    rows.push(el("p", { class: "err-text" }, t("sve.check.fix", { n: all.length })));
+    rows.push(el("ul", { class: "sve-checks" }, all.map(pr => el("li", {}, el("span", {}, problemLine(pr)), go(pr)))));
+  }
+  const empty = S.form.items.filter(it => isQ(it) && !it.title.trim());
+  if (empty.length) rows.push(el("p", { class: "hint sve-checknote" }, el("span", {}, t("sve.check.titleNote", { n: empty.length })), go({ at: empty[0].id, code: "" })));
+  $("#checkList").replaceChildren(...rows);
+  const bytes = formBytes(S.clean || S.form);
+  $("#checkSize").textContent = t("sve.check.size", { kb: (bytes / 1000).toFixed(1), max: LIMITS.formBytes / 1000 });
+  $("#checkSize").classList.toggle("over", bytes > LIMITS.formBytes);
+}
+
+/** Go to a problem: the item on the Questions tab (or the add button / the check list for the whole form). */
+function goTo(pr) {
+  if (pr.at === "form") {
+    if (pr.code === "no_questions") { setTab("q"); $("#addQ").focus(); }
+    else { setTab("d"); $("#checkHead").focus(); }
+    return;
+  }
+  S.fresh.delete(pr.at + ":" + pr.code);
+  setTab("q");
+  goToItem(pr.at, pr.code);
+  renderCheck();
+}
+/** The status button: the next problem each time it is pressed (or the Hand out tab when all is well). */
+function goNextProblem() {
+  const vis = S.problems.filter(shown), list = vis.length ? vis : S.problems;
+  if (!list.length) { setTab("d"); $("#distBtn").focus(); return; }
+  goTo(list[S.goNext++ % list.length]);
+}
+
+/** Preview or handing out was tried: every problem shows now, and empty question titles get their note. */
+function markAttempt() {
+  S.fresh.clear();
+  for (const it of S.form.items) if (isQ(it) && !it.title.trim()) S.titleSeen.add(it.id);
+  for (const n of $$(".sve-titlenote")) {
+    const it = findItem(n.dataset.id);
+    n.hidden = !it || !!it.title.trim();
+  }
+  runCheck();
 }
 
 /** Scroll to an item, open it, light it up briefly and put the cursor where the problem is. */
 function goToItem(id, code = "") {
-  if (id === "add") { $("#addQ").focus(); return; }
   if (!findItem(id)) return;
   if (S.folded.delete(id)) { refreshCard(id); renderListTools(); }
   const card = cardOf(id);
@@ -359,25 +473,48 @@ function goToItem(id, code = "") {
   const target = (code && card.querySelector(`[data-fix~="${code}"]`)) || card.querySelector(".sve-title");
   if (target) target.focus({ preventScroll: true });
 }
-const goToProblem = () => { if (S.go) goToItem(S.go, S.problem ? S.problem.code : ""); };
+
+// ---------------------------------------------------------------- tabs
+
+function setTab(tab, { focus = false } = {}) {
+  if (!TABS.includes(tab)) return;
+  if (tab !== S.tab) {
+    S.scroll[S.tab] = scrollY;
+    S.tab = tab;
+    for (const k of TABS) {
+      const on = k === tab, b = $("#tab" + k.toUpperCase());
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+      $("#panel" + k.toUpperCase()).hidden = !on;
+    }
+    closeMenus();
+    renderDock();
+    // Back where this tab was left; a tab seen for the first time starts at the tab bar (just below the toolbar).
+    const top = $(".sve-top").getBoundingClientRect().bottom + scrollY;
+    const y = S.scroll[tab] != null ? S.scroll[tab] : Math.min(scrollY, top);
+    if (Number.isFinite(y)) scrollTo(0, y);
+    if (tab === "q") growAll($("#panelQ"));
+  }
+  if (focus) $("#tab" + tab.toUpperCase()).focus();
+}
 
 // ---------------------------------------------------------------- drawing the page
 
 function renderAll() {
   document.title = plain(`${t("sve.title")} | ${t("site.name")}`);
   renderDraftState();
-  renderSavedBtn();
   renderAsk();
-  if (!$("#savedBox").hidden) renderSaved();
+  if (S.panel === "open") renderSaved();
+  if (S.panel === "save") renderSavePanel();
   renderSettings();
   renderStructure();
   renderDist();
-  if (!$("#typeMenu").hidden) fillMenu();
+  if (S.menu) fillMenu(S.menu);
+  renderDock();
 }
 
 /** Everything that depends on which items there are and in what order. */
 function renderStructure() {
-  renderFormNext();
   renderBulk();
   renderList();
   renderAddBar();
@@ -385,11 +522,10 @@ function renderStructure() {
 }
 
 function renderDraftState() {
-  const parts = [];
-  if (S.savedAt) parts.push(t("sve.draft.auto", { time: fmtTime(S.savedAt) }));
+  const box = $("#draftState");
+  box.textContent = S.savedAt ? t("sve.draft.auto", { time: fmtTime(S.savedAt) }) : "";
   const e = savedEntry(S.savedId);
-  if (e) parts.push(t(JSON.stringify(S.form) === S.base ? "sve.draft.of" : "sve.draft.ofChanged", { title: e.title }));
-  $("#draftState").textContent = parts.join(t("sve.sep"));
+  box.title = e ? p(JSON.stringify(S.form) === S.base ? "sve.draft.of" : "sve.draft.ofChanged", { title: e.title }) : "";
 }
 
 const setValue = (input, v) => { if (input.value !== v) input.value = v; };
@@ -399,28 +535,23 @@ function renderSettings() {
   $("#quizOn").checked = S.form.quiz.on;
   $("#quizShowBox").hidden = !S.form.quiz.on;
   for (const r of $$('input[name="quizShow"]')) r.checked = r.value === S.form.quiz.show;
-}
-
-/** "After the first page": only when the form has sections. */
-function renderFormNext() {
   const on = hasSections();
-  $("#firstNextBox").hidden = !on;
   $("#firstSec").hidden = !on;
-  if (!on) return;
-  $("#firstSec").textContent = t("sve.secNo", { n: 1, total: numbering().pages });
-  $("#firstNext").replaceChildren(...jumpOptions(S.form.next));
+  if (on) $("#firstSec").textContent = t("sve.secNo", { n: 1, total: numbering().pages });
+  growAll($("#formCard"));
 }
 
-/** The menu of jump targets: the next section, each section, or sending the form. */
-function jumpOptions(cur) {
+/** The menu of jump targets: the next section, each section, or sending the form.
+ *  On the last page "next" is the end of the form, so it reads "submit" there. */
+function jumpOptions(cur, last = false) {
   const secs = sectionItems(), nums = numbering();
-  const chosen = cur === "submit" || secs.some(s => s.id === cur) ? cur : "next";
+  let chosen = cur === "submit" || secs.some(s => s.id === cur) ? cur : "next";
+  if (last && chosen === "submit") chosen = "next";
   const opt = (value, text, sec = "") => el("option", { value, selected: value === chosen, dataset: sec ? { sec } : null }, text);
-  return [
-    opt("next", p("sve.jump.next")),
-    ...secs.map(s => opt(s.id, secLabel(s, nums.map.get(s.id)), s.id)),
-    opt("submit", p("sve.jump.submit")),
-  ];
+  const out = [opt("next", p(last ? "sve.jump.submit" : "sve.jump.next"))];
+  out.push(...secs.map(s => opt(s.id, secLabel(s, nums.map.get(s.id)), s.id)));
+  if (!last) out.push(opt("submit", p("sve.jump.submit")));
+  return out;
 }
 function secLabel(sec, n) {
   const title = sec.title.trim();
@@ -433,30 +564,55 @@ function updateSecLabels(sec) {
   for (const o of $$("option[data-sec]")) if (o.dataset.sec === sec.id) o.textContent = secLabel(sec, n);
 }
 
+/** Where a page leads, shown between the pages (as in Google Forms: "After section 1"). */
+function flowRow(page, nums) {
+  const last = page === nums.pages - 1;
+  const owner = () => (page === 0 ? S.form : sectionItems()[page - 1]);
+  const sel = el("select", { class: "sve-flow-sel" }, jumpOptions(owner().next, last));
+  sel.addEventListener("change", () => {
+    const o = owner();
+    if (sel.value === "next") delete o.next;
+    else o.next = sel.value;
+    changed();
+  });
+  return el("div", { class: "sve-flow" }, el("label", { class: "sve-inline" }, el("span", {}, t("sve.flow.after", { n: page + 1 })), sel));
+}
+
 function renderBulk() {
   const qs = S.form.items.filter(isQ);
   const same = qs.length && qs.every(q => q.vis === qs[0].vis) ? qs[0].vis : "";
-  for (const b of $$("#bulkVis button")) b.setAttribute("aria-pressed", String(b.dataset.v === same));
+  // Questions that differ: no button is "on" (each question's own setting shows on its card).
+  for (const b of $$("#bulkVis button")) b.setAttribute("aria-pressed", String(!!same && b.dataset.v === same));
   $("#bulkMixed").hidden = !(qs.length > 1 && !same);
 }
 
 function renderList() {
-  const nums = numbering();
-  $("#items").replaceChildren(...S.form.items.map(it => itemCard(it, nums)));
+  const nums = numbering(), nodes = [];
+  let page = 0;
+  for (const it of S.form.items) {
+    if (it.type === "section") nodes.push(flowRow(page++, nums));
+    nodes.push(itemCard(it, nums));
+  }
+  if (page) nodes.push(flowRow(page, nums));
+  $("#items").replaceChildren(...nodes);
   $("#emptyList").hidden = S.form.items.length > 0;
   $("#listCount").textContent = t("sve.list.count", { n: S.form.items.length, q: nums.questions, max: LIMITS.items });
   renderListTools();
   renderAddWhere();
+  growAll($("#items"));
 }
+/** One control: "collapse all" while any card is open, else "expand all". */
 function renderListTools() {
-  $("#foldAll").hidden = !S.form.items.some(it => !S.folded.has(it.id));
-  $("#openAll").hidden = !S.form.items.some(it => S.folded.has(it.id));
+  const b = $("#foldToggle"), anyOpen = S.form.items.some(it => !S.folded.has(it.id));
+  b.hidden = !S.form.items.length;
+  b.dataset.fold = anyOpen ? "1" : "";
+  b.textContent = t(anyOpen ? "sve.list.foldAll" : "sve.list.openAll");
 }
 
 function renderAddBar() {
   const full = S.form.items.length >= LIMITS.items;
-  for (const b of [$("#addQ"), ...$$("[data-add]")]) b.disabled = full;
-  if (full) closeMenu();
+  for (const b of [$("#addQ"), $("#addMore"), ...$$("[data-add]")]) b.disabled = full;
+  if (full) closeMenus();
   renderAddWhere();
 }
 /** New items go after the selected one: say where, when that is not the end. */
@@ -482,6 +638,8 @@ function refreshCard(id, focusSel = "") {
   if (!old || !it) return;
   const card = itemCard(it, numbering());
   old.replaceWith(card);
+  growAll(card);
+  markCards(S.problems.filter(shown));
   if (focusSel) {
     const n = card.querySelector(focusSel);
     if (n && !n.disabled) {
@@ -498,24 +656,53 @@ function focusCard(id, sel = "") {
   if (n && !n.disabled) n.focus();
 }
 
+/** Text areas that hold one line of data (titles) or a few: they grow with the text where CSS cannot. */
+function grow(ta) {
+  if (SIZES || !ta.isConnected) return;
+  ta.style.height = "auto";
+  if (ta.scrollHeight) ta.style.height = ta.scrollHeight + 3 + "px";
+}
+const growAll = root => { if (!SIZES && root) for (const ta of root.querySelectorAll("textarea.sve-grow")) grow(ta); };
+
+/** A text area that keeps one line (the form stores titles on one line): it wraps long text, but Enter
+ *  adds no line break and pasted line breaks become spaces. */
+function oneLine(ta, onText) {
+  ta.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) e.preventDefault();
+  });
+  ta.addEventListener("input", () => {
+    if (/[\r\n]/.test(ta.value)) {
+      const at = ta.selectionStart;
+      ta.value = ta.value.replace(/\r\n?|\n/g, " ");
+      ta.setSelectionRange(at, at);
+    }
+    grow(ta);
+    onText(ta.value);
+  });
+}
+
 // ---------------------------------------------------------------- one item card
 
 function itemCard(it, nums) {
-  const folded = S.folded.has(it.id);
+  const folded = S.folded.has(it.id), q = isQ(it);
+  const kind = q ? "kind-q" : it.type === "section" ? "kind-sec" : it.type === "text" ? "kind-text" : "kind-media";
   // A named group (not a <section>: sixty landmarks would bury the page's own in a screen reader's list).
   const card = el("div", {
-    class: `sve-item card t-${it.type}` + (folded ? " folded" : "") + (S.cur === it.id ? " cur" : ""),
+    class: `sve-item card ${kind} t-${it.type}` + (folded ? " folded" : "") + (S.cur === it.id ? " cur" : ""),
     id: "it-" + it.id, role: "group", "aria-labelledby": "h-" + it.id,
   });
   card.addEventListener("focusin", () => selectItem(it.id));
   card.addEventListener("pointerdown", () => selectItem(it.id));
+  // A box typed in and then left: its problems may show now (see shown()).
+  card.addEventListener("focusin", e => { if (e.target && e.target.dataset) delete e.target.dataset.typing; });
+  card.addEventListener("input", e => { if (e.target && e.target.dataset) Object.assign(e.target.dataset, { edited: "1", typing: "1" }); });
+  card.addEventListener("focusout", e => {
+    const n = e.target;
+    if (n && n.dataset && n.dataset.fix && n.dataset.edited) for (const code of n.dataset.fix.split(" ")) S.fresh.delete(it.id + ":" + code);
+    setTimeout(renderCheck, 0);                         // after the focus has moved on
+  });
   card.append(cardHead(it, nums, folded));
-  if (S.problem && S.problem.at === it.id) {
-    card.classList.add("bad");
-    card.append(el("p", { class: "sve-err" }, problemText(S.problem)));
-  }
   if (folded) return card;
-  const q = isQ(it);
   card.append(el("div", { class: "sve-body" },
     ...titleField(it), ...descField(it), addRow(it),
     q ? mediaBox(it) : null,
@@ -534,7 +721,7 @@ function cardHead(it, nums, folded) {
       el("span", { class: "sve-sum-type" }, t("sv.type." + it.type)),
       el("span", { class: "sve-sum-title ugc" }, it.title.trim() || t(UNTITLED[it.type] || "sve.untitledQ")),
       isQ(it) && it.required ? el("span", { class: "sv-tag warn" }, t("sve.required")) : null,
-      isQ(it) ? el("span", { class: "sv-tag info" }, t("sv.visShort." + it.vis)) : null));
+      isQ(it) ? el("span", { class: "sv-tag info sve-visbadge" }, t("sve.visBadge." + it.vis)) : null));
   } else head.append(typeSelect(it));
   head.append(actions(it, folded));
   return head;
@@ -561,36 +748,36 @@ function typeSelect(it) {
 
 function titleField(it) {
   const ph = isQ(it) ? "sve.ph.question" : "sve.ph." + it.type;
-  const input = el("input", { type: "text", class: "sve-title", value: it.title, maxlength: LIMITS.title, placeholder: p(ph), "aria-label": p(ph) });
-  const soft = isQ(it) ? el("p", { class: "sve-soft", hidden: !!it.title.trim() }, t("sve.soft.noTitle")) : null;
-  input.addEventListener("input", () => {
-    it.title = input.value;
-    if (soft) soft.hidden = !!input.value.trim();
+  const ta = el("textarea", { class: "sve-title sve-grow", rows: 1, maxlength: LIMITS.title, placeholder: p(ph), "aria-label": p(ph) });
+  ta.value = it.title;
+  // An empty question title is allowed: a quiet note once the box has been visited (never on opening).
+  const note = isQ(it) ? el("p", { class: "sve-soft sve-titlenote", dataset: { id: it.id }, hidden: !(S.titleSeen.has(it.id) && !it.title.trim()) }, t("sve.soft.noTitle")) : null;
+  oneLine(ta, v => {
+    it.title = v;
+    if (note && v.trim()) note.hidden = true;
     if (it.type === "section") updateSecLabels(it);
     changed();
   });
-  return [input, soft];
+  if (note) ta.addEventListener("blur", () => { S.titleSeen.add(it.id); note.hidden = !!it.title.trim(); });
+  return [ta, note];
 }
 
 const descShown = it => !!str(it.desc) || S.descOpen.has(it.id) || it.type === "text";
 function descField(it) {
   if (!descShown(it)) return [];
-  const ta = el("textarea", { class: "sve-desc", rows: 2, maxlength: LIMITS.desc, placeholder: p("sve.descPh"), "aria-label": p("sve.descLabel") });
+  const ta = el("textarea", { class: "sve-desc sve-grow", rows: 2, maxlength: LIMITS.desc, placeholder: p("sve.descPh"), "aria-label": p("sve.descLabel") });
   ta.value = str(it.desc);
-  ta.addEventListener("input", () => { it.desc = ta.value; changed(); });
+  ta.addEventListener("input", () => { it.desc = ta.value; grow(ta); changed(); });
   return [ta];
 }
 
-/** Quiet buttons for the parts that are shown on demand: the description and a picture or sound. */
+/** Small buttons for what is added on demand: the description, and a sound, picture or video (one kind). */
 function addRow(it) {
+  const pill = (key, cls, onclick) => el("button", { type: "button", class: "sve-pill " + cls, onclick }, t(key));
   const btns = [];
-  if (!descShown(it)) {
-    btns.push(el("button", { type: "button", class: "btn quiet sve-adddesc", onclick: () => { S.descOpen.add(it.id); refreshCard(it.id, ".sve-desc"); } }, t("sve.addDesc")));
-  }
-  if (isQ(it) && !it.media && !S.mediaOpen.has(it.id)) {
-    btns.push(el("button", { type: "button", class: "btn quiet sve-addmedia", onclick: () => { S.mediaOpen.add(it.id); refreshCard(it.id, ".sve-media-kind"); } }, t("sve.addMedia")));
-  }
-  return btns.length ? el("div", { class: "row sve-addrow" }, btns) : null;
+  if (!descShown(it)) btns.push(pill("sve.addDesc", "sve-adddesc", () => { S.descOpen.add(it.id); refreshCard(it.id, ".sve-desc"); }));
+  if (isQ(it) && !isObj(it.media)) for (const kind of MEDIA_KINDS) btns.push(pill("sve.media.add." + kind, "sve-addmedia m-" + kind, () => addMedia(it, kind)));
+  return btns.length ? el("div", { class: "sve-addrow" }, btns) : null;
 }
 
 function settingsFor(it) {
@@ -603,9 +790,8 @@ function settingsFor(it) {
     check(t("sve.date.year"), it.year !== false, v => { it.year = v; changed(); }),
     check(t("sve.date.time"), !!it.time, v => setFlag(it, "time", v)))];
   if (it.type === "time") return timeBox(it);
-  if (it.type === "section") return sectionBox(it);
   if (it.type === "image" || it.type === "video") return urlFields(it, it.type);
-  return [];
+  return [];                                              // sections: where they lead is set between the pages
 }
 
 function cardFoot(it) {
@@ -644,9 +830,10 @@ function choiceBox(it) {
   return [ol, tools, settings];
 }
 
+/** One option (or row, or column): the mark, the label, then its quiz answer and jump, then ↑ ↓ ×.
+ *  The arrows and × stay at the end of the label's line; on phones the answer and jump go below it. */
 function optionRow(it, list, o, i, jumps = false) {
   const n = it[list].length, w = LIST_WORD[list];
-  const row = el("li", { class: "sve-opt", dataset: { opt: o.id } });
   const input = el("input", { type: "text", class: "sve-opt-label", value: o.label, maxlength: LIMITS.label, placeholder: p(`sve.${w}.n`, { n: i + 1 }), "aria-label": p(`sve.${w}.n`, { n: i + 1 }) });
   input.addEventListener("input", () => { o.label = input.value; changed(); if (list !== "options") refreshGridKey(it); });
   // A default label ("Option 2") is selected, so typing replaces it. A click's mouseup would undo the selection.
@@ -655,27 +842,32 @@ function optionRow(it, list, o, i, jumps = false) {
   input.addEventListener("mouseup", e => { if (keep) e.preventDefault(); keep = false; });
   input.addEventListener("keydown", e => listKeys(e, it, list, o.id, input));
   input.addEventListener("paste", e => pasteList(e, it, list, o.id, input));
-  row.append(el("span", { class: "sve-mark", "aria-hidden": "true" }, list === "options" && it.type === "dropdown" ? `${i + 1}.` : ""), input);
-  if (list === "options" && S.form.quiz.on) row.append(keyToggle(it, o, i));
-  if (list === "options" && jumps) row.append(gotoSelect(it, o.id, p("sve.jump.for", { n: i + 1 })));
-  row.append(
-    iconBtn("up", p("sve.act.up"), () => moveListItem(it, list, o.id, -1), { disabled: i === 0, cls: "mv-up" }),
-    iconBtn("down", p("sve.act.down"), () => moveListItem(it, list, o.id, 1), { disabled: i === n - 1, cls: "mv-down" }),
-    iconBtn("x", p(`sve.${w}.remove`, { n: i + 1 }), () => removeListItem(it, list, o.id), { disabled: n <= 1, cls: "rm" }));
-  return row;
+  const extra = el("span", { class: "sve-opt-x" },
+    list === "options" && S.form.quiz.on ? keyToggle(it, o, i) : null,
+    list === "options" && jumps ? gotoSelect(it, o.id, p("sve.jump.for", { n: i + 1 })) : null);
+  // (Built with el(), which leaves out the missing parts: append() would write "null" for them.)
+  return el("li", { class: "sve-opt", dataset: { opt: o.id } },
+    el("span", { class: "sve-mark", "aria-hidden": "true" }, list === "options" && it.type === "dropdown" ? `${i + 1}.` : ""),
+    input,
+    extra.childNodes.length ? extra : null,
+    el("span", { class: "sve-opt-acts" },
+      iconBtn("up", p("sve.act.up"), () => moveListItem(it, list, o.id, -1), { disabled: i === 0, cls: "mv-up" }),
+      iconBtn("down", p("sve.act.down"), () => moveListItem(it, list, o.id, 1), { disabled: i === n - 1, cls: "mv-down" }),
+      iconBtn("x", p(`sve.${w}.remove`, { n: i + 1 }), () => removeListItem(it, list, o.id), { disabled: n <= 1, cls: "rm" })));
 }
 
 function otherRow(it, jumps) {
+  const extra = jumps ? el("span", { class: "sve-opt-x" }, gotoSelect(it, "~", p("sve.jump.forOther"))) : null;
   return el("li", { class: "sve-opt other" },
     el("span", { class: "sve-mark", "aria-hidden": "true" }),
     el("span", { class: "sve-other-label" }, t("sve.opt.other")),
-    jumps ? gotoSelect(it, "~", p("sve.jump.forOther")) : null,
-    iconBtn("x", p("sve.opt.removeOther"), () => {
+    extra,
+    el("span", { class: "sve-opt-acts" }, iconBtn("x", p("sve.opt.removeOther"), () => {
       delete it.other;
       if (isObj(it.goto)) delete it.goto["~"];
       changed();
       refreshCard(it.id, ".sve-add-opt");
-    }, { cls: "rm" }));
+    }, { cls: "rm" })));
 }
 
 /** Enter adds the next option (as in Google Forms); Backspace in an empty one removes it. */
@@ -695,7 +887,7 @@ const listSel = (list, oid) => `[data-list="${list}"] [data-opt="${oid}"]`;
 
 function addListItem(it, list, afterId = "") {
   const arr = it[list], max = LIST_MAX[list];
-  if (arr.length >= max) { toast(t("sve.opt.full", { n: max })); return; }
+  if (arr.length >= max) { notify(t("sve.opt.full", { n: max })); return; }
   const o = { id: newId(listIds(it), 3), label: p(`sve.${LIST_WORD[list]}.n`, { n: arr.length + 1 }) };
   const at = afterId ? arr.findIndex(x => x.id === afterId) + 1 : arr.length;
   arr.splice(at, 0, o);
@@ -717,7 +909,7 @@ function pasteList(e, it, list, oid, input) {
   const add = lines.slice(0, room).map(label => { const id = newId(ids, 3); ids.add(id); return { id, label: label.slice(0, LIMITS.label) }; });
   arr.splice(arr.indexOf(cur) + 1, 0, ...add);
   changed();
-  if (lines.length > room) toast(t("sve.opt.full", { n: max }));
+  if (lines.length > room) notify(t("sve.opt.full", { n: max }));
   refreshCard(it.id, listSel(list, (add.length ? add[add.length - 1] : cur).id) + " .sve-opt-label");
 }
 
@@ -762,7 +954,8 @@ function dropFromKey(it, list, oid) {
 }
 
 function gotoSelect(it, k, label) {
-  const s = el("select", { class: "sve-goto", "aria-label": label }, jumpOptions(isObj(it.goto) ? it.goto[k] : null));
+  const nums = numbering(), last = nums.page.get(it.id) === nums.pages - 1;
+  const s = el("select", { class: "sve-goto", "aria-label": label }, jumpOptions(isObj(it.goto) ? it.goto[k] : null, last));
   s.addEventListener("change", () => {
     it.goto = isObj(it.goto) ? it.goto : {};
     if (s.value === "next") delete it.goto[k];
@@ -854,12 +1047,6 @@ function timeBox(it) {
     opt(false, t("sve.time.clock")), opt(true, t("sve.time.duration")))];
 }
 
-function sectionBox(it) {
-  const s = el("select", { class: "sve-next" }, jumpOptions(it.next));
-  s.addEventListener("change", () => { if (s.value === "next") delete it.next; else it.next = s.value; changed(); });
-  return [labelled(t("sve.sec.after"), s)];
-}
-
 /** Short answer and paragraph: response validation (as in Google Forms). */
 function validBox(it) {
   const kinds = VALID_KINDS[it.type];
@@ -928,32 +1115,33 @@ function validFields(it, v) {
 
 // ---- pictures and sounds
 
-/** Questions may show a picture, play a sound file or synthesized tones, or embed a YouTube video. */
-function mediaBox(it) {
-  const m = isObj(it.media) ? it.media : null;
-  if (!m && !S.mediaOpen.has(it.id)) return null;
-  const sel = el("select", { class: "sve-media-kind" },
-    MEDIA_KINDS.map(k => el("option", { value: k, selected: (m ? m.kind : "none") === k }, p("sve.media." + k))));
-  sel.addEventListener("change", () => setMediaKind(it, sel.value));
-  const box = el("div", { class: "sve-media" }, labelled(t("sve.media.head"), sel));
-  if (m && ["image", "audio", "video"].includes(m.kind)) box.append(...urlFields(m, m.kind));
-  if (m && m.kind === "tone") box.append(...toneFields(it, m));
-  return box;
+/** A question may show a picture, play pure tones or a sound file, or embed a YouTube video (one of them). */
+function addMedia(it, kind) {
+  it.media = kind === "tone" ? { kind, tones: [{ ...NEW_TONE }], gap: 400 } : { kind, src: "" };
+  if (kind !== "tone") S.fresh.add(it.id + ":bad_media");    // an empty address is not an error yet
+  changed();
+  refreshCard(it.id, kind === "tone" ? ".sve-tone input" : ".sve-url");
+}
+function removeMedia(it) {
+  const snap = snapshot();
+  delete it.media;
+  S.fresh.delete(it.id + ":bad_media");
+  changed();
+  refreshCard(it.id, ".sve-addmedia");
+  notify(t("sve.media.removed"), { undo: snap, focusId: it.id });
 }
 
-function setMediaKind(it, kind) {
-  const old = isObj(it.media) ? it.media : null;
-  if (kind === "none") {
-    delete it.media;
-    S.mediaOpen.delete(it.id);
-    changed();
-    refreshCard(it.id, ".sve-addmedia");
-    return;
-  }
-  it.media = kind === "tone" ? { kind, tones: [{ ...NEW_TONE }], gap: 400 } : { kind, src: old && old.src ? old.src : "" };
-  S.mediaOpen.add(it.id);
-  changed();
-  refreshCard(it.id, ".sve-media-kind");
+function mediaBox(it) {
+  const m = isObj(it.media) ? it.media : null;
+  if (!m) return null;
+  const known = MEDIA_KINDS.includes(m.kind);
+  const box = el("div", { class: "sve-media m-" + m.kind },
+    el("div", { class: "sve-media-head" },
+      el("span", { class: "sve-sub2" }, known ? t("sve.media." + m.kind) : m.kind),
+      iconBtn("x", p("sve.media.remove"), () => removeMedia(it), { cls: "rm" })));
+  if (["image", "audio", "video"].includes(m.kind)) box.append(...urlFields(m, m.kind));
+  if (m.kind === "tone") box.append(...toneFields(it, m));
+  return box;
 }
 
 /** An address (image, audio file or YouTube video) and a small look at what it points to.
@@ -993,40 +1181,39 @@ function fillLook(box, target, kind) {
   }
 }
 
+/** Pure tones: one row per tone on a PC (with the column names above), one small card per tone on phones. */
 function toneFields(it, m) {
   const n = m.tones.length;
+  const head = el("div", { class: "sve-tone-head", "aria-hidden": "true" },
+    el("span", {}), ...["f", "ms", "db", "label"].map(k => el("span", {}, t("sve.tone." + k))), el("span", {}));
   const rows = m.tones.map((x, i) => {
-    const f = el("input", { type: "number", class: "sve-num", min: 20, max: 20000, step: "any", inputmode: "decimal", value: x.f != null ? x.f : "", "aria-label": p("sve.tone.fFor", { n: i + 1 }), dataset: { fix: "bad_media" } });
+    const no = `tone-${it.id}-${i}`;
+    const f = el("input", { type: "number", class: "sve-num", min: 20, max: 20000, step: "any", inputmode: "decimal", value: x.f != null ? x.f : "", dataset: { fix: "bad_media" } });
     f.addEventListener("input", () => { const s = f.value.trim(); x.f = s === "" ? null : Number(s); changed(); });
-    const label = el("input", { type: "text", class: "sve-tlabel", maxlength: 20, value: Array.isArray(m.labels) ? str(m.labels[i]) : "", placeholder: p("sve.tone.labelPh", { x: String.fromCharCode(65 + i) }), "aria-label": p("sve.tone.labelFor", { n: i + 1 }) });
+    const label = el("input", { type: "text", class: "sve-tlabel", maxlength: 20, value: Array.isArray(m.labels) ? str(m.labels[i]) : "", placeholder: p("sve.tone.labelPh", { x: String.fromCharCode(65 + i) }) });
     label.addEventListener("input", () => setToneLabel(m, i, label.value));
-    return el("tr", {},
-      el("th", { scope: "row", class: "num" }, String(i + 1)),
-      el("td", {}, f),
-      el("td", {}, intInput(x, "ms", 20, 5000, 500, p("sve.tone.msFor", { n: i + 1 }), 10, "numeric")),
-      el("td", {}, intInput(x, "db", -60, 0, -20, p("sve.tone.dbFor", { n: i + 1 }), 1)),
-      el("td", {}, label),
-      el("td", {}, iconBtn("x", p("sve.tone.remove", { n: i + 1 }), () => removeTone(it, m, i), { disabled: n <= 1, cls: "rm" })));
+    const field = (k, control) => el("label", { class: "sve-tf" }, el("span", { class: "sve-tl" }, t("sve.tone." + k)), control);
+    return el("div", { class: "sve-tone", role: "group", "aria-labelledby": no },
+      el("span", { class: "sve-tone-no", id: no }, t("sve.tone.n", { n: i + 1 })),
+      field("f", f),
+      field("ms", intInput(x, "ms", 20, 5000, 500, "", 10, "numeric")),
+      field("db", intInput(x, "db", -60, 0, -20, "", 1)),
+      field("label", label),
+      iconBtn("x", p("sve.tone.remove", { n: i + 1 }), () => removeTone(it, m, i), { disabled: n <= 1, cls: "rm" }));
   });
-  const table = el("table", { class: "sve-tones" },
-    el("thead", {}, el("tr", {},
-      el("th", { scope: "col" }, "#"), el("th", { scope: "col" }, t("sve.tone.f")), el("th", { scope: "col" }, t("sve.tone.ms")),
-      el("th", { scope: "col" }, t("sve.tone.db")), el("th", { scope: "col" }, t("sve.tone.label")),
-      el("th", { scope: "col" }, el("span", { class: "sr-only" }, t("sve.act.delete"))))),
-    el("tbody", {}, rows));
   const add = el("button", {
-    type: "button", class: "btn quiet", disabled: n >= LIMITS.tones,
+    type: "button", class: "btn quiet sve-addtone", disabled: n >= LIMITS.tones,
     onclick: () => {
       m.tones.push({ ...m.tones[n - 1] });
       if (Array.isArray(m.labels)) m.labels.push("");
       changed();
-      refreshCard(it.id, `.sve-tones tbody tr:nth-child(${n + 1}) input`);
+      refreshCard(it.id, `.sve-tone:nth-child(${n + 2}) input`);
     },
   }, t("sve.tone.add"));
   const play = el("button", { type: "button", class: "btn sve-play", onclick: e => playTones(m, e.currentTarget) }, t("sv.media.play"));
   return [
-    el("div", { class: "tablewrap" }, table),
-    el("div", { class: "row" }, add, labelled(t("sve.tone.gap"), intInput(m, "gap", 0, 3000, 400, "", 10, "numeric")), play),
+    el("div", { class: "sve-tones" }, head, rows),
+    el("div", { class: "row sve-tone-tools" }, add, labelled(t("sve.tone.gap"), intInput(m, "gap", 0, 3000, 400, "", 10, "numeric")), play),
     el("p", { class: "hint" }, t("sve.tone.note")),
     el("p", { class: "hint" }, t("sv.media.volume")),
   ];
@@ -1060,10 +1247,10 @@ function removeTone(it, m, i) {
     if (!m.labels.some(s => str(s).trim())) delete m.labels;
   }
   changed();
-  refreshCard(it.id, `.sve-tones tbody tr:nth-child(${Math.min(i + 1, m.tones.length)}) input`);
+  refreshCard(it.id, `.sve-tone:nth-child(${Math.min(i + 1, m.tones.length) + 1}) input`);
 }
 
-// Listening to synthesized tones while writing, made the same way as on the student page (survey/media.js):
+// Listening to tones while writing, made the same way as on the student page (survey/media.js):
 // one buffer of sine tones, each at its level in dB re the device's full scale, with 10 ms raised-cosine ramps.
 let audio = null;                                         // { ctx, src, gain, btn }
 const RAMP_S = 0.01;
@@ -1139,12 +1326,13 @@ function keyBox(it) {
     changed();
   });
   pts.addEventListener("change", () => { const key = ensureKey(it); key.points = clampInt(key.points, 0, 100, 1); pts.value = key.points; changed(); });
-  const explain = el("textarea", { class: "sve-explain", rows: 2, maxlength: LIMITS.explain, placeholder: p("sve.key.explainPh"), "aria-label": p("sve.key.explain") });
+  const explain = el("textarea", { class: "sve-explain sve-grow", rows: 2, maxlength: LIMITS.explain, placeholder: p("sve.key.explainPh"), "aria-label": p("sve.key.explain") });
   explain.value = str(k.explain);
   explain.addEventListener("input", () => {
     const key = ensureKey(it);
     if (explain.value.trim()) key.explain = explain.value;
     else delete key.explain;
+    grow(explain);
     changed();
   });
   return el("div", { class: "sve-keybox" },
@@ -1157,7 +1345,8 @@ function keyBox(it) {
     explain);
 }
 
-/** "Right" beside each option: one for radio buttons and dropdowns, any number for checkboxes. */
+/** "Right" beside each option: one for radio buttons and dropdowns, any number for checkboxes.
+ *  Its width does not change when it is on (the check mark has its place either way). */
 function keyToggle(it, o, i) {
   const multi = it.type === "checkbox";
   const isOn = id => { const a = isObj(it.key) ? it.key.answer : null; return multi ? Array.isArray(a) && a.includes(id) : a === id; };
@@ -1198,7 +1387,7 @@ function acceptedList(it) {
       if (e.key === "Enter") { e.preventDefault(); addAccepted(it, i); }
     });
     ol.append(el("li", { class: "sve-opt" }, inp,
-      iconBtn("x", p("sve.key.removeAccepted", { n: i + 1 }), () => removeAccepted(it, i), { disabled: shown.length <= 1, cls: "rm" })));
+      el("span", { class: "sve-opt-acts" }, iconBtn("x", p("sve.key.removeAccepted", { n: i + 1 }), () => removeAccepted(it, i), { disabled: shown.length <= 1, cls: "rm" }))));
   });
   return el("div", { class: "sve-acceptedbox" },
     el("p", { class: "sve-sub2", "aria-hidden": "true" }, t("sve.key.accepted")),
@@ -1278,14 +1467,16 @@ function refreshGridKey(it) {
 // ---------------------------------------------------------------- changing items
 
 function addItem(type) {
-  closeMenu();
-  if (S.form.items.length >= LIMITS.items) { toast(t("sve.list.full", { n: LIMITS.items })); return; }
+  closeMenus();
+  if (S.form.items.length >= LIMITS.items) { notify(t("sve.list.full", { n: LIMITS.items })); return; }
   const it = blankItem(type, itemIds(), lang());
   if (isQ(it) && S.bulk) it.vis = S.bulk;
+  if (type === "image" || type === "video") S.fresh.add(it.id + ":bad_media");   // not an error until typed in
   const i = idx(S.cur);
   S.form.items.splice(i >= 0 ? i + 1 : S.form.items.length, 0, it);
   S.cur = it.id;
   changed();
+  setTab("q");
   renderStructure();
   const card = cardOf(it.id);
   card.scrollIntoView({ block: "center", behavior: motion() });
@@ -1300,7 +1491,7 @@ function removeItem(id) {
   const it = S.form.items[i], name = plain(itemName(it)), snap = snapshot();
   S.form.items.splice(i, 1);
   if (it.type === "section") pruneJumps();
-  for (const set of [S.folded, S.descOpen, S.mediaOpen]) set.delete(id);
+  for (const set of [S.folded, S.descOpen]) set.delete(id);
   if (S.cur === id) S.cur = "";
   changed();
   renderStructure();
@@ -1308,14 +1499,14 @@ function removeItem(id) {
   const next = S.form.items[i] || S.form.items[i - 1];
   if (next) focusCard(next.id, ".sve-sum, .sve-type");
   else $("#addQ").focus();
-  offerUndo(snap, t("sve.deleted", { what: name }), id);
+  notify(t("sve.deleted", { what: name }), { undo: snap, focusId: id });
 }
 
 /** A copy right below, with new ids for the item and its options, rows and columns. */
 function duplicateItem(id) {
   const i = idx(id);
   if (i < 0) return;
-  if (S.form.items.length >= LIMITS.items) { toast(t("sve.list.full", { n: LIMITS.items })); return; }
+  if (S.form.items.length >= LIMITS.items) { notify(t("sve.list.full", { n: LIMITS.items })); return; }
   const it = clone(S.form.items[i]);
   it.id = newId(itemIds());
   const renew = list => {
@@ -1333,7 +1524,7 @@ function duplicateItem(id) {
     else if (it.type === "checkgrid" && isObj(a)) it.key.answer = Object.fromEntries(Object.entries(a).map(([r, cs]) => [row(r), Array.isArray(cs) ? cs.map(col) : cs]));
   }
   if (S.descOpen.has(id)) S.descOpen.add(it.id);
-  if (S.mediaOpen.has(id)) S.mediaOpen.add(it.id);
+  for (const k of [...S.fresh]) if (k.startsWith(id + ":")) S.fresh.add(it.id + k.slice(id.length));
   S.form.items.splice(i + 1, 0, it);
   S.cur = it.id;
   changed();
@@ -1362,10 +1553,12 @@ function toggleFold(id, focusSel) {
   refreshCard(id, focusSel);
   renderListTools();
 }
-function foldAll(fold) {
+function foldToggle() {
+  const fold = !!$("#foldToggle").dataset.fold;
   S.folded = new Set(fold ? S.form.items.map(it => it.id) : []);
   renderList();
-  $(fold ? "#openAll" : "#foldAll").focus();
+  runCheck();
+  $("#foldToggle").focus();
 }
 
 /** Jumps may only lead to sections that exist; without sections there is nothing to jump to. */
@@ -1431,15 +1624,15 @@ function changeType(id, type) {
     const m = isObj(old.media) ? old.media : null;
     it.src = m && m.kind === type ? str(m.src) : "";
     if (type === "image" && m && m.kind === "image" && m.alt) it.alt = m.alt;
+    if (!it.src) S.fresh.add(id + ":bad_media");
   }
   S.form.items[i] = it;
   if (old.type === "section") pruneJumps();
-  S.mediaOpen.delete(id);
   changed();
   if (old.type === "section" || type === "section") renderStructure();
-  else { refreshCard(id); renderBulk(); }
+  else { refreshCard(id); renderBulk(); runCheck(); }
   focusCard(id, ".sve-type");
-  offerUndo(snap, t("sve.typeChanged", { type: p("sv.type." + type) }), id);
+  notify(t("sve.typeChanged", { type: p("sv.type." + type) }), { undo: snap, focusId: id });
 }
 
 /** Points and the explanation always carry over; the answer only where it has the same meaning. */
@@ -1467,30 +1660,65 @@ function applyBulk(v) {
   changed();
   renderBulk();
   renderList();
+  runCheck();
   const vis = p("sv.vis." + v);
-  if (qs.length) offerUndo(snap, t("sve.bulk.done", { n: qs.length, vis }));
-  else say(t("sve.bulk.later", { vis }));
+  if (qs.length) notify(t("sve.bulk.done", { n: qs.length, vis }), { undo: snap });
+  else notify(t("sve.bulk.later", { vis }));
 }
 
-// ---------------------------------------------------------------- adding items
+// ---------------------------------------------------------------- the add menus (in the dock)
 
-function fillMenu() {
-  $("#typeMenu").replaceChildren(...TYPES.map(type => el("button", { type: "button", class: "sve-menu-item", onclick: () => addItem(type) }, t("sv.type." + type))));
+const MENU = { type: ["#addQ", "#typeMenu", TYPES], more: ["#addMore", "#moreMenu", BLOCKS] };
+function fillMenu(name) {
+  const [, box, list] = MENU[name];
+  $(box).replaceChildren(...list.map(type => el("button", { type: "button", class: "sve-menu-item", onclick: () => addItem(type) }, t("sv.type." + type))));
 }
-function openMenu() {
-  fillMenu();
-  $("#typeMenu").hidden = false;
-  $("#addQ").setAttribute("aria-expanded", "true");
-  $("#typeMenu button").focus();
+function openMenu(name) {
+  closeMenus();
+  closePanels();
+  const [btn, box] = MENU[name];
+  fillMenu(name);
+  $(box).hidden = false;
+  $(btn).setAttribute("aria-expanded", "true");
+  S.menu = name;
+  $(box + " button").focus();
 }
-function closeMenu(refocus = false) {
-  if ($("#typeMenu").hidden) return;
-  $("#typeMenu").hidden = true;
-  $("#addQ").setAttribute("aria-expanded", "false");
-  if (refocus) $("#addQ").focus();
+function closeMenus(refocus = false) {
+  if (!S.menu) return;
+  const [btn, box] = MENU[S.menu];
+  $(box).hidden = true;
+  $(btn).setAttribute("aria-expanded", "false");
+  S.menu = "";
+  if (refocus) $(btn).focus();
 }
 
-// ---------------------------------------------------------------- start points: new, example, saved, JSON, copy
+// ---------------------------------------------------------------- the toolbar panels (開く ▾ / 保存 ▾)
+
+const PANEL = { open: ["#openBtn", "#openPanel"], save: ["#saveMenuBtn", "#savePanel"] };
+function togglePanel(name) {
+  const was = S.panel === name;
+  closePanels();
+  closeMenus();
+  if (was) return;
+  const [btn, box] = PANEL[name];
+  S.panel = name;
+  S.renaming = S.deleting = "";
+  if (name === "open") renderSaved();
+  else renderSavePanel();
+  $(box).hidden = false;
+  $(btn).setAttribute("aria-expanded", "true");
+  $(box + " button").focus();
+}
+function closePanels(refocus = false) {
+  if (!S.panel) return;
+  const [btn, box] = PANEL[S.panel];
+  $(box).hidden = true;
+  $(btn).setAttribute("aria-expanded", "false");
+  S.panel = "";
+  if (refocus) $(btn).focus();
+}
+
+// ---------------------------------------------------------------- start points: new, example, saved, files, copy
 
 /** Put another form in place of the draft; ask first when the draft has changes that are not saved. */
 function replaceDraft(open) {
@@ -1508,42 +1736,34 @@ function answerAsk(how) {
   S.pending = null;
   renderAsk();
   if (how === "cancel") {
-    if (S.askFrom && S.askFrom.isConnected) S.askFrom.focus();
+    if (S.askFrom && S.askFrom.isConnected && S.askFrom !== document.body) S.askFrom.focus();
     return;
   }
   if (open) open();
 }
 
-/** The new form takes the draft's place; the old draft can still be brought back with the undo bar. */
-function setDraft(form, { savedId = "", msg = "" } = {}) {
+/** The new form takes the draft's place; the old draft can still be brought back with Undo. */
+function setDraft(form, { savedId = "", msg = "", bulk = "", created = 0 } = {}) {
   const snap = snapshot();
-  Object.assign(S, { form, savedId, base: JSON.stringify(form), bulk: "", cur: "", problem: null });
-  for (const set of [S.folded, S.descOpen, S.mediaOpen]) set.clear();
-  toolMsg("");
+  Object.assign(S, { form, savedId, base: JSON.stringify(form), bulk: VIS.includes(bulk) ? bulk : "", created: created || Date.now(), cur: "", problems: [] });
+  for (const set of [S.folded, S.descOpen, S.fresh, S.titleSeen]) set.clear();
   persist();
+  setTab("q");
   renderAll();
   $("#fTitle").focus();
-  if (msg) offerUndo(snap, msg);
-}
-
-function toolMsg(text, kind = "") {
-  const m = $("#toolMsg");
-  m.textContent = text;
-  m.className = "hint" + (kind === "err" ? " err-text" : "");
-  m.hidden = !text;
+  if (msg) notify(msg, { undo: snap });
 }
 
 const startNew = () => replaceDraft(() => setDraft(blankForm(), { msg: t("sve.newDone") }));
 const startSample = () => replaceDraft(() => setDraft(normalize(sampleForm(lang())).form, { msg: t("sve.sampleDone") }));
 
-// ---- saved copies
+// ---- saved copies (this browser)
 
 function savedList() {
   const a = store.get(SAVED, []);
   return Array.isArray(a) ? a.filter(e => isObj(e) && typeof e.id === "string" && isObj(e.form)) : [];
 }
 const savedEntry = id => (id ? savedList().find(e => e.id === id) || null : null);
-const renderSavedBtn = () => { $("#savedBtn").textContent = t("sve.savedBtn", { n: savedList().length }); };
 
 /** Save the draft as a named copy (over the copy it belongs to, unless asNew). False when the list is full. */
 function saveToList({ asNew = false } = {}) {
@@ -1555,8 +1775,8 @@ function saveToList({ asNew = false } = {}) {
     e.saved_at = Date.now();
   } else {
     if (list.length >= SAVED_MAX) {
-      toolMsg(t("sve.saved.full", { max: SAVED_MAX }), "err");
-      if ($("#savedBox").hidden) toggleSaved(true);
+      notify(t("sve.saved.full", { max: SAVED_MAX }), { error: true });
+      if (S.panel !== "open") togglePanel("open");
       return false;
     }
     e = { id: newId(new Set(list.map(x => x.id)), 6), title: cleanName(S.form.title) || p("sve.untitled"), saved_at: Date.now(), form: clone(S.form) };
@@ -1566,25 +1786,22 @@ function saveToList({ asNew = false } = {}) {
   S.savedId = e.id;
   S.base = JSON.stringify(S.form);
   persist();
-  renderSavedBtn();
-  if (!$("#savedBox").hidden) renderSaved();
-  toolMsg("");
-  toast(t(over ? "sve.saved.overwritten" : "sve.saved.done", { title: e.title }));
+  if (S.panel === "save") renderSavePanel();
+  if (S.panel === "open") renderSaved();
+  notify(t(over ? "sve.saved.overwritten" : "sve.saved.done", { title: e.title }));
   return true;
 }
 
-function toggleSaved(open = $("#savedBox").hidden) {
-  $("#savedBox").hidden = !open;
-  $("#savedBtn").setAttribute("aria-expanded", String(open));
-  S.renaming = S.deleting = "";
-  if (open) renderSaved();
+function renderSavePanel() {
+  const e = savedEntry(S.savedId), n = savedList().length;
+  $("#saveBtn").textContent = e ? t("sve.saved.overwrite", { title: e.title }) : t("sve.saved.save");
+  $("#saveAsBtn").hidden = !e;
+  $("#savedNote").textContent = t("sve.saved.note", { n, max: SAVED_MAX });
 }
 
 function renderSaved() {
-  const list = savedList(), linked = list.some(e => e.id === S.savedId);
-  $("#saveBtn").textContent = t(linked ? "sve.saved.overwrite" : "sve.saved.save");
-  $("#saveAsBtn").hidden = !linked;
-  $("#savedNote").textContent = t("sve.saved.note", { n: list.length, max: SAVED_MAX });
+  const list = savedList();
+  $("#savedHead").textContent = t("sve.saved.head", { n: list.length, max: SAVED_MAX });
   $("#savedEmpty").hidden = list.length > 0;
   $("#savedList").replaceChildren(...list.map(savedRow));
 }
@@ -1604,7 +1821,7 @@ function savedRow(e) {
     inp.addEventListener("keydown", ev => {
       if (ev.isComposing || ev.keyCode === 229) return;
       if (ev.key === "Enter") { ev.preventDefault(); done(); }
-      else if (ev.key === "Escape") { ev.preventDefault(); stop(); }
+      else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); stop(); }
     });
     li.append(inp, el("div", { class: "row" },
       el("button", { type: "button", class: "btn tint", onclick: done }, t("sve.saved.renameOk")),
@@ -1647,10 +1864,8 @@ function savedRow(e) {
 function openSaved(id) {
   const e = savedEntry(id);
   if (!e) return;
-  replaceDraft(() => {
-    toggleSaved(false);
-    setDraft(normalize(e.form).form, { savedId: e.id, msg: t("sve.saved.opened", { title: e.title }) });
-  });
+  closePanels();
+  replaceDraft(() => setDraft(normalize(e.form).form, { savedId: e.id, msg: t("sve.saved.opened", { title: e.title }) }));
 }
 
 function renameSaved(id, name) {
@@ -1672,39 +1887,57 @@ function deleteSaved(id) {
   }
   S.deleting = "";
   renderSaved();
-  renderSavedBtn();
   renderDraftState();
-  toast(t("sve.saved.deleted"));
-  ($("#savedList .sve-open") || $("#saveBtn")).focus();
+  notify(t("sve.saved.deleted"));
+  ($("#savedList .sve-open") || $("#fileOpenBtn")).focus();
 }
 
-// ---- JSON files
+// ---- files: a printable copy that also opens here again (survey/keepfile.js), and older JSON files
 
-const stamp = () => {
-  const d = new Date(), z = n => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;
-};
-const fileStem = title => plain(String(title || "")).replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, " ").trim()
-  .replace(/\s+/g, "_").replace(/^[_.]+|[_.]+$/g, "").slice(0, 40) || "survey";
-
-function exportJson() {
-  saveBlob(new Blob([JSON.stringify(S.form, null, 2) + "\n"], { type: "application/json" }), `${fileStem(S.form.title)}_${stamp()}.json`);
-  toast(DEMO ? t("demo.saveNote") : t("sve.json.saved"));
+function saveFile() {
+  closePanels();
+  const at = Date.now();
+  const html = buildKeepFile({
+    form: S.form, bulk: S.bulk, createdAt: S.created || at, savedAt: at, lang: lang(),
+    w: (k, v) => t(k, v), editorUrl: new URL("survey/edit.html", SITE_ROOT).href,
+  });
+  const name = keepFileName(S.form.title, at, p("sve.file.defaultName"));
+  saveBlob(new Blob([html], { type: "text/html;charset=utf-8" }), name);
+  notify(DEMO ? t("demo.saveNote") : t("sve.file.saved"));
 }
 
-async function importJson(file) {
+async function openFile(file) {
+  closePanels();
   if (!file) return;
-  toolMsg("");
-  if (file.size > FILE_MAX) { toolMsg(t("sve.json.big"), "err"); return; }
-  let data;
-  try { data = JSON.parse(await file.text()); } catch { toolMsg(t("sve.json.bad"), "err"); return; }
-  // A form, or anything that holds one (a saved copy, the draft record).
-  const raw = !isObj(data) ? null : Array.isArray(data.items) ? data : isObj(data.form) && Array.isArray(data.form.items) ? data.form : null;
-  if (!raw) { toolMsg(t("sve.json.notForm"), "err"); return; }
-  const { form, dropped } = normalize(raw);
-  replaceDraft(() => {
-    setDraft(form, { msg: t("sve.json.loaded") });
-    if (dropped) toolMsg(t("sve.json.dropped", { n: dropped }), "err");
+  if (file.size > FILE_MAX) { notify(t("sve.file.big"), { error: true }); return; }
+  let text;
+  try { text = await file.text(); } catch { notify(t("sve.file.read"), { error: true }); return; }
+  let got;
+  try { got = readSurveyFile(text); } catch (e) {
+    notify(t(e && e.code === "broken" ? "sve.file.broken" : "sve.file.bad"), { error: true });
+    return;
+  }
+  const { form, dropped } = normalize(got.form);
+  replaceDraft(() => setDraft(form, {
+    bulk: got.bulk, created: got.created,
+    msg: dropped ? t("sve.file.openedDropped", { n: dropped }) : t("sve.file.opened"),
+  }));
+}
+
+/** A file dragged over the page: a frame says it can be dropped; dropping opens it. */
+function wireDrop() {
+  let depth = 0;
+  const files = e => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+  const show = on => { $("#dropZone").hidden = !on; };
+  document.addEventListener("dragenter", e => { if (files(e)) { depth++; show(true); } });
+  document.addEventListener("dragleave", e => { if (files(e)) { depth = Math.max(0, depth - 1); if (!depth) show(false); } });
+  document.addEventListener("dragover", e => { if (files(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+  document.addEventListener("drop", e => {
+    if (!files(e)) return;
+    e.preventDefault();
+    depth = 0;
+    show(false);
+    openFile(e.dataTransfer.files && e.dataTransfer.files[0]);
   });
 }
 
@@ -1714,17 +1947,17 @@ async function copyFromSession(raw) {
   const sid = normalizeCode(raw);
   if (!SID_RE.test(sid)) return;
   const mine = findSession(sid);
-  if (!mine) { toolMsg(t("sve.from.notMine", { code: sid }), "err"); return; }
-  toolMsg(t("sve.from.loading"));
+  if (!mine) { notify(t("sve.from.notMine", { code: sid }), { error: true }); return; }
+  notify(t("sve.from.loading"));
   let r;
   try {
     r = await api.results(sid, mine.key, 0);
   } catch (e) {
-    toolMsg(e.code === "bad_key" || e.code === "not_found" ? t("sve.from.gone") : errorText(e), "err");
+    notify(e.code === "bad_key" || e.code === "not_found" ? t("sve.from.gone") : errorText(e), { error: true });
     return;
   }
-  if (!r || !isObj(r.form)) { toolMsg(t("sve.from.noForm"), "err"); return; }
-  toolMsg("");
+  if (!r || !isObj(r.form)) { notify(t("sve.from.noForm"), { error: true }); return; }
+  clearMsg();
   replaceDraft(() => setDraft(normalize(r.form).form, { msg: t("sve.from.done") }));
 }
 
@@ -1746,10 +1979,11 @@ function writePreview() {
 }
 function onPreview(e) {
   runCheck();
-  if (S.problem || !writePreview()) {
+  if (S.problems.length || !writePreview()) {
     e.preventDefault();
-    toast(t("sve.previewFix"));
-    goToProblem();
+    markAttempt();
+    notify(t("sve.previewFix"), { error: true });
+    goTo(S.problems[0]);
     return;
   }
   S.previewed = true;                                     // from now on, every autosave updates the preview too
@@ -1764,28 +1998,36 @@ function errorText(e) {
 
 const daysValue = () => Math.min(90, Math.max(1, Math.round(Number($("#optDays").value) || 30)));
 
+/** The note under the button follows the period in the options; the folded options show what is chosen. */
 function renderDist() {
-  $("#startNote").textContent = t("share.startNote", { n: daysValue() });
+  const n = daysValue();
+  $("#startNote").textContent = t("share.startNote", { n });
+  $("#optsNow").textContent = t("sve.dist.now", { n, lang: p("sve.lang." + S.optLang) });
   for (const b of $$("#optLang button")) b.setAttribute("aria-pressed", String(b.dataset.v === S.optLang));
   $("#distOff").hidden = CONFIGURED;
   $("#distBtn").disabled = !CONFIGURED || S.busy;
   $("#distBtn").textContent = t(S.busy ? "share.starting" : "share.start");
 }
 
-function showDistErr(msg, withGo = false) {
+function showDistErr(msg, pr = null) {
   const box = $("#distErr");
   box.replaceChildren();
   box.hidden = !msg;
   if (!msg) return;
   box.append(el("span", {}, msg));
-  if (withGo) box.append(el("button", { type: "button", class: "btn quiet", onclick: goToProblem }, t("sve.check.go")));
+  if (pr) box.append(el("button", { type: "button", class: "btn quiet", onclick: () => goTo(pr) }, t("sve.check.go")));
 }
 
 async function distribute() {
   if (S.busy) return;
   showDistErr("");
   runCheck();
-  if (S.problem) { showDistErr($("#checkMsg").textContent, !!S.go); return; }
+  if (S.problems.length) {
+    markAttempt();
+    const pr = S.problems[0];
+    showDistErr(t("sve.dist.fixFirst", { msg: plain(problemLine(pr)) }), pr);
+    return;
+  }
   if (!CONFIGURED) { showDistErr(t("sve.noServer")); return; }
   const form = cleanForm(S.form);
   const config = { title: $("#optTitle").value.trim().slice(0, 80), lang: S.optLang, link: { mode: "none" } };
@@ -1800,9 +2042,11 @@ async function distribute() {
   } catch (e) {
     if (e.code === "bad_form") {
       // The server found a problem that this page did not (an older copy of the checks): show it the same way.
-      S.problem = new FormError(e.why || "bad_form", e.at || "form");
-      renderCheck(null);
-      showDistErr($("#checkMsg").textContent, !!S.go);
+      const it = findItem(e.at);
+      const pr = { at: it ? it.id : "form", code: e.why || "bad_form" };
+      S.problems = [pr, ...S.problems];
+      renderCheck();
+      showDistErr(t("sve.dist.fixFirst", { msg: plain(problemLine(pr)) }), pr);
     } else showDistErr(errorText(e));
   }
   S.busy = false;
@@ -1816,81 +2060,99 @@ function start() {
   initThemeButton($("#themeBtn"));
   fixHomeLinks();
   $("#demoBanner").hidden = !DEMO;
-  if (!readDraft()) { S.form = blankForm(); S.base = JSON.stringify(S.form); }
+  if (!readDraft()) { S.form = blankForm(); S.base = JSON.stringify(S.form); S.created = Date.now(); }
 
-  // the draft
+  // the toolbar
   $("#newBtn").addEventListener("click", startNew);
   $("#sampleBtn").addEventListener("click", startSample);
-  $("#savedBtn").addEventListener("click", () => toggleSaved());
-  $("#saveBtn").addEventListener("click", () => saveToList());
-  $("#saveAsBtn").addEventListener("click", () => saveToList({ asNew: true }));
-  $("#importBtn").addEventListener("click", () => $("#importFile").click());
-  $("#importFile").addEventListener("change", () => {
-    const f = $("#importFile").files[0];
-    $("#importFile").value = "";                         // the same file can be chosen again
-    importJson(f);
+  $("#openBtn").addEventListener("click", () => togglePanel("open"));
+  $("#saveMenuBtn").addEventListener("click", () => togglePanel("save"));
+  $("#fileOpenBtn").addEventListener("click", () => $("#fileInput").click());
+  $("#fileInput").addEventListener("change", () => {
+    const f = $("#fileInput").files[0];
+    $("#fileInput").value = "";                         // the same file can be chosen again
+    openFile(f);
   });
-  $("#exportBtn").addEventListener("click", exportJson);
+  $("#fileSaveBtn").addEventListener("click", saveFile);
+  $("#saveBtn").addEventListener("click", () => { closePanels(true); saveToList(); });
+  $("#saveAsBtn").addEventListener("click", () => { closePanels(true); saveToList({ asNew: true }); });
   $("#askSave").addEventListener("click", () => answerAsk("save"));
   $("#askDiscard").addEventListener("click", () => answerAsk("discard"));
   $("#askCancel").addEventListener("click", () => answerAsk("cancel"));
+  wireDrop();
 
-  // the form
-  $("#fTitle").addEventListener("input", () => { S.form.title = $("#fTitle").value; changed(); });
-  $("#fDesc").addEventListener("input", () => { S.form.desc = $("#fDesc").value; changed(); });
+  // the tabs
+  for (const b of $$('[role="tab"]')) b.addEventListener("click", () => setTab(b.dataset.tab));
+  $(".sve-tabs").addEventListener("keydown", e => {
+    const i = TABS.indexOf(S.tab), n = TABS.length;
+    const j = { ArrowRight: i + 1, ArrowLeft: i - 1 + n, Home: 0, End: n - 1 }[e.key];
+    if (j == null) return;
+    e.preventDefault();
+    setTab(TABS[j % n], { focus: true });
+  });
+  $("#statusChip").addEventListener("click", goNextProblem);
+
+  // the title block
+  oneLine($("#fTitle"), v => { S.form.title = v; changed(); });
+  $("#fDesc").addEventListener("input", () => { S.form.desc = $("#fDesc").value; grow($("#fDesc")); changed(); });
+  $("#foldToggle").addEventListener("click", foldToggle);
+
+  // settings
   $("#quizOn").addEventListener("change", () => {
     S.form.quiz.on = $("#quizOn").checked;
     changed();
     renderSettings();
     renderList();
+    runCheck();
   });
   for (const r of $$('input[name="quizShow"]')) r.addEventListener("change", () => { if (r.checked) { S.form.quiz.show = r.value; changed(); } });
-  $("#firstNext").addEventListener("change", () => {
-    const v = $("#firstNext").value;
-    if (v === "next") delete S.form.next;
-    else S.form.next = v;
-    changed();
-  });
   for (const b of $$("#bulkVis button")) b.addEventListener("click", () => applyBulk(b.dataset.v));
-  $("#foldAll").addEventListener("click", () => foldAll(true));
-  $("#openAll").addEventListener("click", () => foldAll(false));
 
-  // adding items, the check, preview
-  $("#addQ").addEventListener("click", () => ($("#typeMenu").hidden ? openMenu() : closeMenu()));
+  // the dock: adding items
+  $("#addQ").addEventListener("click", () => (S.menu === "type" ? closeMenus() : openMenu("type")));
+  $("#addMore").addEventListener("click", () => (S.menu === "more" ? closeMenus() : openMenu("more")));
   for (const b of $$("[data-add]")) b.addEventListener("click", () => addItem(b.dataset.add));
-  $("#typeMenu").addEventListener("keydown", e => {
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    e.preventDefault();
-    const list = $$("#typeMenu button"), n = list.length, i = list.indexOf(document.activeElement);
-    const j = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
-    list[j].focus();
+  for (const box of $$(".sve-menu")) {
+    box.addEventListener("keydown", e => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+      e.preventDefault();
+      const list = $$("button", box), n = list.length, i = list.indexOf(document.activeElement);
+      const j = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      list[j].focus();
+    });
+  }
+  document.addEventListener("pointerdown", e => {
+    const tgt = e.target && e.target.closest ? e.target : null;
+    if (S.menu && !(tgt && tgt.closest(".sve-addq"))) closeMenus();
+    if (S.panel && !(tgt && tgt.closest(".sve-pop"))) closePanels();
   });
-  document.addEventListener("pointerdown", e => { if (!$("#typeMenu").hidden && !e.target.closest(".sve-addq")) closeMenu(); });
-  $("#checkGo").addEventListener("click", goToProblem);
   for (const a of $$(".sve-preview")) {
     a.href = PREVIEW_URL;
     a.addEventListener("click", onPreview);
     a.addEventListener("auxclick", onPreview);             // middle click: a new tab too
   }
-  $("#undoBtn").addEventListener("click", undo);
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && !$("#typeMenu").hidden) { closeMenu(true); return; }
-    // Ctrl/⌘+Z outside text boxes: the same as the undo bar (text boxes keep their own undo).
+    if (e.key === "Escape" && S.menu) { closeMenus(true); return; }
+    if (e.key === "Escape" && S.panel) { closePanels(true); return; }
+    // Ctrl/⌘+Z outside text boxes: the same as the Undo button (text boxes keep their own undo).
     if (S.undo && !typingIn(e.target) && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === "z") {
       e.preventDefault();
-      undo();
+      doUndo();
     }
   });
 
   // handing out
   $("#distBtn").addEventListener("click", distribute);
   $("#optDays").addEventListener("input", renderDist);
+  $("#optDays").addEventListener("change", () => { $("#optDays").value = daysValue(); renderDist(); });
   for (const b of $$("#optLang button")) b.addEventListener("click", () => { S.optLang = b.dataset.v; S.optLangSet = true; renderDist(); });
 
   renderAll();
   readHash();
   addEventListener("hashchange", readHash);
   addEventListener("langchange", () => { if (!S.optLangSet) S.optLang = lang(); renderAll(); });
+  let rz = 0;
+  addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => growAll(document), 150); });
   addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", () => { if (document.hidden) { flush(); stopTones(); } });
 }

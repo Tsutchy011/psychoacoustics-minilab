@@ -2,7 +2,7 @@
 // Page-only words live next to each page (survey/i18n/, js/survey/i18n/panel.*.js).
 export default {
   "name": "アンケート・小テスト",
-  "lead": "選択式・記述式・均等目盛など Google フォームと同じ形式の質問を作成し、QR コードまたはリンクで配布します。結果はこの画面でリアルタイムに集計され、質問ごとに学生への公開を設定できます。",
+  "lead": "選択式・記述式・均等目盛などの質問を作成し、QR コードまたはリンクで配布します。結果はこの画面でリアルタイムに集計され、質問ごとに学生への公開を設定できます。",
 
   // question types (as in Google Forms)
   "type.short": "記述式（短い回答）",
