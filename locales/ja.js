@@ -36,7 +36,7 @@ export default {
   "home.status.demo": "集計デモのみ",
   "home.status.wip": "準備中",
   "home.wip": "この実験の学生用ページは準備中です。",
-  "home.opening": "実験ページを開いています…",
+  "home.opening": "ページを開いています…",
   "home.notReady": "「{title}」の学生用ページは準備中です。",
   "home.noClass": "参加コード「{code}」の配布が見つかりません。有効期限が過ぎたか、入力に誤りがある可能性があります。",
   "home.offline": "サーバーに接続できませんでした。ネットワーク接続を確認して、ページを再読み込みしてください。",

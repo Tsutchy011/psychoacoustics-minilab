@@ -37,7 +37,7 @@ export default {
   "home.status.demo": "Results demo only",
   "home.status.wip": "In preparation",
   "home.wip": "The student page for this experiment is in preparation.",
-  "home.opening": "Opening the experiment page…",
+  "home.opening": "Opening the page…",
   "home.notReady": "The student page for “{title}” is in preparation.",
   "home.noClass": "No class was found for code “{code}”. It may have expired, or the code may be mistyped.",
   "home.offline": "Could not reach the server. Check your network connection and reload the page.",
