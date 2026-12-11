@@ -9,7 +9,7 @@ export const HOME = DEMO ? new URL("index.html", SITE_ROOT).href : SITE_ROOT;
 /** Point "back to the list" links at HOME (needed only in the trial viewer). */
 export function fixHomeLinks(root = document) {
   if (!DEMO) return;
-  for (const a of root.querySelectorAll('a[href="./"], a[href="../../"]')) a.href = HOME;
+  for (const a of root.querySelectorAll('a[href="./"], a[href="../"], a[href="../../"]')) a.href = HOME;
 }
 export const CONFIGURED = DEMO || !/YOUR-/.test(API_BASE);
 
@@ -69,7 +69,9 @@ async function request(method, path, body, { timeout = 10000, keepalive = false 
     let data = null;
     try { data = await res.json(); } catch { /* not JSON */ }
     if (!res.ok || !data || data.ok === false) {
-      throw new ApiError((data && data.error) || (res.status >= 500 ? "server" : "bad_request"), res.status);
+      const err = new ApiError((data && data.error) || (res.status >= 500 ? "server" : "bad_request"), res.status);
+      if (data) for (const k of ["why", "at", "errors", "per"]) if (data[k] !== undefined) err[k] = data[k];
+      throw err;
     }
     return data;
   } catch (e) {
@@ -84,8 +86,12 @@ async function request(method, path, body, { timeout = 10000, keepalive = false 
 export const retryable = e => ["network", "timeout", "server", "too_fast"].includes(e.code) || e.status >= 500;
 
 export const api = {
-  create: (exp, config, days) => request("POST", "/v1/sessions", { exp, config, days }),
+  create: (exp, config, days, form) => request("POST", "/v1/sessions", form ? { exp, config, days, form } : { exp, config, days }, form ? { timeout: 20000 } : undefined),
   get: sid => request("GET", `/v1/sessions/${sid}`),
+  // surveys (js/survey/): class results for students, and the optional AI summary
+  view: (sid, since = 0) => request("GET", `/v1/sessions/${sid}/view?since=${Math.max(0, Math.floor(since) || 0)}`),
+  publish: (sid, key, patch) => request("POST", `/v1/sessions/${sid}/publish`, { key, ...patch }),
+  summarize: (sid, key, qid, task, texts, lang) => request("POST", `/v1/sessions/${sid}/summarize`, { key, qid, task, texts, lang }, { timeout: 60000 }),
   submit: (sid, device, value, opt) => request("POST", `/v1/sessions/${sid}/submit`, { device, value }, opt),
   results: (sid, key, since = 0) => request("POST", `/v1/sessions/${sid}/results`, { key, since }),
   update: (sid, key, patch) => request("POST", `/v1/sessions/${sid}/update`, { key, ...patch }),

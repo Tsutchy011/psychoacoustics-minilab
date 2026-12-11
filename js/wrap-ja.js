@@ -55,7 +55,7 @@ function wordLength(cs, i) {
 const widthOf = c => (c.charCodeAt(0) < 0x80 ? 0.55 : 1);
 const SHORT = 8;   // pieces up to this width may keep a particle after a bracket, or a ［button name］ whole
 
-const SET = ["もう一度", "もう一方", "もう少し", "もう1回", "もう一つ"];   // set phrases kept whole (see KEEP)
+const SET = ["もう一度", "もう一方", "もう少し", "もう1回", "もう一つ", "その他"];   // set phrases kept whole (see KEEP)
 const ahead = (cs, i, n) => cs.slice(i, i + n).join("");
 
 /** Between two hiragana: the few places where a phrase surely ends (piece = width since the last break). */

@@ -9,6 +9,7 @@ Short hearing experiments for class. Students use their own phones; the class re
 - **Japanese and English** throughout.
 - **Static site** (GitHub Pages) plus a **small Cloudflare Worker + D1** that holds class results ([server/README.md](server/README.md)).
 - Works without the server too: students hand in their result text through your own form, and you paste what you collect to get the same chart.
+- **Surveys and quizzes** (`survey/`): write questions in the same formats as Google Forms (short answer, paragraph, multiple choice, checkboxes, dropdown, linear scale, rating, grids, date, time, sections with jumps, quizzes), hand them out the same way and see the results counted live. For each question you choose "teacher only" or "students too"; written answers can be sorted with groups, frequent words, picked answers and an optional AI summary (Cloudflare Workers AI). Questions may carry synthesized tones, audio files, images or YouTube videos.
 
 Status (2026-11-29): server done and tested; the share & collect screens work, and the class summaries match the class version (exp_class.html) number for number. All 12 experiment pages are moved (sound localization uses SADIE II HRIRs; SRM and the reverberation experiment have Japanese and English words).
 
@@ -19,6 +20,7 @@ Needs Node.js 18+ and Python 3. Nothing to install.
 ```
 node tools/dev-server.mjs      # pages + server at http://127.0.0.1:8790/
 npm test                       # server tests
+node tools/dev-server.mjs 8790 --fake-ai   # try the AI summary buttons with stand-in replies
 ```
 
 ## Layout
@@ -26,7 +28,9 @@ npm test                       # server tests
 | Path | What |
 |---|---|
 | `index.html` | Experiment list; `?s=<code>` sends a student to the class experiment |
-| `share.html` | Share & collect: QR code and link, responses, class chart, paste results |
+| `share.html` | Share & collect: QR code and link, responses, class chart, paste results; the results of surveys too |
+| `survey/` | Surveys and quizzes: `edit.html` (write and hand out), `index.html` (students answer; `?preview=1` shows a draft) |
+| `js/survey/` | Survey format and checks (`form.js`), counting (`aggregate.js`), result drawing (`charts.js`), the teacher's panel and text tools |
 | `privacy.html` | How data is handled (operator from `config.js`) |
 | `assets/hrir/` | HRIRs of 24 horizontal directions (every 15°) from the SADIE II database (KU100), Apache-2.0 — see its README |
 | `assets/speech/` | Word recordings for SRM and the reverberation experiment (Gemini TTS, Japanese and English), CC BY 4.0 — see its README |

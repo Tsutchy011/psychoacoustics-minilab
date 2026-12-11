@@ -1,0 +1,297 @@
+// Reading free-text answers without AI, inside the teacher's browser (js/survey/panel.js):
+//   normText                 text for comparing answers
+//   groupSame                the same answers counted together
+//   groupSimilar             similar answers in groups (character bigrams, Jaccard similarity)
+//   wordsOf / keywords       frequent words (Intl.Segmenter when the browser has it)
+//   splitKeywords / categorize   the teacher's own categories, by keyword
+// Pure functions without DOM code, so the tests run them in Node (server/test/text-tools.test.mjs).
+
+// ---------------------------------------------------------------- comparing answers
+
+/** Text for comparing answers: full/half width (NFKC), case, katakana/hiragana, punctuation and spaces do not matter. */
+export function normText(s) {
+  return String(s == null ? "" : s).normalize("NFKC").toLowerCase()
+    .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[\p{P}\p{S}\p{Z}\s]/gu, "");
+}
+
+/** The way an answer was written most often (ties: the first one). */
+function mostCommon(forms) {
+  let best = "", n = 0;
+  for (const [f, k] of forms) if (k > n) { best = f; n = k; }
+  return best;
+}
+
+/**
+ * The same answers counted together (after normText), most frequent first.
+ * Returns [{ text, n, idx }]: text as it was written most often, n answers, idx their indexes in `texts`.
+ */
+export function groupSame(texts) {
+  const map = new Map();
+  (texts || []).forEach((raw, i) => {
+    const s = String(raw == null ? "" : raw).trim();
+    const k = normText(s);
+    let g = map.get(k);
+    if (!g) map.set(k, (g = { key: k, idx: [], forms: new Map(), first: i }));
+    g.idx.push(i);
+    g.forms.set(s, (g.forms.get(s) || 0) + 1);
+  });
+  return [...map.values()]
+    .sort((a, b) => b.idx.length - a.idx.length || a.first - b.first)
+    .map(g => ({ text: mostCommon(g.forms), n: g.idx.length, idx: g.idx }));
+}
+
+/** Character pairs of a normalized text (a text of one character: that character). */
+function bigrams(k) {
+  const cs = [...k];
+  if (cs.length < 2) return new Set(cs);
+  const out = new Set();
+  for (let i = 0; i < cs.length - 1; i++) out.add(cs[i] + cs[i + 1]);
+  return out;
+}
+
+function jaccard(a, b) {
+  if (!a.size && !b.size) return 1;
+  let both = 0;
+  for (const x of a) if (b.has(x)) both++;
+  return both / (a.size + b.size - both);
+}
+
+/** How alike two answers are, from 0 to 1 (character bigrams of normText, Jaccard). */
+export function similarity(a, b) {
+  return jaccard(bigrams(normText(a)), bigrams(normText(b)));
+}
+
+/**
+ * Similar answers in groups, largest first: [{ rep, n, idx }].
+ * Greedy: answers are taken from the most frequent (identical ones together); each joins the group whose
+ * first answer (rep) is most similar to it, if that similarity reaches `threshold`; otherwise it starts a group.
+ */
+export function groupSimilar(texts, { threshold = 0.4 } = {}) {
+  const groups = [];
+  for (const g of groupSame(texts)) {
+    const grams = bigrams(normText(g.text));
+    let best = null, top = threshold;
+    for (const lead of groups) {
+      const s = jaccard(grams, lead.grams);
+      if (s >= top && (!best || s > top)) { best = lead; top = s; }
+    }
+    if (best) { best.idx.push(...g.idx); best.n += g.n; }
+    else groups.push({ rep: g.text, n: g.n, idx: [...g.idx], grams, first: Math.min(...g.idx) });
+  }
+  return groups
+    .sort((a, b) => b.n - a.n || a.first - b.first)
+    .map(g => ({ rep: g.rep, n: g.n, idx: g.idx.sort((x, y) => x - y) }));
+}
+
+// ---------------------------------------------------------------- frequent words
+
+// Common words that say little about the content (Japanese, then English).
+const STOP = new Set([
+  "する", "した", "して", "します", "しました", "しない", "しなかった", "できる", "できた", "できました", "できない",
+  "いる", "いた", "います", "いました", "ある", "あった", "あり", "あります", "ありました", "ない", "なかった",
+  "なく", "なる", "なった", "なり", "なります", "なりました", "こと", "もの", "よう", "ため", "ところ", "とき",
+  "これ", "それ", "あれ", "どれ", "この", "その", "あの", "どの", "ここ", "そこ", "あそこ", "です", "でした",
+  "ます", "ました", "でしょう", "だった", "である", "ください", "とても", "すごく", "すごい", "ちょっと", "かなり",
+  "よく", "もっと", "あまり", "ほとんど", "やはり", "やっぱり", "まだ", "もう", "また", "さらに", "特に", "少し",
+  "一番", "本当", "全然", "結構", "思う", "思った", "思い", "思います", "思いました", "感じ", "感じた", "感じる",
+  "感じました", "考え", "分", "方", "人", "時", "中", "的", "等", "回", "点", "上", "下", "前", "後", "今", "特",
+  "今回", "今日", "前回", "次回", "自分", "私", "僕", "皆", "みんな", "自身", "場合", "部分", "感想", "にくい",
+  "やすい", "もう一度", "みたい", "分かり", "わかり", "られる", "られた", "れる", "れた", "せる", "させる", "という", "といった", "について", "によって",
+  "として", "ような", "ように", "そう", "こう", "どう", "なんか", "なんて", "けれど", "けれども", "しかし", "でも",
+  "だから", "なので", "ので", "から", "まで", "より", "など", "ほど", "くらい", "ぐらい", "だけ", "しか", "ばかり",
+  "a", "about", "above", "after", "again", "against", "all", "also", "am", "an", "and", "any", "are", "as", "at",
+  "be", "because", "been", "before", "being", "below", "between", "both", "but", "by", "can", "could", "did", "do",
+  "does", "doing", "done", "down", "during", "each", "few", "for", "from", "further", "get", "got", "had", "has",
+  "have", "having", "he", "her", "here", "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its",
+  "itself", "just", "know", "like", "lot", "me", "more", "most", "much", "my", "no", "nor", "not", "now", "of",
+  "off", "on", "once", "only", "or", "other", "our", "out", "over", "own", "really", "same", "she", "should", "so",
+  "some", "such", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those",
+  "through", "to", "too", "under", "until", "up", "us", "very", "was", "we", "were", "what", "when", "where",
+  "which", "while", "who", "whom", "why", "will", "with", "would", "yes", "you", "your", "yours", "it's", "i'm",
+  "i've", "don't", "didn't", "doesn't", "isn't", "wasn't", "can't", "couldn't", "won't", "wouldn't", "that's",
+  "there's", "think", "thought", "feel", "felt", "seem", "seemed", "make", "made", "thing", "things", "way", "one",
+  "ones", "bit", "quite", "maybe",
+]);
+
+const KANJI = /^\p{sc=Han}+$/u;
+const KATAKANA = /^[\p{sc=Katakana}ー]+$/u;
+const HIRAGANA = /^[\p{sc=Hiragana}ー]+$/u;
+// Particles and endings that close a word: the okurigana after a kanji stops before them.
+const CLOSE = new Set(["が", "を", "に", "の", "は", "へ", "と", "で", "も", "や", "ね", "よ", "わ", "だ", "な",
+  "から", "まで", "より", "ので", "のに", "けど", "けれど", "です", "ます", "でした", "ました", "って"]);
+// Kanji read with か before った in a verb (分かった ← 分かる), not an adjective (高かった ← 高い).
+const VERB_KA = "分助掛預授懸架浸";
+// An adjective with its okurigana split off: 大|きかった, 楽|しかった, 面白|かった, 小|さくて, 高|くて.
+// A piece that starts with a particle is never okurigana (周波数|によって, 音|について).
+const PARTICLE_START = /^[がをにのはへとでもや]/u;
+const BY_LENGTH = [...CLOSE].sort((a, b) => b.length - a.length);
+/** A kana piece without the particle at its end (きさの → きさ), or "" when it has none. */
+function withoutParticle(p) {
+  for (const c of BY_LENGTH) if (p.length > c.length && p.endsWith(c)) return p.slice(0, -c.length);
+  return "";
+}
+const ADJ_END = /^(\p{sc=Hiragana}{0,2}?)(かった|かっ|くて)$/u;
+const ADJ_START = /^(\p{sc=Hiragana}{0,2}?)(かった|かっ|くて)/u;
+// The kana at the end of a verb stem (聞き, 分け), before the second half of a compound.
+const STEM_END = /[いきぎしじちにひびぴみりえけげせぜてでねへべぺめれ]$/u;
+
+/** The plain form of an adjective (大きかった → 大きい), or "" when kana `h` after kanji `k` is not one. */
+function adjective(k, h, start = false) {
+  const m = h.match(start ? ADJ_START : ADJ_END);
+  if (!m) return "";
+  if (!m[1] && k.length === 1 && m[2][0] === "か" && VERB_KA.includes(k)) return "";
+  return k + m[1] + "い";
+}
+
+const segmenters = new Map();
+function segmenterFor(lang) {
+  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return null;
+  const l = lang === "en" ? "en" : "ja";
+  if (!segmenters.has(l)) {
+    try { segmenters.set(l, new Intl.Segmenter(l, { granularity: "word" })); } catch { segmenters.set(l, null); }
+  }
+  return segmenters.get(l);
+}
+
+/** Words from the browser's word breaker, with katakana words and short kanji pieces joined again
+ *  (ICU splits ラウ|ド|ネス and 純|音) and split adjectives read back (大|き|か|っ|た → 大きい). */
+function segmentWords(s, seg) {
+  const parts = [...seg.segment(s)].map(x => ({ w: x.segment, word: !!x.isWordLike }));
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    let w = parts[i].w;
+    if (!parts[i].word) continue;
+    const next = () => (i + 1 < parts.length && parts[i + 1].word ? parts[i + 1].w : "");
+    if (KATAKANA.test(w)) {
+      while (KATAKANA.test(next())) w += parts[++i].w;
+      out.push(w);
+      continue;
+    }
+    if (KANJI.test(w)) {
+      while (KANJI.test(next()) && (w.length === 1 || next().length === 1)) w += parts[++i].w;
+      // The kana pieces that follow (up to 4 characters), and those at their start that fit in 2 characters.
+      // A piece that ends in a particle (ICU: 大|きさの, 思|っ|たより) is cut there, and the word ends.
+      let h = "", j = i + 1, h1 = "", j1 = i + 1, short = true;
+      while (j < parts.length && parts[j].word && HIRAGANA.test(parts[j].w) && !CLOSE.has(parts[j].w) && !PARTICLE_START.test(parts[j].w)) {
+        const cut = withoutParticle(parts[j].w);
+        const p = cut || parts[j].w;
+        if (h.length + p.length > 4) break;
+        h += p;
+        if (short && h1.length + p.length <= 2) { h1 += p; j1 = j + 1; } else short = false;
+        j++;
+        if (cut) break;
+      }
+      const adj = adjective(w, h);
+      if (adj) { out.push(adj); i = j - 1; continue; }
+      if (h1.endsWith("っ")) { h1 = h1.slice(0, -1); j1--; }   // a word never ends on a small っ (分か|っ|た)
+      // a verb or noun with one or two kana (聞|く, 高|さ, 大|き|さ, 聞|こ|え); longer kana stay apart
+      if (h1 && h1 !== "か") {
+        w += h1;
+        i = j1 - 1;
+        // a compound verb or noun: 聞き|取り, 聞き|分け
+        const n = next();
+        if (STEM_END.test(h1) && /^\p{sc=Han}/u.test(n) && !KANJI.test(n) && n.length <= 3) w += parts[++i].w;
+        out.push(w);
+        continue;
+      }
+      out.push(w);
+      continue;
+    }
+    out.push(w);
+  }
+  return out;
+}
+
+/** Without Intl.Segmenter: runs of kanji (with an adjective's okurigana), katakana, and letters or digits. */
+function runWords(s) {
+  const out = [];
+  const re = /(\p{sc=Han}+)(\p{sc=Hiragana}*)|[\p{sc=Katakana}ー]+|[\p{sc=Latin}0-9][\p{sc=Latin}0-9'’]*/gu;
+  for (const m of s.matchAll(re)) {
+    if (m[1]) out.push(adjective(m[1], m[2] || "", true) || m[1]);
+    else out.push(m[0]);
+  }
+  return out;
+}
+
+/** Is this word worth counting? */
+function worth(w, k) {
+  if (!w || STOP.has(k)) return false;
+  if (/^[0-9.,]+$/.test(w)) return false;                   // numbers alone
+  if (HIRAGANA.test(w)) return w.length >= 3;                // short kana: particles and endings
+  if ([...w].length === 1) return KANJI.test(w);              // one character: only a kanji (音, 声, 耳)
+  return true;
+}
+
+/** The words of one answer as { k: key for counting (lower case), w: as written }, each once. */
+function terms(text, lang = "ja", { segmenter = true } = {}) {
+  const s = String(text == null ? "" : text).normalize("NFKC");
+  const seg = segmenter ? segmenterFor(lang) : null;
+  const raw = seg ? segmentWords(s, seg) : runWords(s);
+  const out = [], seen = new Set();
+  for (let w of raw) {
+    w = w.replace(/^['’]+|['’]+$/g, "").replace(/['’]s$/i, "");
+    const k = w.toLowerCase();
+    if (!worth(w, k) || seen.has(k)) continue;
+    seen.add(k);
+    out.push({ k, w });
+  }
+  return out;
+}
+
+/** The words of one answer (keys in lower case, each once), as keywords() counts them. */
+export function wordsOf(text, lang = "ja", opts = {}) {
+  return terms(text, lang, opts).map(x => x.k);
+}
+
+/**
+ * Frequent words: [{ w, n }], n = how many answers use the word (each answer counts once), most first.
+ * w is the word as written most often; compare it with wordsOf() in lower case.
+ * opts: top (how many, default 30), segmenter (false: runs of kanji, katakana and letters only).
+ */
+export function keywords(texts, lang = "ja", { top = 30, segmenter = true } = {}) {
+  const map = new Map();
+  let order = 0;
+  for (const text of texts || []) {
+    for (const { k, w } of terms(text, lang, { segmenter })) {
+      let e = map.get(k);
+      if (!e) map.set(k, (e = { n: 0, forms: new Map(), first: order++ }));
+      e.n++;
+      e.forms.set(w, (e.forms.get(w) || 0) + 1);
+    }
+  }
+  return [...map.values()]
+    .sort((a, b) => b.n - a.n || a.first - b.first)
+    .slice(0, Math.max(0, top))
+    .map(e => ({ w: mostCommon(e.forms), n: e.n }));
+}
+
+// ---------------------------------------------------------------- the teacher's categories
+
+/** Keywords as the teacher typed them: separated by commas, 、 or spaces. */
+export function splitKeywords(s) {
+  return String(s == null ? "" : s).normalize("NFKC").split(/[,、，;；/／\s]+/u).map(x => x.trim()).filter(Boolean);
+}
+
+/**
+ * The category of each answer by keyword: an array of indexes into `cats` (−1: none).
+ * cats: [{ name, kw }], kw an array or a string as typed (splitKeywords). A category matches when one of its
+ * keywords appears in the answer (normText on both); with several, the one with the most matching keywords
+ * wins, then the first.
+ */
+export function categorize(texts, cats) {
+  const keys = (cats || []).map(c => {
+    const list = Array.isArray(c && c.kw) ? c.kw : splitKeywords(c && c.kw);
+    return [...new Set(list.map(normText).filter(Boolean))];
+  });
+  return (texts || []).map(text => {
+    const s = normText(text);
+    let best = -1, hits = 0;
+    keys.forEach((list, i) => {
+      let h = 0;
+      for (const k of list) if (s.includes(k)) h++;
+      if (h > hits) { hits = h; best = i; }
+    });
+    return best;
+  });
+}

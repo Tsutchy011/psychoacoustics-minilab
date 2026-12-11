@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script>try{if(localStorage.getItem("pc.theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>アンケート | 聴覚心理学ミニ実験</title>
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/base.css">
+<link rel="stylesheet" href="../css/pages.css">
+<link rel="stylesheet" href="../css/survey.css">
+<link rel="stylesheet" href="../css/survey-answer.css">
+<script type="module" src="answer.js"></script>
+</head>
+<body class="student">
+<div class="wrap narrow">
+  <header class="bar">
+    <a class="crumb" href="../" data-i18n="nav.list"></a>
+    <div class="seg" role="group" aria-label="Language / 言語">
+      <button type="button" data-lang-btn="ja">日本語</button>
+      <button type="button" data-lang-btn="en">English</button>
+    </div>
+  </header>
+  <p id="demoBanner" class="banner demo" hidden><span data-i18n="demo.bannerStudent"></span> <span id="demoBack" hidden></span></p>
+  <p id="previewBanner" class="banner preview" hidden data-i18n="sva.preview.banner"></p>
+  <p id="classBanner" class="banner class" hidden></p>
+
+  <main id="app" class="sva">
+    <p class="status" data-i18n="sva.loading">読み込んでいます…</p>
+  </main>
+
+  <footer class="site">
+    <p data-i18n="sva.footer"></p>
+    <p><a href="../privacy.html" data-i18n="sva.privacy"></a></p>
+  </footer>
+</div>
+</body>
+</html>

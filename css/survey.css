@@ -1,0 +1,60 @@
+/* Survey parts shared by the editor, the student page and the teacher's results (class names .sv-*).
+   Page-only styles: css/survey-edit.css, css/survey-answer.css, css/survey-panel.css. Colours from tokens.css. */
+
+/* Text that teachers and students typed: js/survey/ugc.js gives it the same phrase-break marks as the
+   site's own strings, so it keeps words whole (keep-all); a run longer than the line still breaks. */
+.ugc { word-break: keep-all; line-break: strict; overflow-wrap: anywhere; white-space: pre-line; }
+
+/* ---------- class results of one question (js/survey/charts.js) ---------- */
+.sv-result { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.sv-result.empty { padding: 0.25rem 0; }
+.sv-n { margin: 0; }
+.sv-bars { display: flex; flex-direction: column; gap: 0.45rem; }
+.sv-bar {
+  display: grid; grid-template-columns: minmax(6rem, 2fr) minmax(5rem, 3fr) auto; align-items: center; gap: 0.35rem 0.75rem;
+  font-size: var(--step-0); line-height: 1.5;
+}
+.sv-bar-label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.45rem; min-width: 0; }
+.sv-bar-track { position: relative; height: 0.85rem; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.sv-bar-fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--navy); min-width: 2px; transition: width 0.4s ease; }
+.sv-bar.right .sv-bar-fill { background: var(--ok); }
+.sv-bar.other .sv-bar-fill { background: var(--dot); }
+.sv-bar.mine .sv-bar-track { box-shadow: 0 0 0 2px var(--accent); }
+.sv-bar-val { color: var(--muted); font-size: var(--step--1); white-space: nowrap; text-align: right; }
+@media (max-width: 30rem) {
+  .sv-bar { grid-template-columns: 1fr auto; }
+  .sv-bar-label { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .sv-bar-fill { transition: none; } }
+
+.sv-tag { display: inline-block; padding: 0 0.45rem; border-radius: 999px; font-size: var(--step--1); font-weight: 700; line-height: 1.6; white-space: nowrap; }
+.sv-tag.ok { color: var(--ok); background: var(--ok-soft); }
+.sv-tag.mine { color: var(--accent); background: var(--accent-soft); }
+.sv-tag.warn { color: var(--warn); background: var(--warn-soft); }
+.sv-tag.info { color: var(--navy); background: var(--navy-soft); }
+
+.sv-stats { color: var(--muted); font-size: var(--step--1); }
+.sv-sub { font-size: var(--step-0); color: var(--muted); font-weight: 700; margin-top: 0.25rem; }
+.sv-summary { background: var(--soft); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; line-height: 1.8; }
+.sv-texts { list-style: none; padding: 0; gap: 0.35rem; }
+.sv-texts li { background: var(--soft); border-radius: var(--radius-sm); padding: 0.45rem 0.7rem; line-height: 1.7; }
+.sv-words { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.sv-word { display: inline-flex; align-items: baseline; gap: 0.35rem; padding: 0.1rem 0.6rem; border-radius: 999px; background: var(--navy-soft); color: var(--navy); font-size: var(--step--1); }
+.sv-word b { font-weight: 700; }
+.sv-others summary { cursor: pointer; color: var(--muted); font-size: var(--step--1); }
+
+/* grids: a table, each cell shaded by its share of the row */
+.sv-grid { border-collapse: separate; border-spacing: 3px; font-size: var(--step--1); min-width: 100%; }
+.sv-grid th { font-weight: 700; color: var(--muted); text-align: center; padding: 0.25rem 0.4rem; }
+.sv-grid tbody th { text-align: left; color: var(--ink); }
+.sv-grid td {
+  text-align: center; padding: 0.3rem 0.45rem; border-radius: 6px; white-space: nowrap;
+  background: color-mix(in srgb, var(--navy) calc(var(--p, 0) * 55%), var(--soft));
+  color: var(--ink);
+}
+/* dark theme: a lighter navy, so less of it keeps the text readable (contrast ≥ 4.5:1) */
+:root[data-theme="dark"] .sv-grid td { background: color-mix(in srgb, var(--navy) calc(var(--p, 0) * 35%), var(--soft)); }
+.sv-grid td.right { outline: 2px solid var(--ok); outline-offset: -2px; }
+.sv-grid td.mine { box-shadow: inset 0 0 0 2px var(--accent); }
+.sv-grid .sv-pct { color: var(--muted); }
+.sv-grid .sr-only-text { color: transparent; }

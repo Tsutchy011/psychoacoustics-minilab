@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script>try{if(localStorage.getItem("pc.theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>アンケート・小テストの作成 | 聴覚心理学ミニ実験</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/base.css">
+<link rel="stylesheet" href="../css/pages.css">
+<link rel="stylesheet" href="../css/survey.css">
+<link rel="stylesheet" href="../css/survey-edit.css">
+<script type="module" src="edit.js"></script>
+</head>
+<body>
+<div class="wrap sve">
+  <header class="bar">
+    <a class="crumb" href="../" data-i18n="nav.list"></a>
+    <div class="bar-tools">
+      <button id="themeBtn" class="icon-btn" type="button"></button>
+      <div class="seg" role="group" aria-label="Language / 言語">
+        <button type="button" data-lang-btn="ja">日本語</button>
+        <button type="button" data-lang-btn="en">English</button>
+      </div>
+    </div>
+  </header>
+
+  <p id="demoBanner" class="banner demo" hidden data-i18n="sve.demo"></p>
+
+  <main id="main" class="sve-main">
+    <div class="sve-intro">
+      <p class="eyebrow" data-i18n="sv.name"></p>
+      <h1 data-i18n="sve.title"></h1>
+      <p class="lead" data-i18n="sve.lead"></p>
+    </div>
+
+    <!-- The draft: start points, saved copies, JSON files -->
+    <section class="card sve-tools" aria-labelledby="toolsHead">
+      <div class="row between">
+        <h2 id="toolsHead" class="h-sm" data-i18n="sve.draft.head"></h2>
+        <p id="draftState" class="hint"></p>
+      </div>
+      <div class="row sve-toolrow">
+        <button id="newBtn" class="btn soft" type="button" data-i18n="sve.new"></button>
+        <button id="sampleBtn" class="btn soft" type="button" data-i18n="sve.sample"></button>
+        <button id="savedBtn" class="btn soft" type="button" aria-expanded="false" aria-controls="savedBox"></button>
+        <button id="importBtn" class="btn soft" type="button" data-i18n="sve.import"></button>
+        <button id="exportBtn" class="btn soft" type="button" data-i18n="sve.export"></button>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+      </div>
+      <div id="askBox" class="sve-ask" role="group" aria-labelledby="askText" hidden>
+        <p id="askText" data-i18n="sve.ask.text"></p>
+        <button id="askSave" class="btn tint" type="button" data-i18n="sve.ask.save"></button>
+        <button id="askDiscard" class="btn" type="button" data-i18n="sve.ask.discard"></button>
+        <button id="askCancel" class="btn quiet" type="button" data-i18n="share.cancel"></button>
+      </div>
+      <p id="toolMsg" class="hint" role="status" hidden></p>
+      <div id="savedBox" class="sve-savedbox" hidden>
+        <div class="row">
+          <button id="saveBtn" class="btn tint" type="button"></button>
+          <button id="saveAsBtn" class="btn" type="button" data-i18n="sve.saved.saveAs" hidden></button>
+        </div>
+        <p id="savedNote" class="hint"></p>
+        <p id="savedEmpty" class="muted" data-i18n="sve.saved.empty"></p>
+        <ul id="savedList" class="sve-saved"></ul>
+      </div>
+    </section>
+
+    <!-- The form itself: title, description, quiz, where the first page leads -->
+    <section id="formCard" class="card sve-form" aria-labelledby="formHead">
+      <h2 id="formHead" class="sr-only" data-i18n="sve.form.head"></h2>
+      <p id="firstSec" class="sve-no" hidden></p>
+      <input id="fTitle" class="sve-ftitle" type="text" maxlength="200" data-i18n-attr="placeholder:sve.form.titlePh; aria-label:sve.form.titleLabel">
+      <textarea id="fDesc" class="sve-desc" rows="2" maxlength="1500" data-i18n-attr="placeholder:sve.form.descPh; aria-label:sve.descLabel"></textarea>
+      <div class="sve-quiz">
+        <label class="sve-switch"><input id="quizOn" type="checkbox" role="switch"><span data-i18n="sve.quiz.on"></span></label>
+        <p class="hint" data-i18n="sve.quiz.note"></p>
+        <fieldset id="quizShowBox" class="plain sve-quizshow" hidden>
+          <legend data-i18n="sve.quiz.show"></legend>
+          <label class="choice"><input type="radio" name="quizShow" value="submit"><span><b data-i18n="sve.quiz.submit"></b><span class="hint" data-i18n="sve.quiz.submitNote"></span></span></label>
+          <label class="choice"><input type="radio" name="quizShow" value="teacher"><span><b data-i18n="sve.quiz.teacher"></b><span class="hint" data-i18n="sve.quiz.teacherNote"></span></span></label>
+        </fieldset>
+      </div>
+      <div id="firstNextBox" class="sve-firstnext" hidden>
+        <label class="sve-inline"><span data-i18n="sve.firstNext"></span><select id="firstNext"></select></label>
+        <p class="hint" data-i18n="sve.firstNextNote"></p>
+      </div>
+    </section>
+
+    <!-- Who sees the class results: all questions at once -->
+    <section class="card sve-bulk" aria-labelledby="bulkHead">
+      <h2 id="bulkHead" class="h-sm" data-i18n="sve.bulk.head"></h2>
+      <div id="bulkVis" class="sve-seg" role="group" aria-labelledby="bulkHead">
+        <button type="button" data-v="teacher" data-i18n="sv.vis.teacher"></button>
+        <button type="button" data-v="live" data-i18n="sv.vis.live"></button>
+        <button type="button" data-v="after" data-i18n="sv.vis.after"></button>
+      </div>
+      <p id="bulkMixed" class="hint" data-i18n="sve.bulk.mixed" hidden></p>
+      <p class="hint" data-i18n="sv.vis.help"></p>
+    </section>
+
+    <!-- The questions and other items -->
+    <section class="sve-list" aria-labelledby="listHead">
+      <div class="row between sve-listhead">
+        <h2 id="listHead" class="h-sm"><span data-i18n="sve.list.head"></span> <span id="listCount" class="hint num"></span></h2>
+        <div class="row">
+          <button id="foldAll" class="btn quiet" type="button" data-i18n="sve.list.foldAll"></button>
+          <button id="openAll" class="btn quiet" type="button" data-i18n="sve.list.openAll"></button>
+        </div>
+      </div>
+      <p id="emptyList" class="muted sve-empty" data-i18n="sve.list.empty" hidden></p>
+      <div id="items" class="sve-items"></div>
+    </section>
+
+    <!-- At hand while editing (it follows the page on a PC): the check, adding items, preview -->
+    <div id="bar" class="sve-bar">
+      <div id="check" class="sve-check">
+        <span id="checkMsg" aria-live="polite"></span>
+        <button id="checkGo" class="btn quiet" type="button" data-i18n="sve.check.go" hidden></button>
+        <span id="checkSize" class="hint num"></span>
+      </div>
+      <div class="sve-addbar">
+        <div class="sve-addq">
+          <button id="addQ" class="btn tint" type="button" aria-expanded="false" aria-controls="typeMenu" data-i18n="sve.add.question"></button>
+          <div id="typeMenu" class="sve-menu" role="group" data-i18n-attr="aria-label:sve.add.menu" hidden></div>
+        </div>
+        <button class="btn soft" type="button" data-add="section" data-i18n="sve.add.section"></button>
+        <button class="btn soft" type="button" data-add="text" data-i18n="sve.add.text"></button>
+        <button class="btn soft" type="button" data-add="image" data-i18n="sve.add.image"></button>
+        <button class="btn soft" type="button" data-add="video" data-i18n="sve.add.video"></button>
+        <span id="addWhere" class="hint"></span>
+        <a class="btn sve-preview" href="./?preview=1" target="pc-survey-preview" data-i18n="sve.preview"></a>
+      </div>
+    </div>
+
+    <!-- Handing out -->
+    <section id="distCard" class="card sve-dist" aria-labelledby="distHead">
+      <h2 id="distHead" class="h-md" data-i18n="sve.dist.head"></h2>
+      <p data-i18n="sve.dist.lead"></p>
+      <div class="row">
+        <button id="distBtn" class="btn primary big" type="button" data-i18n="share.start"></button>
+        <a class="btn sve-preview" href="./?preview=1" target="pc-survey-preview" data-i18n="sve.preview"></a>
+      </div>
+      <p id="startNote" class="hint"></p>
+      <p class="hint" data-i18n="sve.dist.fixed"></p>
+      <div id="distErr" class="sve-err" role="alert" hidden></div>
+      <p id="distOff" class="banner" data-i18n="sve.noServer" hidden></p>
+      <details class="more" id="opts">
+        <summary><span data-i18n="share.opts"></span><span class="summary-note" data-i18n="share.optsNote"></span></summary>
+        <div class="stack">
+          <label class="field"><span data-i18n="sve.dist.class"></span>
+            <input id="optTitle" type="text" maxlength="80" data-i18n-attr="placeholder:sve.dist.classPh">
+            <span class="hint" data-i18n="sve.dist.classNote"></span>
+          </label>
+          <div class="field">
+            <span id="optLangLabel" data-i18n="share.langLabel"></span>
+            <div class="seg" id="optLang" role="group" aria-labelledby="optLangLabel">
+              <button type="button" data-v="ja">日本語</button>
+              <button type="button" data-v="en">English</button>
+            </div>
+          </div>
+          <label class="field"><span data-i18n="sve.dist.days"></span>
+            <span class="row"><input id="optDays" class="sve-num" type="number" min="1" max="90" value="30" inputmode="numeric"><span data-i18n="share.daysUnit"></span></span>
+          </label>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <p id="sr" class="sr-only" aria-live="polite"></p>
+  <div id="undoBar" class="sve-undo" hidden>
+    <span id="undoText"></span>
+    <button id="undoBtn" class="btn" type="button" aria-keyshortcuts="Control+Z Meta+Z" data-i18n="sve.undo"></button>
+  </div>
+</div>
+</body>
+</html>

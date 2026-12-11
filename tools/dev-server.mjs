@@ -4,7 +4,7 @@
 // so every page, including class results, works without a Cloudflare account.
 // Needs only Node 18+ and Python 3 (for SQLite). Nothing to install.
 //
-//   node tools/dev-server.mjs [port]      → http://127.0.0.1:8790/  (this computer only)
+//   node tools/dev-server.mjs [port] [--fake-ai]   → http://127.0.0.1:8790/  (this computer only)
 //
 // Test controls, for seeing how the pages cope with a bad connection:
 //   /__dev/fail?n=3       the next 3 API requests answer 503
@@ -23,9 +23,9 @@ import worker from "../server/src/index.js";
 ensureWebCrypto();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOST = "127.0.0.1";
-const PORT = Number(process.argv[2] || process.env.PORT || 8790);
+const PORT = Number(process.argv.slice(2).find(a => /^\d+$/.test(a)) || process.env.PORT || 8790);
 const DB_DIR = path.join(ROOT, "tools", ".dev");
-const MAX_API_BODY = 65536;   // the Worker itself refuses more than 2 KB; this only protects the dev server
+const MAX_API_BODY = 131072;  // the Worker has its own limits (2 KB to 64 KB); this only protects the dev server
 
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
@@ -43,6 +43,30 @@ await mkdir(DB_DIR, { recursive: true });
 const DB = await openD1(path.join(DB_DIR, "minilab.sqlite"));
 await DB.exec(await readFile(path.join(ROOT, "server", "schema.sql"), "utf8"));
 const env = { DB, ALLOW_LOCALHOST: "1", ALLOWED_ORIGINS: "" };
+// --fake-ai (or FAKE_AI=1): a stand-in for Workers AI, so the survey's AI buttons can be tried offline.
+if (process.argv.includes("--fake-ai") || process.env.FAKE_AI === "1") env.AI = fakeAi();
+
+function fakeAi() {
+  return {
+    async run(model, input) {
+      await new Promise(r => setTimeout(r, 600));
+      const user = String(input.messages.at(-1).content);
+      const lines = user.split("\n").filter(l => /^\d+\. /.test(l)).map(l => l.replace(/^\d+\. /, ""));
+      const ja = /[\u3040-\u30ff\u4e00-\u9fff]/.test(input.messages[0].content);
+      if (input.response_format) {
+        const half = Math.ceil(lines.length / 2);
+        const nums = (a, b) => Array.from({ length: Math.max(0, b - a) }, (_, i) => a + i + 1);
+        return { response: { groups: [
+          { name: ja ? "（試験用）前半の回答" : "(test) first half", items: nums(0, half) },
+          { name: ja ? "（試験用）後半の回答" : "(test) second half", items: nums(half, lines.length) },
+        ] } };
+      }
+      const head = ja ? `・（試験用の要約）${lines.length}件の回答がありました。` : `- (test summary) ${lines.length} answers.`;
+      const first = lines[0] ? (ja ? `・最初の回答：「${lines[0].slice(0, 30)}」` : `- First answer: "${lines[0].slice(0, 30)}"`) : "";
+      return { response: [head, first].filter(Boolean).join("\n") };
+    },
+  };
+}
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 await worker.scheduled({ scheduledTime: Date.now(), cron: "dev" }, env, ctx);   // tidy expired classes on start
 setInterval(() => worker.scheduled({ scheduledTime: Date.now(), cron: "dev" }, env, ctx).catch(() => {}), 3_600_000).unref();

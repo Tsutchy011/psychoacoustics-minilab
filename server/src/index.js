@@ -2,18 +2,30 @@
 //
 // It only passes anonymous result strings from students' phones to the teacher's page:
 //   teacher  POST /v1/sessions                  → creates a class handout (sid + teacher key)
-//   student  GET  /v1/sessions/{sid}            → what to show (experiment, language, form link)
+//   student  GET  /v1/sessions/{sid}            → what to show (experiment, language, form link; a survey's questions)
 //   student  POST /v1/sessions/{sid}/submit     → one result string per device (resend = replace)
 //   teacher  POST /v1/sessions/{sid}/results    → results changed since a time (polled every few seconds)
 //   teacher  POST /v1/sessions/{sid}/update | exclude | delete
+// Surveys (exp = "survey", js/survey/form.js):
+//   teacher  POST /v1/sessions/{sid}/publish    → the class results students may see (made on the teacher's page)
+//   student  GET  /v1/sessions/{sid}/view       → those results, if newer than ?since=
+//   teacher  POST /v1/sessions/{sid}/summarize  → an AI summary of free-text answers (Workers AI, optional)
 // POST bodies are JSON sent as text/plain (a "simple" CORS request: no preflight).
 // Nothing here logs bodies, keys, values or IP addresses. Uses Web APIs only.
 
 import { COLLECT_IDS, isResult } from "../../js/formats.js";
+import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, LIMITS, itemById } from "../../js/survey/form.js";
+import { PUB_MAX } from "../../js/survey/aggregate.js";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
-const MAX_BODY = 2048;                                  // bytes
+const MAX_BODY = 2048;                                  // bytes (most requests)
+const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character)
+  create: 40_000,                                       // a survey's questions (≤ 32,000 bytes as JSON)
+  submit: LIMITS.submitBytes,                           // a survey's answers (≤ 8,000 characters)
+  publish: 160_000,                                     // class results for students (≤ 48,000 characters)
+  summarize: 64_000,                                    // free-text answers for the AI summary (≤ 12,000 characters)
+};
 const SID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"; // 31 characters, no 0/1/i/l/o
 const SID_LEN = 7;                                      // 31^7 ≈ 2.75e10
 const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
@@ -27,15 +39,32 @@ const DEFAULT_DAYS = 30;
 const MAX_DAYS = 90;
 const MAX_EXCLUDE = 500;
 const SQL_CHUNK = 50;                                   // D1 allows 100 bound values per statement
+const PUBLISH_GAP_MS = 2_000;                           // the teacher's page sends student results at most this often
+
+// AI summaries (Workers AI). Without an [ai] binding in wrangler.toml the button answers "no_ai".
+// Tried in this order (checked on the free plan, 2026-12-11: good Japanese summaries and JSON groups,
+// about 10 Neurons for 6 short answers with the first one). A model the account cannot use is skipped.
+const AI_MODELS = [
+  "@cf/mistralai/mistral-small-3.1-24b-instruct",
+  "@cf/openai/gpt-oss-20b",
+  "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  "@cf/meta/llama-3.1-8b-instruct-fast",
+];
+const AI_TEXTS = 300;                                   // answers per request
+const AI_TEXT_CHARS = 500;                              // characters per answer
+const AI_TOTAL_CHARS = 12_000;                          // characters per request
+const AI_PER_SURVEY = 20;                               // requests per survey per day (UTC)
+const AI_PER_DAY = 100;                                 // requests per day for the whole server (about the free 10,000 Neurons)
 
 class HttpError extends Error {
-  constructor(status, code) {
+  constructor(status, code, extra = null) {
     super(code);
     this.status = status;
     this.code = code;
+    this.extra = extra;
   }
 }
-const fail = (status, code) => { throw new HttpError(status, code); };
+const fail = (status, code, extra = null) => { throw new HttpError(status, code, extra); };
 const BAD = () => fail(400, "bad_request");
 const ok = (extra = {}, status = 200) => ({ status, body: { ok: true, ...extra } });
 
@@ -56,7 +85,7 @@ export default {
       const { status, body } = await route(request, env);
       return reply(body, status, cors);
     } catch (e) {
-      if (e instanceof HttpError) return reply({ ok: false, error: e.code }, e.status, cors);
+      if (e instanceof HttpError) return reply({ ok: false, error: e.code, ...(e.extra || {}) }, e.status, cors);
       // Unexpected failure (for example the database is unreachable). Say nothing about the request.
       return reply({ ok: false, error: "internal" }, 500, cors);
     }
@@ -69,11 +98,14 @@ export default {
 };
 
 export async function cleanup(env, now) {
-  const [subs, sess] = await env.DB.batch([
+  const weekAgo = new Date(now - 7 * DAY_MS).toISOString().slice(0, 10);
+  const [subs, surv, sess] = await env.DB.batch([
     env.DB.prepare("DELETE FROM submissions WHERE sid IN (SELECT sid FROM sessions WHERE expires_at <= ?)").bind(now),
+    env.DB.prepare("DELETE FROM surveys WHERE sid IN (SELECT sid FROM sessions WHERE expires_at <= ?) OR sid NOT IN (SELECT sid FROM sessions)").bind(now),
     env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now),
+    env.DB.prepare("DELETE FROM ai_uses WHERE day < ?").bind(weekAgo),
   ]);
-  return { submissions: subs.meta.changes, sessions: sess.meta.changes };
+  return { submissions: subs.meta.changes, surveys: surv.meta.changes, sessions: sess.meta.changes };
 }
 
 function reply(body, status, cors) {
@@ -112,10 +144,11 @@ function corsHeaders(request, env) {
 
 // ---------------------------------------------------------------- routing
 
-const ACTIONS = { submit, results, update, exclude, delete: remove };
+const ACTIONS = { submit, results, update, exclude, delete: remove, publish, summarize };
 
 async function route(request, env) {
-  const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
   const method = request.method;
   if (path === "/v1/health" && method === "GET") return ok({ version: VERSION });
   if (path === "/v1/sessions" && method === "POST") return create(request, env);
@@ -124,17 +157,18 @@ async function route(request, env) {
     const [, raw, action] = m;
     const sid = raw.toLowerCase();                       // codes are typed by hand: any case is fine
     if (!action && method === "GET") return show(sid, env);
+    if (action === "view" && method === "GET") return pubView(sid, url.searchParams.get("since"), env);
     if (action && method === "POST" && Object.hasOwn(ACTIONS, action)) {
-      const body = await readBody(request);
+      const body = await readBody(request, BODY_LIMIT[action] || MAX_BODY);
       return ACTIONS[action](sid, body, env);
     }
   }
   fail(404, "not_found");
 }
 
-async function readBody(request) {
+async function readBody(request, limit = MAX_BODY) {
   const declared = Number(request.headers.get("Content-Length") || 0);
-  if (declared > MAX_BODY) fail(413, "too_large");
+  if (declared > limit) fail(413, "too_large");
   let text = "";
   if (request.body) {
     // Content-Length may be missing (chunked) or wrong, so count the bytes as they arrive.
@@ -145,7 +179,7 @@ async function readBody(request) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BODY) {
+      if (size > limit) {
         try { await reader.cancel(); } catch { /* ignore */ }
         fail(413, "too_large");
       }
@@ -260,11 +294,19 @@ async function loadOwned(env, sid, body, now) {
 // ---------------------------------------------------------------- handlers
 
 async function create(request, env) {
-  const body = await readBody(request);
+  const body = await readBody(request, BODY_LIMIT.create);
   const now = Date.now();
-  if (typeof body.exp !== "string" || !COLLECT_IDS.includes(body.exp)) BAD();
+  const isSurvey = body.exp === SURVEY;
+  if (typeof body.exp !== "string" || !(COLLECT_IDS.includes(body.exp) || isSurvey)) BAD();
   const days = parseDays(body.days) ?? DEFAULT_DAYS;
   const config = cleanConfig(body.config);
+  let form = null;
+  if (isSurvey) {
+    try { form = cleanForm(body.form); } catch (e) {
+      if (e instanceof FormError) fail(400, "bad_form", { why: e.code, at: e.at });
+      throw e;
+    }
+  }
 
   // How fast new sessions may be made.
   if (env.CREATE_LIMITER && typeof env.CREATE_LIMITER.limit === "function") {
@@ -297,6 +339,21 @@ async function create(request, env) {
   const expires = now + days * DAY_MS;
   for (let tries = 0; tries < 8; tries++) {
     const sid = randomSid();
+    if (isSurvey) {
+      // Both rows or neither. A taken code makes the batch fail; then try another code.
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO sessions (sid, admin_hash, exp, config, open, devices, created_at, expires_at)"
+            + " VALUES (?, ?, ?, ?, 1, 0, ?, ?)").bind(sid, hash, SURVEY, JSON.stringify(config), now, expires),
+          env.DB.prepare("INSERT INTO surveys (sid, form, pub, pub_at, opened) VALUES (?, ?, '', 0, '{}')")
+            .bind(sid, JSON.stringify(form)),
+        ]);
+      } catch (e) {
+        if (/UNIQUE|constraint/i.test(String(e && e.message))) continue;
+        throw e;
+      }
+      return ok({ sid, key, exp: SURVEY, config, open: true, expires_at: expires, form }, 201);
+    }
     const r = await env.DB
       .prepare("INSERT INTO sessions (sid, admin_hash, exp, config, open, devices, created_at, expires_at)"
         + " VALUES (?, ?, ?, ?, 1, 0, ?, ?) ON CONFLICT(sid) DO NOTHING")
@@ -306,9 +363,20 @@ async function create(request, env) {
   throw new Error("no free session id");   // 8 collisions in a row: practically impossible
 }
 
+async function loadSurvey(env, sid) {
+  const row = await env.DB.prepare("SELECT form, pub_at, opened FROM surveys WHERE sid = ?").bind(sid).first();
+  if (!row) fail(404, "not_found");
+  let form, opened;
+  try { form = JSON.parse(row.form); } catch { fail(500, "internal"); }
+  try { opened = JSON.parse(row.opened || "{}"); } catch { opened = {}; }
+  return { form, pub_at: row.pub_at, opened };
+}
+
 async function show(sid, env) {
   const s = await loadSession(env, sid, Date.now());
-  return ok({ sid: s.sid, ...view(s) });
+  if (s.exp !== SURVEY) return ok({ sid: s.sid, ...view(s) });
+  const sv = await loadSurvey(env, sid);
+  return ok({ sid: s.sid, ...view(s), form: studentForm(sv.form), pub_at: sv.pub_at });
 }
 
 async function submit(sid, body, env) {
@@ -316,19 +384,31 @@ async function submit(sid, body, env) {
   const { device, value } = body;
   if (typeof device !== "string" || !DEVICE_RE.test(device) || typeof value !== "string") BAD();
   const s = await loadSession(env, sid, now);
+  const survey = s.exp === SURVEY ? await loadSurvey(env, sid) : null;
+  // A quiz that shows its answers on sending takes one answer per device.
+  const once = !!(survey && survey.form.quiz && survey.form.quiz.on && survey.form.quiz.show === "submit");
+  const extra = once ? { key: answerKey(survey.form) } : {};
 
   const row = await env.DB.prepare("SELECT value, n, updated_at FROM submissions WHERE sid = ? AND device = ?")
     .bind(sid, device).first();
   // The same value again (e.g. the first reply was lost): already stored, nothing to do.
-  if (row && row.value === value) return ok({ n: row.n, same: true });
+  if (row && row.value === value) return ok({ n: row.n, same: true, ...extra });
   if (!s.open) fail(409, "closed");
-  if (!isResult(s.exp, value)) BAD();
+  if (survey) {
+    if (value.length > LIMITS.answerChars) BAD();
+    const answers = parseValue(value);
+    if (!answers) BAD();
+    const c = checkAnswers(survey.form, answers);   // shapes, lengths, numbers, required (not the teacher's patterns)
+    if (!c.ok) fail(400, "bad_answers", { errors: c.errors });
+    if (c.value !== value) fail(400, "bad_answers", { errors: { form: "not_canonical" } });
+    if (row && once) fail(409, "locked");
+  } else if (!isResult(s.exp, value)) BAD();
 
   if (row) {
     if (now - row.updated_at < RESEND_GAP_MS) fail(429, "too_fast");
     await env.DB.prepare("UPDATE submissions SET value = ?, n = n + 1, updated_at = ? WHERE sid = ? AND device = ?")
       .bind(value, now, sid, device).run();
-    return ok({ n: row.n + 1 });
+    return ok({ n: row.n + 1, ...extra });
   }
 
   if (s.devices >= limitOf(env, "MAX_DEVICES", 500)) fail(507, "full");
@@ -338,12 +418,12 @@ async function submit(sid, body, env) {
     .bind(sid, device, value, now).run();
   if (ins.meta.changes === 1) {
     await env.DB.prepare("UPDATE sessions SET devices = devices + 1 WHERE sid = ?").bind(sid).run();
-    return ok({ n: 1 });
+    return ok({ n: 1, ...extra });
   }
   // Another request from the same device got in first.
   const again = await env.DB.prepare("SELECT value, n FROM submissions WHERE sid = ? AND device = ?")
     .bind(sid, device).first();
-  if (again && again.value === value) return ok({ n: again.n, same: true });
+  if (again && again.value === value) return ok({ n: again.n, same: true, ...extra });
   fail(429, "too_fast");
 }
 
@@ -359,7 +439,13 @@ async function results(sid, body, env) {
     .prepare("SELECT device, value, omit, n, updated_at FROM submissions WHERE sid = ? AND updated_at > ? ORDER BY updated_at")
     .bind(sid, since).all();
   const items = r.results.map(x => ({ device: x.device, value: x.value, omit: !!x.omit, n: x.n, updated_at: x.updated_at }));
-  return ok({ now, ...view(s), devices: s.devices, items });
+  const out = { now, ...view(s), devices: s.devices, items };
+  if (s.exp === SURVEY) {
+    const sv = await loadSurvey(env, sid);
+    Object.assign(out, { opened: sv.opened, pub_at: sv.pub_at });
+    if (since === 0 || body.form === true) out.form = sv.form;
+  }
+  return ok(out);
 }
 
 async function update(sid, body, env) {
@@ -403,9 +489,206 @@ async function remove(sid, body, env) {
   await loadOwned(env, sid, body, now);
   if (body.what !== "results" && body.what !== "session") BAD();
   const stmts = [env.DB.prepare("DELETE FROM submissions WHERE sid = ?").bind(sid)];
-  stmts.push(body.what === "session"
-    ? env.DB.prepare("DELETE FROM sessions WHERE sid = ?").bind(sid)
-    : env.DB.prepare("UPDATE sessions SET devices = 0 WHERE sid = ?").bind(sid));
+  if (body.what === "session") {
+    stmts.push(env.DB.prepare("DELETE FROM surveys WHERE sid = ?").bind(sid));
+    stmts.push(env.DB.prepare("DELETE FROM sessions WHERE sid = ?").bind(sid));
+  } else {
+    stmts.push(env.DB.prepare("UPDATE sessions SET devices = 0 WHERE sid = ?").bind(sid));
+    stmts.push(env.DB.prepare("UPDATE surveys SET pub = '', pub_at = ? WHERE sid = ?").bind(now, sid));
+  }
   const [subs] = await env.DB.batch(stmts);
   return ok({ deleted: subs.meta.changes });   // number of results deleted
+}
+
+// ---------------------------------------------------------------- surveys: what students see
+
+async function publish(sid, body, env) {
+  const now = Date.now();
+  const s = await loadOwned(env, sid, body, now);
+  if (s.exp !== SURVEY) BAD();
+  const sv = await loadSurvey(env, sid);
+  let pub = null;
+  if (body.pub !== undefined) {
+    if (body.pub !== null && (typeof body.pub !== "object" || Array.isArray(body.pub))) BAD();
+    pub = body.pub === null ? "" : JSON.stringify(body.pub);
+    if (pub.length > PUB_MAX) fail(413, "too_large");
+    if (now - sv.pub_at < PUBLISH_GAP_MS) fail(429, "too_fast");
+  }
+  let opened = sv.opened;
+  if (body.opened !== undefined) {
+    if (!body.opened || typeof body.opened !== "object" || Array.isArray(body.opened)) BAD();
+    opened = {};
+    for (const [k, v] of Object.entries(body.opened)) {
+      if (!v) continue;
+      if (k === "keys" || itemById(sv.form, k)) opened[k] = 1;
+    }
+  }
+  const at = pub === null ? sv.pub_at : now;
+  if (pub === null) {
+    await env.DB.prepare("UPDATE surveys SET opened = ? WHERE sid = ?").bind(JSON.stringify(opened), sid).run();
+  } else {
+    await env.DB.prepare("UPDATE surveys SET pub = ?, pub_at = ?, opened = ? WHERE sid = ?")
+      .bind(pub, at, JSON.stringify(opened), sid).run();
+  }
+  return ok({ pub_at: at, opened });
+}
+
+async function pubView(sid, sinceRaw, env) {
+  const now = Date.now();
+  if (!SID_RE.test(sid)) fail(404, "not_found");
+  const since = /^\d{1,15}$/.test(sinceRaw || "") ? Number(sinceRaw) : 0;
+  // One row; the results themselves only when they are newer than what the page has.
+  const row = await env.DB
+    .prepare("SELECT s.open AS open, s.expires_at AS expires_at, v.pub_at AS pub_at,"
+      + " CASE WHEN v.pub_at > ? THEN v.pub ELSE NULL END AS pub"
+      + " FROM sessions s JOIN surveys v ON v.sid = s.sid WHERE s.sid = ?")
+    .bind(since, sid).first();
+  if (!row || row.expires_at <= now) fail(404, "not_found");
+  if (row.pub == null) return ok({ same: true, pub_at: row.pub_at, open: !!row.open });
+  let pub = null;
+  if (row.pub) { try { pub = JSON.parse(row.pub); } catch { pub = null; } }
+  return ok({ pub_at: row.pub_at, open: !!row.open, pub });
+}
+
+// ---------------------------------------------------------------- surveys: AI summary (optional)
+
+const today = now => new Date(now).toISOString().slice(0, 10);
+
+function aiPrompt(task, lang, title, texts) {
+  const ja = lang !== "en";
+  const system = ja
+    ? "あなたは、授業で学生が書いた匿名の回答を教員が読むのを手伝います。回答に書かれていることだけを使い、内容を付け加えないでください。人名や、個人が分かる内容は書かないでください。日本語で答えてください。"
+    : "You help a teacher read anonymous answers that students wrote in class. Use only what the answers say; do not add content. Never write names or anything that could identify a student. Answer in English.";
+  const list = texts.map((x, i) => `${i + 1}. ${x}`).join("\n");
+  const head = (ja ? "質問：" : "Question: ") + (title || (ja ? "（題なし）" : "(untitled)"))
+    + "\n" + (ja ? `回答（${texts.length}件）：` : `Answers (${texts.length}):`) + "\n" + list + "\n\n";
+  const ask = task === "groups"
+    ? (ja
+      ? "内容が似ている回答をまとめて、3〜7個のグループに分けてください。各グループに20字以内の短い名前を付け、そのグループに入る回答の番号を挙げてください。どの回答も、ちょうど1つのグループに入れてください。分けにくいものは「その他」に入れてください。次の形の JSON だけを返してください：{\"groups\":[{\"name\":\"…\",\"items\":[1,2]}]}"
+      : "Group answers with similar content into 3 to 7 groups. Give each group a short name (under 30 characters) and the numbers of its answers. Put every answer in exactly one group; put unclear ones in a group named \"Other\". Reply with JSON only, in this form: {\"groups\":[{\"name\":\"…\",\"items\":[1,2]}]}")
+    : (ja
+      ? "主な内容を、3〜5個の短い箇条書きにまとめてください。各行は「・」で始め、それぞれおよそ何件の回答に当てはまるかも書いてください。"
+      : "Summarize the main points in 3 to 5 short bullet points. Start each line with \"- \" and say roughly how many answers make each point.");
+  return [{ role: "system", content: system }, { role: "user", content: head + ask }];
+}
+
+const GROUPS_SCHEMA = {
+  type: "json_schema",
+  json_schema: {
+    type: "object",
+    properties: {
+      groups: {
+        type: "array",
+        items: { type: "object", properties: { name: { type: "string" }, items: { type: "array", items: { type: "integer" } } }, required: ["name", "items"] },
+      },
+    },
+    required: ["groups"],
+  },
+};
+
+function aiText(res) {
+  const r = res && (res.response !== undefined ? res.response : res.result && res.result.response);
+  if (r && typeof r === "object") return r;
+  return String(r == null ? "" : r).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+}
+
+function readGroups(out, count) {
+  let obj = out;
+  if (typeof out === "string") {
+    const m = out.match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    try { obj = JSON.parse(m[0]); } catch { return null; }
+  }
+  if (!obj || !Array.isArray(obj.groups)) return null;
+  const used = new Set();
+  const groups = [];
+  for (const g of obj.groups.slice(0, 12)) {
+    if (!g || typeof g !== "object") continue;
+    const name = cleanText(String(g.name || ""), 60);
+    const items = [];
+    for (const x of Array.isArray(g.items) ? g.items : []) {
+      const i = Number(x) - 1;
+      if (Number.isInteger(i) && i >= 0 && i < count && !used.has(i)) { used.add(i); items.push(i); }
+    }
+    if (name && items.length) groups.push({ name, items });
+  }
+  if (!groups.length) return null;
+  const rest = [];
+  for (let i = 0; i < count; i++) if (!used.has(i)) rest.push(i);
+  if (rest.length) groups.push({ name: "", items: rest });   // the page names this "not grouped"
+  return groups;
+}
+
+async function runAi(env, messages, opts) {
+  const models = [...new Set([env.AI_MODEL, ...AI_MODELS].filter(Boolean))];
+  let last = null;
+  for (const model of models) {
+    // gpt-oss always reasons first; keep that short so the answer fits and costs little.
+    const extra = model.includes("gpt-oss") ? { reasoning: { effort: "low" } } : {};
+    try {
+      return { model, res: await env.AI.run(model, { messages, ...opts, ...extra }) };
+    } catch (e) {
+      last = e;
+      const msg = String((e && e.message) || e);
+      // Used up the free daily allowance: no other model will help.
+      if (/4006|daily free allocation|neurons/i.test(msg)) fail(429, "ai_quota");
+      // A model this account cannot use (5018, 5035), that was retired (5028) or does not exist: try the next one.
+      if (/5018|5028|5035|5007|not allowed|deprecated|not.?found|no such model|requires.*paid|unknown model/i.test(msg)) continue;
+      // Anything else: once more without the JSON format (some models refuse it), then the next model.
+      if (opts.response_format) {
+        try { return { model, res: await env.AI.run(model, { messages, max_tokens: opts.max_tokens, temperature: opts.temperature, ...extra }) }; }
+        catch (e2) { last = e2; }
+      }
+    }
+  }
+  void last;
+  fail(502, "ai_failed");
+}
+
+async function summarize(sid, body, env) {
+  const now = Date.now();
+  const s = await loadOwned(env, sid, body, now);
+  if (s.exp !== SURVEY) BAD();
+  if (!env.AI || typeof env.AI.run !== "function") fail(501, "no_ai");
+  const task = body.task === "groups" ? "groups" : body.task === "summary" ? "summary" : BAD();
+  const sv = await loadSurvey(env, sid);
+  const q = typeof body.qid === "string" ? itemById(sv.form, body.qid) : null;
+  if (!q || !(q.type === "short" || q.type === "paragraph" || q.other)) BAD();
+  if (!Array.isArray(body.texts) || !body.texts.length) BAD();
+  const texts = [];
+  let total = 0;
+  for (const x of body.texts.slice(0, AI_TEXTS)) {
+    const t = cleanText(typeof x === "string" ? x : "", AI_TEXT_CHARS);
+    if (!t) continue;
+    if (total + t.length > AI_TOTAL_CHARS) break;
+    total += t.length;
+    texts.push(t);
+  }
+  if (!texts.length) BAD();
+
+  // Count first, so that two quick clicks cannot both slip under the limits.
+  const day = today(now);
+  const n = await env.DB
+    .prepare("INSERT INTO ai_uses (day, sid, n) VALUES (?, ?, 1) ON CONFLICT(day, sid) DO UPDATE SET n = n + 1 RETURNING n")
+    .bind(day, sid).first("n");
+  if (n > limitOf(env, "AI_PER_SURVEY", AI_PER_SURVEY)) fail(429, "ai_limit", { per: "survey" });
+  const all = await env.DB.prepare("SELECT COALESCE(SUM(n), 0) AS t FROM ai_uses WHERE day = ?").bind(day).first("t");
+  if (all > limitOf(env, "AI_PER_DAY", AI_PER_DAY)) fail(429, "ai_limit", { per: "day" });
+
+  const lang = body.lang === "en" ? "en" : "ja";
+  const messages = aiPrompt(task, lang, q.title, texts);
+  const opts = task === "groups"
+    ? { max_tokens: 1500, temperature: 0.2, response_format: GROUPS_SCHEMA }
+    : { max_tokens: 700, temperature: 0.3 };
+  const { model, res } = await runAi(env, messages, opts);
+  const out = aiText(res);
+  const left = Math.max(0, limitOf(env, "AI_PER_SURVEY", AI_PER_SURVEY) - n);
+  if (task === "summary") {
+    const text = typeof out === "string" ? out.slice(0, 2000) : "";
+    if (!text) fail(502, "ai_failed");
+    return ok({ task, summary: text, model, count: texts.length, left });
+  }
+  const groups = readGroups(out, texts.length);
+  if (!groups) fail(502, "ai_failed");
+  return ok({ task, groups, model, count: texts.length, left });
 }

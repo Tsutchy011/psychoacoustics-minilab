@@ -27,3 +27,21 @@ CREATE TABLE IF NOT EXISTS submissions (
   PRIMARY KEY (sid, device)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS submissions_by_time ON submissions (sid, updated_at);
+
+-- Surveys (sessions with exp = "survey"): the questions, and the class results students may see.
+-- Students' answers are rows of `submissions` like experiment results (value = the answers as JSON).
+CREATE TABLE IF NOT EXISTS surveys (
+  sid         TEXT PRIMARY KEY,            -- sessions.sid
+  form        TEXT NOT NULL,               -- the questions as JSON (checked by js/survey/form.js), at most 32 KB
+  pub         TEXT NOT NULL DEFAULT '',    -- class results for students, made and sent by the teacher's page (JSON)
+  pub_at      INTEGER NOT NULL DEFAULT 0,  -- when `pub` last changed (students' pages ask "anything newer?")
+  opened      TEXT NOT NULL DEFAULT '{}'   -- questions (and quiz answers) the teacher has opened to students
+) WITHOUT ROWID;
+
+-- How many AI summaries were made per day and survey (to stay inside the free daily allowance).
+CREATE TABLE IF NOT EXISTS ai_uses (
+  day         TEXT NOT NULL,               -- UTC date, e.g. "2026-12-11"
+  sid         TEXT NOT NULL,
+  n           INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, sid)
+) WITHOUT ROWID;

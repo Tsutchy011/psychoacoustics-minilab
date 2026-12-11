@@ -1,0 +1,269 @@
+/* The survey editor (survey/edit.html). Class names .sve-*; colours from tokens.css.
+   Shared survey parts are in survey.css; cards, buttons and fields in base.css. */
+
+.sve { gap: 1.25rem; }
+.sve-main { display: flex; flex-direction: column; gap: 1.1rem; min-width: 0; }
+.sve-intro { display: flex; flex-direction: column; gap: 0.45rem; padding-top: 0.6rem; }
+
+/* Text boxes here hold sentences: the body font (base.css gives text areas the monospace font for pasted data) */
+.sve textarea { font-family: var(--font-body); font-size: 1rem; line-height: 1.65; min-height: 3.4rem; max-height: 22rem; field-sizing: content; }
+.sve select { width: auto; max-width: 100%; min-height: 2.5rem; padding-block: 0.3rem; }
+.sve .sve-num { width: 6.5rem; min-height: 2.5rem; padding-block: 0.3rem; text-align: right; font-variant-numeric: tabular-nums; }
+.sve .sve-url, .sve .sve-pattern { font-family: var(--font-mono); font-size: var(--step--1); }
+/* The bar below follows the page on a PC: keep what gets the focus above it */
+@media (min-width: 40.01rem) { html { scroll-padding-bottom: 8.5rem; } }
+
+/* ---- the draft: start points, saved copies, JSON ---- */
+.sve-tools { gap: 0.6rem; }
+.sve-tools > .row.between { align-items: baseline; }
+.sve-toolrow { gap: 0.45rem; }
+.sve-toolrow .btn { min-height: 2.5rem; padding: 0.3rem 0.85rem; font-size: var(--step--1); }
+#draftState { text-align: right; }
+.sve-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 0.8rem; border: 1px solid var(--warn); border-radius: var(--radius-sm); background: var(--warn-soft); }
+.sve-ask p { flex: 1 1 100%; }
+.sve-savedbox { display: flex; flex-direction: column; gap: 0.6rem; border-top: 1px solid var(--line); padding-top: 0.75rem; }
+.sve-saved { list-style: none; padding: 0; gap: 0; }
+.sve-saved li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--hair); }
+.sve-saved li:last-child { border-bottom: 0; }
+.sve-saved .grow { flex: 1 1 14em; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.sve-saved .what { font-weight: 700; }
+.sve-saved .when { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; font-size: var(--step--1); color: var(--muted); }
+.sve-saved .row { gap: 0.4rem; }
+.sve-saved .btn { min-height: 2.25rem; padding: 0.25rem 0.75rem; font-size: var(--step--1); }
+.sve-saved li > input[type="text"] { flex: 1 1 14em; width: auto; min-height: 2.5rem; }
+.sve-saved .confirm { flex: 1 1 100%; }
+
+/* ---- the form's own card (the top card in Google Forms) ---- */
+.sve-form { gap: 0.6rem; border-top: 6px solid var(--navy); }
+.sve .sve-ftitle { font-size: var(--step-3); font-weight: 700; line-height: 1.35; }
+.sve-quiz { display: flex; flex-direction: column; gap: 0.35rem; border-top: 1px solid var(--hair); padding-top: 0.7rem; }
+.sve-quiz > .hint { margin-left: 3.05rem; }
+.sve-quizshow { display: flex; flex-direction: column; gap: 0.45rem; margin-left: 3.05rem; }
+.sve-quizshow .choice > span { display: flex; flex-direction: column; }
+.sve-firstnext { display: flex; flex-direction: column; gap: 0.3rem; border-top: 1px solid var(--hair); padding-top: 0.7rem; }
+
+/* Text boxes in the cards: a soft fill with a line below, the look of a form being written */
+.sve-form input[type="text"], .sve-form textarea,
+.sve-item input[type="text"], .sve-item input[type="url"], .sve-item textarea {
+  background: var(--soft); border-color: transparent; border-bottom: 1.5px solid var(--line); border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+.sve-form :is(input, textarea):focus-visible, .sve-item :is(input, textarea):focus-visible { border-bottom-color: var(--navy); }
+
+/* ---- results for all questions at once ---- */
+.sve-bulk { gap: 0.55rem; }
+.sve-seg { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.sve-seg button {
+  appearance: none; min-height: 2.5rem; padding: 0.35rem 0.9rem; border-radius: 999px; cursor: pointer;
+  border: 1.5px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; font-size: var(--step--1); line-height: 1.4;
+}
+.sve-seg button:hover { border-color: var(--navy); }
+.sve-seg button[aria-pressed="true"] { border-color: var(--navy); background: var(--navy); color: var(--on-navy); font-weight: 700; }
+.sve-seg button[aria-pressed="true"]::before { content: "✓ "; }
+
+/* ---- the list of items ---- */
+.sve-list { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.sve-listhead { align-items: baseline; }
+.sve-listhead .btn { min-height: 2.25rem; font-size: var(--step--1); }
+.sve-empty { padding: 1.5rem 1rem; text-align: center; border: 1.5px dashed var(--line); border-radius: var(--radius); }
+.sve-items { display: flex; flex-direction: column; gap: 0.9rem; }
+
+.sve-item { gap: 0.5rem; padding: 0.7rem 1rem 1rem; }
+.sve-item.folded { padding-block: 0.45rem; }
+.sve-item.t-section { border-top: 6px solid var(--navy); }
+.sve-item.cur { box-shadow: inset 4px 0 0 var(--navy), var(--shadow); }
+.sve-item.bad { box-shadow: inset 4px 0 0 var(--err), var(--shadow); }
+.sve-item.flash { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.sve-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; min-height: 2.5rem; }
+.sve-no { margin: 0; font-size: var(--step-0); font-weight: 700; color: var(--navy); white-space: nowrap; }
+.sve-head .sve-type { flex: 0 1 15rem; font-size: var(--step--1); }
+.sve-acts { display: flex; align-items: center; gap: 0.1rem; margin-left: auto; }
+
+/* Small buttons with an icon only (the name is read out and shown on hover) */
+.sve-icon {
+  appearance: none; flex: none; display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); cursor: pointer;
+}
+.sve-icon:hover { background: var(--pill); color: var(--ink); }
+.sve-icon.del:hover, .sve-icon.rm:hover { background: var(--err-soft); color: var(--err); }
+.sve-icon:disabled { opacity: 0.3; cursor: default; background: transparent; color: var(--muted); }
+.sve-icon svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.sve-opt .sve-icon { width: 2rem; height: 2rem; }
+@media (pointer: coarse) { .sve-icon, .sve-opt .sve-icon { width: 2.75rem; height: 2.75rem; } }
+
+/* A collapsed card: one line that opens it again */
+.sve-sum {
+  appearance: none; flex: 1 1 12rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.6rem;
+  padding: 0.3rem 0.2rem; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+}
+.sve-sum:hover { background: var(--soft); }
+.sve-sum-type { font-size: var(--step--1); color: var(--muted); white-space: nowrap; }
+.sve-sum-title { flex: 1 1 10rem; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.sve-body { display: flex; flex-direction: column; gap: 0.55rem; min-width: 0; }
+.sve .sve-title { font-size: var(--step-1); font-weight: 700; }
+.sve .t-section .sve-title, .sve .t-text .sve-title { font-size: var(--step-2); }
+.sve-soft { font-size: var(--step--1); color: var(--warn); }
+.sve-err {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.45rem 0.75rem; border-radius: var(--radius-sm);
+  background: var(--err-soft); color: var(--err); font-size: var(--step-0); font-weight: 700;
+}
+.sve-addrow { gap: 0.2rem 1rem; }
+.sve-addrow .btn.quiet, .sve-opt-tools .btn.quiet, .sve-gridside .btn.quiet, .sve-acceptedbox .btn.quiet, .sve-media .btn.quiet {
+  min-height: 2.25rem; padding-inline: 0.2rem; font-size: var(--step--1);
+}
+
+.sve-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 1.4rem; }
+.sve-settings .choice, .sve-valid .choice { align-items: center; font-size: var(--step--1); }
+.sve-settings .choice input, .sve-valid .choice input { margin-top: 0; }
+.sve-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; font-size: var(--step--1); }
+.sve-sub { font-size: var(--step-0); font-weight: 700; }
+.sve-sub2 { font-size: var(--step--1); font-weight: 700; color: var(--muted); }
+
+/* Options, rows and columns: a mark, the label, then the quiz answer, the jump and the small buttons */
+.sve-opts { list-style: none; padding: 0; gap: 0.1rem; }
+.sve-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.45rem; min-height: 2.5rem; }
+.sve-item input.sve-opt-label {
+  flex: 1 1 12rem; width: auto; min-width: 0; min-height: 2.4rem; padding: 0.25rem 0.35rem; background: transparent; border-radius: 0;
+}
+.sve-mark { flex: none; display: inline-block; width: 1.05rem; height: 1.05rem; border: 2px solid var(--dot); }
+.mark-radio .sve-mark { border-radius: 50%; }
+.mark-checkbox .sve-mark { border-radius: 4px; }
+.mark-dropdown .sve-mark {
+  width: auto; min-width: 1.5rem; height: auto; border: 0; color: var(--muted); font-size: var(--step--1); text-align: right; font-variant-numeric: tabular-nums;
+}
+.mark-rows .sve-mark { display: none; }
+.t-grid .mark-cols .sve-mark { border-radius: 50%; }
+.t-checkgrid .mark-cols .sve-mark { border-radius: 4px; }
+.sve-other-label { flex: 1 1 12rem; padding: 0.25rem 0.35rem; border-bottom: 1.5px dotted var(--line); color: var(--muted); }
+.sve-goto { flex: 0 1 16rem; font-size: var(--step--1); }
+.sve-key {
+  appearance: none; flex: none; min-height: 2rem; padding: 0.15rem 0.75rem; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  border: 1.5px solid var(--line); background: var(--paper); color: var(--muted); font: inherit; font-size: var(--step--1); line-height: 1.3;
+}
+.sve-key:hover { border-color: var(--ok); color: var(--ink); }
+.sve-key[aria-pressed="true"] { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); font-weight: 700; }
+.sve-key[aria-pressed="true"]::before { content: "✓ "; }
+.sve-opt-tools { gap: 0.2rem 1rem; }
+.sve-pick { gap: 0.4rem 0.9rem; }
+
+.sve-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1.5rem; }
+.sve-gridside { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+
+.sve-scale { gap: 0.5rem; }
+.sve-scale-end { display: flex; align-items: center; gap: 0.6rem; }
+.sve-scale-end .num { flex: none; min-width: 1.6rem; text-align: right; color: var(--muted); }
+.sve-scale-end input { max-width: 22rem; }
+
+/* Response validation */
+.sve-valid { display: flex; flex-direction: column; gap: 0.45rem; padding-left: 1.65rem; }
+.sve-valid .row { gap: 0.45rem 0.9rem; }
+.sve-valid .sve-pattern, .sve-valid .sve-valid-text { flex: 1 1 14rem; width: auto; }
+.sve-valid .sve-soft { flex-basis: 100%; }
+
+/* A picture, a sound file, a YouTube video or synthesized tones */
+.sve-media { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.sve-look img { display: block; max-width: min(100%, 20rem); max-height: 12rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.sve-look audio { width: min(100%, 22rem); }
+.sve-tones { border-collapse: collapse; font-size: var(--step--1); }
+.sve-tones th, .sve-tones td { padding: 0.3rem 0.4rem; text-align: left; white-space: nowrap; }
+.sve-tones thead th { background: var(--soft); color: var(--muted); font-weight: 700; }
+.sve-tones .sve-num { width: 6rem; }
+.sve-tones .sve-tlabel { width: 5.5rem; }
+
+/* Quiz: the answer key, points and the explanation */
+.sve-keybox {
+  display: flex; flex-direction: column; gap: 0.45rem; padding: 0.7rem 0.8rem; border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok-soft) 55%, var(--paper));
+}
+.sve-acceptedbox, .sve-gridkeybox { display: flex; flex-direction: column; gap: 0.3rem; }
+.sve-gridkey { border-collapse: collapse; font-size: var(--step--1); background: var(--paper); }
+.sve-gridkey th, .sve-gridkey td { padding: 0.3rem 0.6rem; text-align: center; border-bottom: 1px solid var(--hair); }
+.sve-gridkey thead th { max-width: 9rem; color: var(--muted); font-weight: 700; }
+.sve-gridkey tbody th { text-align: left; font-weight: 700; }
+.sve-gridkey input { width: 1.15rem; height: 1.15rem; accent-color: var(--ok); cursor: pointer; }
+
+/* Required and who sees the results */
+.sve-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.5rem 1.4rem; margin-top: 0.15rem; padding-top: 0.6rem; border-top: 1px solid var(--hair); }
+.sve-vis select { font-size: var(--step--1); }
+
+/* An on/off switch (a check box underneath) */
+.sve-switch { display: inline-flex; align-items: center; gap: 0.55rem; cursor: pointer; font-size: var(--step-0); font-weight: 700; }
+.sve-switch input {
+  appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.5rem; height: 1.45rem; margin: 0;
+  border-radius: 999px; background: var(--line); cursor: pointer; transition: background 0.15s;
+}
+.sve-switch input::before {
+  content: ""; position: absolute; top: 0.2rem; left: 0.2rem; width: 1.05rem; height: 1.05rem; border-radius: 50%;
+  background: var(--paper); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s;
+}
+.sve-switch input:checked { background: var(--navy); }
+.sve-switch input:checked::before { transform: translateX(1.05rem); }
+@media (forced-colors: active) {
+  .sve-switch input { border: 1px solid CanvasText; }
+  .sve-switch input:checked { background: Highlight; }
+}
+
+/* ---- the bar at hand: the check, adding items, preview (follows the page on a PC) ---- */
+.sve-bar {
+  position: sticky; bottom: 0; z-index: 12; display: flex; flex-direction: column; gap: 0.45rem;
+  margin-inline: -0.5rem; padding: 0.55rem 0.5rem calc(0.6rem + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--hair); background: var(--bg); box-shadow: 0 -12px 18px -16px rgba(15, 23, 42, 0.4);
+}
+.sve-check { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.8rem; font-size: var(--step--1); }
+#checkMsg { font-weight: 700; }
+.sve-check.ok #checkMsg { color: var(--ok); }
+.sve-check.soft #checkMsg { color: var(--warn); }
+.sve-check.bad #checkMsg { color: var(--err); }
+.sve-check .btn.quiet { min-height: 2rem; padding-block: 0; font-size: var(--step--1); }
+#checkSize { margin-left: auto; }
+#checkSize.over { color: var(--err); font-weight: 700; }
+.sve-addbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+.sve-addbar .btn { min-height: 2.5rem; padding: 0.3rem 0.85rem; font-size: var(--step--1); }
+.sve-addbar #addQ { font-size: var(--step-0); }
+.sve-addbar .sve-preview { margin-left: auto; }
+.sve-addq { position: relative; }
+/* The question types: opens upwards from the button (on phones, below it in the page) */
+.sve-menu {
+  position: absolute; left: 0; bottom: calc(100% + 0.4rem); z-index: 20; width: min(30rem, calc(100vw - 32px));
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem; padding: 0.5rem;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow-hover);
+}
+.sve-menu-item {
+  appearance: none; min-height: 2.5rem; padding: 0.35rem 0.7rem; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+  background: transparent; color: var(--ink); font: inherit; font-size: var(--step-0); line-height: 1.35; text-align: left;
+}
+.sve-menu-item:hover, .sve-menu-item:focus-visible { background: var(--navy-soft); color: var(--navy); }
+
+/* ---- handing out ---- */
+.sve-dist { gap: 0.65rem; }
+
+/* ---- the undo bar (above the short messages of js/util.js toast) ---- */
+.sve-undo {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(4.2rem + env(safe-area-inset-bottom, 0px)); z-index: 50;
+  display: flex; align-items: center; gap: 0.4rem 0.9rem; max-width: calc(100% - 32px); padding: 0.4rem 0.45rem 0.4rem 1.1rem;
+  border-radius: 999px; background: var(--ink); color: var(--paper); font-size: var(--step-0); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.sve-undo .btn { flex: none; min-height: 2.25rem; padding: 0.2rem 0.9rem; border-radius: 999px; border-color: transparent; background: var(--paper); color: var(--ink); font-weight: 700; }
+.sve-undo .btn:hover { border-color: transparent; background: var(--pill); color: var(--ink); }
+
+/* On a PC the bar above follows the page at the bottom: the short messages and the undo bar go above it */
+@media (min-width: 40.01rem) {
+  .toast { bottom: calc(7.2rem + env(safe-area-inset-bottom, 0px)); }
+  .sve-undo { bottom: calc(10.2rem + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ---- phones ---- */
+@media (max-width: 40rem) {
+  .sve-bar { position: static; box-shadow: none; }
+  .sve-item { padding: 0.6rem 0.75rem 0.85rem; }
+  .sve-head .sve-type { flex: 1 1 10rem; }
+  .sve-grid2 { grid-template-columns: minmax(0, 1fr); }
+  .sve-quiz > .hint, .sve-quizshow { margin-left: 0; }
+  .sve-valid { padding-left: 0; }
+  .sve-addbar .sve-preview, #checkSize { margin-left: 0; }
+  #draftState { text-align: left; }
+  .sve-addq { flex: 1 1 100%; }
+  .sve-menu { position: static; width: auto; margin-top: 0.4rem; grid-template-columns: minmax(0, 1fr); box-shadow: none; }
+  .sve-undo { border-radius: var(--radius); }
+}

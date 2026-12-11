@@ -1,0 +1,1384 @@
+// The teacher's results for a survey, on the "share & collect" page (share.html#open=<code>, js/share.js):
+//   - one card per question in form order (sections as small headings), counted over the responses that
+//     are not excluded (js/survey/aggregate.js, drawn by js/survey/charts.js);
+//   - for free-text answers and the "Other" texts of choices, tools that work inside this browser
+//     (js/survey/text-tools.js): the answer list with a search box, the same and the similar answers,
+//     frequent words, the teacher's own categories, answers picked for students; and, only when the
+//     teacher presses the button, an AI summary or grouping (Workers AI on the server);
+//   - what students may see (studentView), sent to the server while this page is open, at most every 3 s;
+//   - a line per response for the response list, the CSV, and sample answers for the trial version.
+// The teacher's choices (categories, picks, summaries, what to show) stay in this browser
+// (localStorage "pc.survey.panel.<code>"), so a reload keeps them.
+// Styles: css/survey.css (shared .sv-* parts) and css/survey-panel.css (.sv-panel …).
+
+import { t, tIn, lang, plain } from "../i18n.js";
+import { el, store, toast, saveBlob } from "../util.js";
+import { api, DEMO, mySessions } from "../api.js";
+import { questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, OTHER_MARK } from "./form.js";
+import { aggregate, studentView, studentSees, isTextual, PUB_MAX } from "./aggregate.js";
+import { resultNode, answerText, fmtNum } from "./charts.js";
+import { addSurveyWords, addPageWords } from "./words.js";
+import { normText, groupSame, groupSimilar, keywords, wordsOf, categorize } from "./text-tools.js";
+import ja from "./i18n/panel.ja.js";
+import en from "./i18n/panel.en.js";
+
+addSurveyWords();
+addPageWords("svp.", ja, en);
+
+const STORE = "pc.survey.panel.";
+const PUB_GAP = 3000;          // what students see is sent at most this often (the server takes one every 2 s)
+const PUB_RETRY = 2500;        // after the server answered "too_fast"
+const PUB_ERR_RETRY = 10000;   // after a network or server error
+const FIRST = 20;              // answers listed before "show all"
+const PICKS = 30;              // picked answers students may see (studentView keeps 30)
+const WORDS = 30;              // frequent words on this page
+const WORDS_OUT = 20;          // frequent words students may see (only words used in 2 answers or more)
+const CAT_MAX = 12;            // categories per question
+const SIM = { high: 0.55, mid: 0.4, low: 0.28 };    // groupSimilar thresholds
+const VIEWS = ["list", "same", "similar", "cats"];
+// The server's AI route reads up to 300 answers, 500 characters each, 12,000 in all (server/src/index.js).
+const AI_TEXTS = 300, AI_CHARS = 500, AI_TOTAL = 12000;
+
+const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
+const pct = (k, n) => (n ? Math.round((100 * k) / n) : 0);
+const pad = n => String(n).padStart(2, "0");
+const utcDay = () => new Date().toISOString().slice(0, 10);   // the server counts AI requests per UTC day
+const keep = list => list.filter(x => x != null && x !== false);
+
+/** A short fingerprint of a text (FNV-1a), to notice when a student has changed an answer. */
+function fingerprint(s) {
+  let h = 0x811c9dc5;
+  for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}
+
+/** One answer as the server's AI route cleans it (cleanText in server/src/index.js), so both count alike. */
+function aiLine(v) {
+  const one = String(v).replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, " ").replace(/ {2,}/g, " ").trim();
+  return [...one].slice(0, AI_CHARS).join("").trim();
+}
+
+const clock = ms => new Intl.DateTimeFormat(lang() === "ja" ? "ja-JP" : "en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(ms));
+const localTime = ms => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+const stamp = () => {
+  const d = new Date();
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+};
+
+/** One CSV cell. Text that a spreadsheet would read as a formula (=, +, -, @) starts with an apostrophe. */
+function cell(v) {
+  let s = v == null ? "" : plain(String(v));
+  if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d/.test(s)) s = "'" + s;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/**
+ * Replace what a region shows, without getting in the teacher's way: while they type or choose inside it,
+ * the new content waits until they leave the region; a focused button or checkbox gets the focus back
+ * (matched by data-fk). `build` returns the new children (an array; empty places are skipped).
+ */
+function patch(box, build) {
+  const a = document.activeElement;
+  const inside = !!a && a !== document.body && box.contains(a);
+  const typing = inside && (a.tagName === "TEXTAREA" || a.tagName === "SELECT"
+    || (a.tagName === "INPUT" && !/^(checkbox|radio|button)$/.test(a.type)));
+  if (typing) {
+    box._later = build;
+    if (!box._waiting) {
+      box._waiting = true;
+      const later = e => {
+        if (e.relatedTarget && box.contains(e.relatedTarget)) return;
+        box.removeEventListener("focusout", later);
+        box._waiting = false;
+        const b = box._later;
+        box._later = null;
+        if (b) setTimeout(() => patch(box, b), 0);
+      };
+      box.addEventListener("focusout", later);
+    }
+    return;
+  }
+  box._later = null;
+  const fk = inside && a.dataset ? a.dataset.fk : "";
+  box.replaceChildren(...keep([].concat(build())));
+  if (fk) {
+    const b = [...box.querySelectorAll("[data-fk]")].find(x => x.dataset.fk === fk);
+    if (b) b.focus({ preventScroll: true });
+  }
+}
+
+// ---------------------------------------------------------------- sample answers (trial version)
+
+const SAMPLE = {
+  ja: ["音が大きかった", "高い音が聞こえにくかった", "楽しかった", "よく分からなかった", "左右の違いがはっきり分かった",
+    "イヤホンの音量が小さかった", "もう一度やってみたい", "周波数によって聞こえ方が違った", "思ったより難しかった",
+    "音の大きさの違いが面白かった"],
+  en: ["The sound was loud", "High tones were hard to hear", "It was fun", "I did not really understand it",
+    "Left and right were clearly different", "The earphone volume was low", "I would like to try it again",
+    "It sounded different at each frequency", "Harder than I expected", "The loudness differences were interesting"],
+};
+const rand = list => list[Math.floor(Math.random() * list.length)];
+const chance = p => Math.random() < p;
+const rint = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+const shuffle = list => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = rint(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+function fitLength(s, v) {
+  if (!v || v.kind !== "length") return s;
+  let out = s;
+  while (v.min != null && [...out].length < v.min) out += s;
+  return v.max != null ? [...out].slice(0, v.max).join("") : out;
+}
+
+function randomAnswer(q, L) {
+  const texts = SAMPLE[L] || SAMPLE.ja;
+  const key = q.key && q.key.answer != null ? q.key.answer : null;
+  switch (q.type) {
+    case "short": {
+      const v = q.valid || {};
+      if (v.kind === "number") {
+        const lo = v.min != null ? v.min : 0, hi = v.max != null ? v.max : 100;
+        return v.int ? String(rint(Math.ceil(lo), Math.max(Math.ceil(lo), Math.floor(hi)))) : String(Math.round((lo + Math.random() * (hi - lo)) * 10) / 10);
+      }
+      if (Array.isArray(key) && chance(0.6)) return rand(key);
+      return fitLength(rand(texts), v);
+    }
+    case "paragraph":
+      return fitLength(Array.from({ length: rint(1, 2) }, () => rand(texts)).join(L === "en" ? ". " : "。"), q.valid);
+    case "radio":
+    case "dropdown":
+      if (typeof key === "string" && chance(0.6)) return key;
+      if (q.other && chance(0.15)) return OTHER_MARK + rand(texts);
+      return rand(q.options).id;
+    case "checkbox": {
+      if (Array.isArray(key) && chance(0.5)) return [...key];
+      const ids = q.options.map(o => o.id);
+      const lo = q.min || 1, hi = Math.max(lo, Math.min(q.max || ids.length, ids.length));
+      const pick = shuffle(ids).slice(0, rint(lo, hi));
+      if (q.other && chance(0.15) && (!q.max || pick.length < q.max)) pick.push(OTHER_MARK + rand(texts));
+      return pick;
+    }
+    case "scale":
+      return q.lo + Math.round(((Math.random() + Math.random()) / 2) * (q.hi - q.lo));
+    case "rating":
+      return 1 + Math.round(((Math.random() + Math.random()) / 2) * (q.hi - 1));
+    case "grid": {
+      if (isObj(key) && chance(0.5)) return { ...key };
+      const out = {}, cols = shuffle(q.cols.map(c => c.id));
+      q.rows.forEach((r, i) => {
+        if (!q.perCol) out[r.id] = rand(q.cols).id;
+        else if (i < cols.length) out[r.id] = cols[i];
+      });
+      return out;
+    }
+    case "checkgrid": {
+      if (isObj(key) && chance(0.5)) return JSON.parse(JSON.stringify(key));
+      const out = {};
+      for (const r of q.rows) out[r.id] = shuffle(q.cols.map(c => c.id)).slice(0, rint(1, Math.min(2, q.cols.length)));
+      return out;
+    }
+    case "date": {
+      let s = `${pad(rint(1, 12))}-${pad(rint(1, 28))}`;
+      if (q.year) s = `${new Date().getFullYear()}-${s}`;
+      if (q.time) s += `T${pad(rint(8, 18))}:${pad(rint(0, 59))}`;
+      return s;
+    }
+    case "time":
+      return q.duration ? `${rint(0, 2)}:${pad(rint(0, 59))}:${pad(rint(0, 59))}` : `${pad(rint(8, 20))}:${pad(rint(0, 59))}`;
+    default:
+      return undefined;
+  }
+}
+
+/** Random answers that the server accepts (checkAnswers), as the stored string; null if none came out right. */
+export function sampleValue(form, L = "ja") {
+  for (let tries = 0; tries < 20; tries++) {
+    const raw = {};
+    for (const q of questions(form)) if (q.required || chance(0.85)) raw[q.id] = randomAnswer(q, L);
+    const c = checkAnswers(form, raw);
+    if (c.ok && c.value !== "{}") return c.value;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- the panel
+
+function loadState(sid) {
+  const s = store.get(STORE + sid, null);
+  return isObj(s) && s.v === 1 && isObj(s.q) ? s : { v: 1, q: {} };
+}
+
+/** Choices kept for sessions that are no longer in this browser's list go away. */
+function dropOld() {
+  try {
+    const live = new Set(mySessions().map(s => s.sid));
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(STORE) && !live.has(k.slice(STORE.length))) localStorage.removeItem(k);
+    }
+  } catch { /* storage blocked: nothing was kept */ }
+}
+
+const cleanOpened = o => {
+  const out = {};
+  if (isObj(o)) for (const [k, v] of Object.entries(o)) if (v) out[k] = 1;
+  return out;
+};
+
+/**
+ * The survey results inside `root` (an empty element of share.html).
+ * ctx: { sid, key, config: () => the session config ({ title, lang }), errorText: e => message }
+ * js/share.js calls server() with each results reply and refresh() when the responses change.
+ */
+export function createPanel(root, ctx) {
+  const { sid, key } = ctx;
+  const P = {
+    form: null, items: new Map(), rows: [], agg: null, sig: "",
+    opened: {}, openBusy: false, openAt: 0,
+    hidden: false, built: false, dead: false, forgotten: false,
+    st: loadState(sid),        // kept in this browser
+    view: new Map(),           // this page only, per question: search, filter, "show all", AI messages
+    cards: new Map(), quiz: null, head: null, list: null, hiddenMsg: null,
+    adopted: null, touched: new Set(),
+    aiOff: false,
+    people: new Set(),         // responses opened in the response list
+  };
+  const hadState = new Set(Object.keys(P.st.q));
+  const pub = { timer: 0, sending: false, inflight: null, again: false, lastTry: 0, json: null, was: null, at: 0, msg: "" };
+  let saveTimer = 0;
+  let readyDone = false;
+
+  dropOld();
+  root.classList.add("sv-panel");
+
+  const studentLang = () => (((ctx.config && ctx.config()) || {}).lang === "en" ? "en" : "ja");
+  const hasKeys = () => !!(P.form && P.form.quiz && P.form.quiz.on && questions(P.form).some(q => q.key && q.key.answer != null));
+  const maxScore = () => questions(P.form).reduce((a, q) => a + (q.key && q.key.answer != null ? (q.key.points == null ? 1 : q.key.points) : 0), 0);
+
+  // ---- what this browser keeps
+
+  function qs(id) {
+    let s = P.st.q[id];
+    if (!isObj(s)) s = P.st.q[id] = {};
+    if (!VIEWS.includes(s.view)) s.view = "list";
+    if (!SIM[s.sim]) s.sim = "mid";
+    if (!Array.isArray(s.cats)) s.cats = [];
+    if (s.cats.some(c => !isObj(c) || typeof c.id !== "string")) s.cats = s.cats.filter(c => isObj(c) && typeof c.id === "string");
+    for (const c of s.cats) {
+      if (typeof c.name !== "string") c.name = "";
+      if (typeof c.kw !== "string") c.kw = "";
+    }
+    if (!isObj(s.man)) s.man = {};
+    if (!Array.isArray(s.picks) || s.picks.some(x => typeof x !== "string")) s.picks = Array.isArray(s.picks) ? s.picks.filter(x => typeof x === "string") : [];
+    if (typeof s.summary !== "string") s.summary = "";
+    if (!isObj(s.show)) s.show = {};
+    if (!Array.isArray(s.hide) || s.hide.some(x => typeof x !== "string")) s.hide = Array.isArray(s.hide) ? s.hide.filter(x => typeof x === "string") : [];
+    return s;
+  }
+  function vs(id) {
+    let v = P.view.get(id);
+    if (!v) P.view.set(id, (v = { q: "", word: "", cat: null, all: false, confirm: false, busy: "", msg: "", bad: false, open: new Set() }));
+    return v;
+  }
+  function saveNow() {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    if (!P.forgotten) store.set(STORE + sid, P.st);
+  }
+  function saveSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, 400);
+  }
+
+  // What students saw when this page opened. A browser without its own choices for a free-text question
+  // (another computer, cleared storage) takes them over, so opening this page does not wipe them.
+  const ready = api.view(sid, 0).then(r => {
+    if (r && isObj(r.pub)) {
+      P.adopted = r.pub;
+      pub.json = JSON.stringify(r.pub);
+      pub.was = Object.keys(r.pub.items || {}).length > 0 || !!r.pub.keys;
+    } else if (r) pub.was = false;
+    if (r && r.pub_at) pub.at = r.pub_at;
+  }, () => { /* unknown: the first publish sends everything */ }).then(() => {
+    readyDone = true;
+    if (P.dead) return;
+    if (P.form && adopt() && P.built) { build(); refresh(null, true); }
+    else drawPubLine();
+  });
+
+  function adopt() {
+    const v = P.adopted;
+    if (!v || !P.form) return false;
+    P.adopted = null;
+    let any = false;
+    for (const q of questions(P.form)) {
+      if (!isTextual(q) || hadState.has(q.id) || P.touched.has(q.id)) continue;
+      const it = v.items && v.items[q.id];
+      if (!isObj(it)) continue;
+      const s = qs(q.id);
+      if (Array.isArray(it.picks) && it.picks.length) { s.picks = it.picks.map(String).slice(0, PICKS); s.show.picks = true; any = true; }
+      if (typeof it.summary === "string" && it.summary) { s.summary = it.summary; s.show.summary = true; any = true; }
+      if (Array.isArray(it.words) && it.words.length) { s.show.words = true; any = true; }
+      if (Array.isArray(it.cats) && it.cats.length) {
+        s.frozen = it.cats.map(c => ({ name: String((c && c.name) || ""), n: Math.max(0, Math.round(Number(c && c.n) || 0)) }));
+        s.show.cats = true;
+        any = true;
+      }
+    }
+    if (any) saveSoon();
+    return any;
+  }
+
+  // ---- data from js/share.js
+
+  /** A results reply: the questions (first reply), what is opened, when students' results were last sent,
+   *  and the responses so far (js/share.js keeps them; refresh() counts them). */
+  function server({ form, opened, pubAt, items } = {}) {
+    if (P.dead) return;
+    if (items) P.items = items;
+    let rebuild = false;
+    if (isObj(form) && !P.form) {
+      P.form = form;
+      if (readyDone) adopt();
+      rebuild = true;
+    }
+    // While the teacher is opening or closing something here, this page knows better than an older reply.
+    if (isObj(opened) && !P.openBusy && Date.now() - P.openAt > 8000) {
+      const next = cleanOpened(opened);
+      if (JSON.stringify(next) !== JSON.stringify(P.opened)) {
+        P.opened = next;
+        if (!rebuild && P.built) drawStates();
+        schedulePublish();
+      }
+    }
+    if (pubAt && pubAt > pub.at) { pub.at = pubAt; drawPubLine(); }
+    if (rebuild) { build(); refresh(null, true); }
+  }
+
+  function signature(items) {
+    let n = 0, at = 0;
+    const off = [];
+    for (const i of items.values()) {
+      n++;
+      at += i.updated_at || 0;
+      if (i.omit) off.push(i.device);
+    }
+    return `${n}:${at}:${off.join(",")}`;
+  }
+
+  function rowsOf(items) {
+    const rows = [];
+    for (const i of items.values()) {
+      if (i.omit) continue;
+      const answers = parseValue(i.value);
+      if (answers) rows.push({ answers, dev: i.device, at: i.updated_at });
+    }
+    return rows.sort((a, b) => b.at - a.at);   // newest first: lists show the latest answers on top
+  }
+
+  /** The responses changed (or `force`): count again, redraw, and send students' results. */
+  function refresh(items, force = false) {
+    if (P.dead) return;
+    if (items) P.items = items;
+    if (!P.built) { build(); force = true; }
+    if (!P.form) return;
+    const sig = signature(P.items);
+    if (!force && sig === P.sig) return;
+    P.sig = sig;
+    P.rows = rowsOf(P.items);
+    P.agg = aggregate(P.form, P.rows);
+    drawHead();
+    if (P.quiz) P.quiz.update();
+    for (const c of P.cards.values()) c.update();
+    schedulePublish();
+  }
+
+  // ---- building the panel
+
+  function build() {
+    P.cards = new Map();
+    P.quiz = null;
+    if (!P.form) {
+      root.replaceChildren(el("div", { class: "card" }, el("p", { class: "muted", text: t("svp.loading") })));
+      P.built = false;
+      return;
+    }
+    P.head = headCard();
+    P.quiz = hasKeys() ? quizCard() : null;
+    P.hiddenMsg = el("div", { class: "chart-hidden", text: t("share.hiddenMsg") });
+    P.list = el("div", { class: "sv-qs" });
+    let no = 0;
+    for (const it of P.form.items) {
+      if (it.type === "section") {
+        P.list.append(el("h3", { class: "sv-sec ugc", text: it.title || t("sv.type.section") }));
+        continue;
+      }
+      if (!isQuestion(it)) continue;
+      const c = questionCard(it, ++no);
+      P.cards.set(it.id, c);
+      P.list.append(c.node);
+    }
+    root.replaceChildren(...keep([P.head.node, P.quiz && P.quiz.node, P.hiddenMsg, P.list]));
+    applyHidden();
+    P.built = true;
+    P.sig = "";
+  }
+
+  function headCard() {
+    const hideBtn = el("button", { class: "btn", type: "button", onclick: () => { P.hidden = !P.hidden; applyHidden(); } });
+    const csvBtn = el("button", { class: "btn", type: "button", text: t("share.saveCsv"), onclick: saveCsv });
+    const line = el("p", { class: "sv-publine" });
+    const note = el("p", { class: "hint", text: t("svp.pubNote") });
+    const empty = el("p", { class: "muted", text: t("svp.empty") });
+    const node = el("section", { class: "card sv-head" },
+      el("div", { class: "row between" },
+        el("h2", { class: "h-md", text: t("share.results") }),
+        el("div", { class: "row" }, hideBtn, csvBtn)),
+      el("div", { class: "stack tight" }, line, note),
+      empty);
+    return { node, hideBtn, csvBtn, line, note, empty };
+  }
+
+  function drawHead() {
+    const h = P.head;
+    if (!h) return;
+    const n = P.agg ? P.agg.n : 0;
+    h.empty.hidden = n > 0;
+    h.csvBtn.disabled = !n;
+    drawPubLine();
+  }
+
+  function applyHidden() {
+    const h = P.head;
+    if (!h) return;
+    h.hideBtn.textContent = P.hidden ? t("share.showChart") : t("share.hideChart");
+    h.hideBtn.setAttribute("aria-pressed", String(P.hidden));
+    P.hiddenMsg.hidden = !P.hidden;
+    P.list.hidden = P.hidden;
+    if (P.quiz) P.quiz.body.hidden = P.hidden;
+  }
+
+  function drawPubLine() {
+    const h = P.head;
+    if (!h || P.dead) return;
+    const visible = visibleNow();
+    const quiet = !visible && !pub.was && !pub.msg;
+    let text;
+    if (pub.msg === "large") text = t("svp.pubLarge");
+    else if (pub.msg === "err") text = t("svp.pubErr");
+    else if (quiet) text = t("svp.pubNone");
+    else text = pub.at ? t("svp.pubAt", { time: clock(pub.at) }) : t("svp.pubNever");
+    h.line.textContent = text;
+    h.line.className = "sv-publine " + (pub.msg ? "err-text" : "hint");
+    h.note.hidden = quiet || !!pub.msg;
+  }
+
+  function quizCard() {
+    const onSubmit = P.form.quiz.show === "submit";
+    const chip = el("span");
+    const btn = onSubmit ? null : el("button", { class: "btn", type: "button", onclick: () => setOpened("keys", !P.opened.keys) });
+    const body = el("div", { class: "stack tight" });
+    const node = el("section", { class: "card sv-q sv-quiz" },
+      el("div", { class: "sv-q-head" },
+        el("h3", { class: "sv-q-title", text: t("svp.quiz.head") }),
+        onSubmit ? null : el("div", { class: "sv-q-vis" }, chip, btn)),
+      onSubmit ? el("p", { class: "hint", text: t("svp.quiz.onSubmit") }) : null,
+      body);
+    function states() {
+      if (onSubmit) return;
+      const on = !!P.opened.keys;
+      chip.className = "chip " + (on ? "ok" : "mute");
+      chip.textContent = on ? t("svp.quiz.on") : t("svp.quiz.off");
+      btn.textContent = on ? t("svp.quiz.close") : t("svp.quiz.open");
+      btn.disabled = P.openBusy;
+    }
+    function update() {
+      states();
+      const sc = P.agg && P.agg.score;
+      if (!sc) { body.replaceChildren(el("p", { class: "muted", text: t("sv.res.none") })); return; }
+      const values = [];
+      for (const [k, c] of Object.entries(sc.dist)) for (let i = 0; i < c; i++) values.push(Number(k));
+      values.sort((a, b) => a - b);
+      const r = { n: values.length, values, mean: sc.mean, median: sc.median, sd: sc.sd, min: values[0], max: values[values.length - 1] };
+      body.replaceChildren(
+        el("p", { class: "lead", text: t("sv.res.scoreMean", { v: fmtNum(sc.mean), max: sc.max }) }),
+        el("h4", { class: "sv-sub", text: t("svp.quiz.dist") }),
+        resultNode({ type: "short", valid: { kind: "number" } }, r, { t }));
+    }
+    return { node, body, update, states };
+  }
+
+  function questionCard(q, no) {
+    const textual = isTextual(q);
+    const choice = q.type === "radio" || q.type === "dropdown" || q.type === "checkbox";
+    const visBox = el("div", { class: "sv-q-vis" });
+    const right = el("p", { class: "sv-q-right", hidden: true });
+    const body = el("div", { class: "sv-q-body" });
+    const accepted = q.type === "short" && q.key && Array.isArray(q.key.answer) && q.key.answer.length
+      ? el("p", { class: "hint ugc", text: t("sv.quiz.answer", { a: q.key.answer.join(" / ") }) }) : null;
+    const node = el("section", { class: "card sv-q", "aria-labelledby": "svq-" + q.id },
+      el("div", { class: "sv-q-head" },
+        el("div", { class: "stack tight sv-q-names" },
+          el("p", { class: "sv-q-meta" },
+            el("span", { class: "sv-qno", text: t("svp.qno", { n: no }) }),
+            el("span", { class: "tag", text: t("sv.type." + q.type) }),
+            q.key && q.key.answer != null ? el("span", { class: "tag", text: t("sv.quiz.points", { n: q.key.points == null ? 1 : q.key.points }) }) : null),
+          el("h3", { class: "sv-q-title ugc", id: "svq-" + q.id, text: q.title || t("svp.untitled") }),
+          accepted),
+        visBox),
+      right,
+      body);
+
+    let tools = null, result = null, otherBox = null, otherHead = null;
+    if (textual) {
+      tools = textTools(q, false);
+      body.append(tools.node);
+    } else {
+      result = el("div", { class: "sv-q-result" });
+      body.append(result);
+      if (choice && q.other) {
+        tools = textTools(q, true);
+        otherHead = el("summary");
+        otherBox = el("details", { class: "sv-tt-other", hidden: true }, otherHead, tools.node);
+        body.append(otherBox);
+      }
+    }
+
+    function drawVis() {
+      const kids = [el("span", { class: "sv-vis " + q.vis, text: t("sv.visShort." + q.vis) })];
+      if (q.vis === "after") {
+        const on = !!P.opened[q.id];
+        kids.push(el("span", { class: "chip " + (on ? "ok" : "mute"), text: on ? t("svp.isOpen") : t("svp.notOpen") }),
+          el("button", { class: "btn pill", type: "button", disabled: P.openBusy, "data-fk": "open",
+            text: on ? t("svp.close") : t("svp.open"), onclick: () => setOpened(q.id, !on) }));
+      }
+      patch(visBox, () => kids);
+      if (tools) tools.drawShow();
+    }
+
+    function update() {
+      drawVis();
+      const r = P.agg.per[q.id];
+      if (r && r.right != null && r.n) {
+        right.hidden = false;
+        right.textContent = t("sv.res.rightRate", { n: r.right, p: pct(r.right, r.n) });
+      } else right.hidden = true;
+      if (result) {
+        const n = resultNode(q, r, { t, key: q.key, teacher: true });
+        // The "Other" texts are listed by the text tools below, with search and grouping.
+        if (tools) { const o = n.querySelector(".sv-others"); if (o) o.remove(); }
+        result.replaceChildren(n);
+      }
+      if (tools) {
+        const list = textsOf(q, !textual);
+        if (otherBox) {
+          otherBox.hidden = !list.length;
+          otherHead.textContent = t("svp.otherHead", { n: list.length });
+        }
+        tools.update(list);
+      }
+    }
+
+    return { q, node, tools, update, drawVis };
+  }
+
+  /** Written answers of a question (or the "Other" texts of a choice), newest first: [{ dev, at, text }]. */
+  function textsOf(q, other) {
+    const out = [];
+    for (const r of P.rows) {
+      const v = r.answers[q.id];
+      if (v == null) continue;
+      let text = null;
+      if (!other) text = typeof v === "string" || typeof v === "number" ? String(v) : null;
+      else if (typeof v === "string") text = isOther(v) ? otherText(v) : null;
+      else if (Array.isArray(v)) { const x = v.find(isOther); text = x ? otherText(x) : null; }
+      if (text != null && text.trim()) out.push({ dev: r.dev, at: r.at, text });
+    }
+    return out;
+  }
+
+  // ---- the text tools of one question
+
+  function textTools(q, other) {
+    const v = vs(q.id);
+    const s = () => qs(q.id);
+    const canShow = !other && q.vis !== "teacher";
+    let list = [];          // [{ dev, at, text }], newest first
+    let memo = {};          // worked out once per change of the answers
+    let catsUi = null;      // the category editor, while it is on screen
+
+    const node = el("div", { class: "sv-tt" });
+    const seg = el("div", { class: "seg sv-tt-seg", role: "group", "aria-label": plain(t("svp.tt.view")) });
+    const search = el("input", {
+      type: "search", class: "sv-tt-search", placeholder: plain(t("svp.tt.search")), "aria-label": plain(t("svp.tt.search")),
+      oninput: () => { v.q = search.value; v.all = false; drawView(); },
+    });
+    search.value = v.q;
+    const wordsBox = el("div", { class: "sv-tt-words" });
+    const viewBox = el("div", { class: "sv-tt-view" });
+    const sumArea = el("textarea", {
+      class: "sv-tt-summary", rows: 4, maxlength: 2000, placeholder: plain(t("svp.tt.summaryPh")), "aria-label": plain(t("svp.tt.summary")),
+      oninput: () => { const st = s(); st.summary = sumArea.value; touched(); drawShow(); if (st.show.summary) schedulePublish(); },
+    });
+    sumArea.value = s().summary;
+    const aiSum = el("button", { class: "btn pill", type: "button", onclick: () => runAi("summary") });
+    const aiMsg = el("p", { class: "hint sv-ai-msg", role: "status" });
+    const aiNote = el("p", { class: "hint sv-ai-note" });
+    const showBox = canShow ? el("fieldset", { class: "sv-show" }) : null;
+
+    node.append(...keep([
+      el("div", { class: "sv-tt-top" }, seg, search),
+      wordsBox,
+      viewBox,
+      el("div", { class: "sv-tt-sum" },
+        el("div", { class: "row between" }, el("h4", { class: "sv-sub", text: t("svp.tt.summary") }), aiSum),
+        sumArea),
+      el("div", { class: "sv-ai" }, aiMsg, aiNote),
+      showBox,
+    ]));
+
+    const touched = () => { P.touched.add(q.id); saveSoon(); };
+
+    // worked out from the answers
+    const texts = () => (memo.texts ||= list.map(a => a.text));
+    const tokens = () => (memo.tokens ||= list.map(a => wordsOf(a.text, studentLang())));
+    function words() {
+      if (!memo.words) {
+        const hide = new Set(s().hide);
+        memo.words = keywords(texts(), studentLang(), { top: WORDS + hide.size }).filter(w => !hide.has(w.w.toLowerCase())).slice(0, WORDS);
+      }
+      return memo.words;
+    }
+    /** The category of each answer: { j: index in cats (−1 none), manual, auto }. */
+    function cats() {
+      if (!memo.cats) {
+        const st = s();
+        const auto = categorize(texts(), st.cats);
+        memo.cats = list.map((a, i) => {
+          const m = st.man[a.dev];
+          // a hand-made choice counts while the student's answer is still the same text
+          if (Array.isArray(m) && m[1] === fingerprint(a.text)) {
+            const j = m[0] === "" ? -1 : st.cats.findIndex(c => c.id === m[0]);
+            if (m[0] === "" || j >= 0) return { j, manual: true, auto: auto[i] };
+          }
+          return { j: auto[i], manual: false, auto: auto[i] };
+        });
+      }
+      return memo.cats;
+    }
+    function catCounts() {
+      const counts = s().cats.map(() => 0);
+      let none = 0;
+      for (const c of cats()) if (c.j >= 0) counts[c.j]++; else none++;
+      return { counts, none };
+    }
+    const catLabel = c => (c && c.name.trim()) || plain(t("svp.tt.unnamed"));
+    const catName = id => (id === "none" ? plain(t("svp.tt.catNone")) : catLabel(s().cats.find(c => c.id === id)));
+    function currentPicks() {
+      const now = new Set(list.map(a => a.text));
+      return s().picks.filter(p => now.has(p));
+    }
+
+    // switching views
+    function drawSeg() {
+      const st = s();
+      seg.replaceChildren(...VIEWS.map(k => el("button", {
+        type: "button", "aria-pressed": String(st.view === k), text: t("svp.tt." + k), onclick: () => setView(k),
+      })));
+      search.hidden = st.view !== "list";
+    }
+    function setView(k) {
+      s().view = k;
+      v.confirm = false;
+      v.all = false;
+      saveSoon();
+      drawSeg();
+      drawView(true);
+    }
+    function drawView(now = false) {
+      const st = s();
+      if (st.view === "cats") {
+        if (now || !catsUi) drawCats();
+        else updateCats();
+        return;
+      }
+      catsUi = null;
+      if (now) viewBox.replaceChildren(...keep([].concat(viewNodes())));
+      else patch(viewBox, viewNodes);
+    }
+    const viewNodes = () => (s().view === "same" ? sameView() : s().view === "similar" ? similarView() : listView());
+
+    // frequent words
+    function drawWords() {
+      patch(wordsBox, () => {
+        const st = s();
+        const ws = words();
+        const head = el("h4", { class: "sv-sub", text: t("svp.tt.words") });
+        if (!ws.length) return [head, el("p", { class: "hint", text: t("svp.tt.noWords") })];
+        const on = v.word.toLowerCase();
+        const chips = el("div", { class: "sv-chips" }, ws.map(x => {
+          const k = x.w.toLowerCase();
+          const label = plain(t("svp.tt.hideWord", { w: x.w }));
+          return el("span", { class: "sv-chip" + (on === k ? " on" : "") },
+            el("button", { type: "button", class: "sv-chip-w", "aria-pressed": String(on === k), "data-fk": "w:" + k, onclick: () => filterWord(x.w) },
+              el("span", { class: "ugc", text: x.w }), el("b", { class: "num", text: String(x.n) })),
+            el("button", { type: "button", class: "sv-chip-x", "aria-label": label, title: label, "data-fk": "x:" + k, text: "×", onclick: () => hideWord(k) }));
+        }));
+        return [head, chips, st.hide.length
+          ? el("button", { type: "button", class: "btn quiet sv-unhide", text: t("svp.tt.unhide", { n: st.hide.length }), onclick: unhide })
+          : el("p", { class: "hint", text: t("svp.tt.wordsNote") })];
+      });
+    }
+    function filterWord(w) {
+      v.word = v.word.toLowerCase() === w.toLowerCase() ? "" : w;
+      v.cat = null;
+      v.all = false;
+      if (s().view !== "list") { s().view = "list"; saveSoon(); drawSeg(); }
+      drawWords();
+      drawView(true);
+    }
+    function hideWord(k) {
+      const st = s();
+      if (!st.hide.includes(k)) st.hide.push(k);
+      if (v.word.toLowerCase() === k) v.word = "";
+      touched();
+      memo.words = null;
+      drawWords();
+      drawView();
+      if (st.show.words) schedulePublish();
+    }
+    function unhide() {
+      const st = s();
+      st.hide = [];
+      touched();
+      memo.words = null;
+      drawWords();
+      if (st.show.words) schedulePublish();
+    }
+    function filterCat(id) {
+      v.cat = id;
+      v.word = "";
+      v.all = false;
+      s().view = "list";
+      saveSoon();
+      drawSeg();
+      drawWords();
+      drawView(true);
+    }
+    function clearFilter() {
+      v.word = "";
+      v.cat = null;
+      v.q = "";
+      v.all = false;
+      search.value = "";
+      drawWords();
+      drawView(true);
+    }
+    function moreButton(n) {
+      return el("button", {
+        class: "btn quiet", type: "button", text: v.all ? t("svp.tt.less", { n: FIRST }) : t("svp.tt.all", { n }),
+        onclick: () => { v.all = !v.all; drawView(); },
+      });
+    }
+
+    // the answer list
+    function filtered() {
+      const qn = normText(v.q);
+      const w = v.word.toLowerCase();
+      const cs = v.cat != null ? cats() : null;
+      const ids = s().cats.map(c => c.id);
+      const out = [];
+      list.forEach((a, i) => {
+        if (qn && !normText(a.text).includes(qn)) return;
+        if (w && !tokens()[i].includes(w)) return;
+        if (cs && (v.cat === "none" ? cs[i].j !== -1 : cs[i].j < 0 || ids[cs[i].j] !== v.cat)) return;
+        out.push(i);
+      });
+      return out;
+    }
+    function listView() {
+      const kids = [];
+      if (!list.length) return [el("p", { class: "muted", text: t("sv.res.none") })];
+      const idx = filtered();
+      const tags = [];
+      if (v.word) tags.push(t("svp.tt.byWord", { w: v.word }));
+      if (v.cat != null) tags.push(t("svp.tt.byCat", { c: catName(v.cat) }));
+      if (tags.length || v.q) {
+        kids.push(el("p", { class: "sv-tt-filter" },
+          el("span", { text: t("svp.tt.found", { n: idx.length }) }),
+          tags.map(x => el("span", { class: "tag", text: x })),
+          el("button", { class: "btn quiet", type: "button", text: t("svp.tt.clear"), onclick: clearFilter })));
+      }
+      if (!idx.length) return [...kids, el("p", { class: "muted", text: t("svp.tt.noMatch") })];
+      if (canShow) kids.push(el("p", { class: "hint", text: t("svp.tt.pickHint", { n: PICKS }) }));
+      const shown = v.all ? idx : idx.slice(0, FIRST);
+      kids.push(el("ul", { class: "sv-ans-list" }, shown.map(answerRow)));
+      if (idx.length > FIRST) kids.push(moreButton(idx.length));
+      return kids;
+    }
+    function answerRow(i) {
+      const a = list[i];
+      const st = s();
+      const kids = [];
+      if (canShow) {
+        kids.push(el("input", {
+          type: "checkbox", class: "sv-pick", checked: st.picks.includes(a.text), "aria-label": plain(t("svp.tt.pick")),
+          title: plain(t("svp.tt.pick")), "data-fk": "p:" + a.dev, onchange: e => togglePick([a.text], e.target.checked, e.target),
+        }));
+      }
+      kids.push(el("p", { class: "sv-ans-text ugc", text: a.text }));
+      if (st.cats.length) kids.push(catSelect(i));
+      return el("li", { class: "sv-ans" + (canShow ? " can-pick" : "") + (st.cats.length ? " has-cat" : "") }, kids);
+    }
+    function catSelect(i) {
+      const st = s();
+      const a = list[i], c = cats()[i];
+      const auto = c.auto >= 0 ? catLabel(st.cats[c.auto]) : "";
+      const sel = el("select", { class: "sv-cat-select", "aria-label": plain(t("svp.tt.catOf")), "data-fk": "c:" + a.dev, onchange: () => setCat(a, sel.value) },
+        el("option", { value: "auto", text: plain(auto ? t("svp.tt.catAuto", { c: auto }) : t("svp.tt.catAutoNone")) }),
+        st.cats.map(x => el("option", { value: x.id, text: catLabel(x) })),
+        el("option", { value: "none", text: plain(t("svp.tt.catNone")) }));
+      sel.value = c.manual ? (c.j < 0 ? "none" : st.cats[c.j].id) : "auto";
+      return sel;
+    }
+    function setCat(a, value) {
+      const st = s();
+      if (value === "auto") delete st.man[a.dev];
+      else st.man[a.dev] = [value === "none" ? "" : value, fingerprint(a.text)];
+      st.frozen = null;
+      touched();
+      memo.cats = null;
+      drawView();
+      drawShow();
+      if (st.show.cats) schedulePublish();
+    }
+    /** Pick (or drop) answers for students. `forms`: the texts of one answer or of a group. */
+    function togglePick(forms, on, box) {
+      const st = s();
+      if (on) {
+        if (forms.some(f => st.picks.includes(f))) return;
+        if (st.picks.length >= PICKS) {
+          if (box) box.checked = false;
+          toast(t("svp.tt.pickMax", { n: PICKS }));
+          return;
+        }
+        st.picks.push(forms[0]);
+      } else st.picks = st.picks.filter(x => !forms.includes(x));
+      touched();
+      drawView();
+      drawShow();
+      if (st.show.picks) schedulePublish();
+    }
+
+    // the same and the similar answers
+    function groupRow(text, n, idx, members) {
+      const st = s();
+      const forms = new Map();
+      for (const i of idx) forms.set(list[i].text, (forms.get(list[i].text) || 0) + 1);
+      const kids = [];
+      if (canShow) {
+        const texts = [text, ...[...forms.keys()].filter(f => f !== text)];
+        kids.push(el("input", {
+          type: "checkbox", class: "sv-pick", checked: texts.some(f => st.picks.includes(f)), "aria-label": plain(t("svp.tt.pick")),
+          title: plain(t("svp.tt.pick")), "data-fk": "g:" + text, onchange: e => togglePick(texts, e.target.checked, e.target),
+        }));
+      }
+      kids.push(el("b", { class: "sv-group-n num", text: t("svp.tt.n", { n }) }));
+      if (members && forms.size > 1) {
+        const d = el("details", { class: "sv-group-more", ontoggle: () => { if (d.open) v.open.add(text); else v.open.delete(text); } },
+          el("summary", { class: "ugc", text }),
+          el("ul", { class: "sv-texts" }, [...forms].sort((a, b) => b[1] - a[1]).map(([f, k]) =>
+            el("li", { class: "ugc", text: k > 1 ? f + plain(t("svp.tt.times", { n: k })) : f }))));
+        if (v.open.has(text)) d.open = true;
+        kids.push(d);
+      } else kids.push(el("p", { class: "sv-ans-text ugc", text }));
+      return el("li", { class: "sv-group" + (canShow ? " can-pick" : "") }, kids);
+    }
+    function sameView() {
+      if (!list.length) return [el("p", { class: "muted", text: t("sv.res.none") })];
+      const groups = (memo.same ||= groupSame(texts()));
+      const shown = v.all ? groups : groups.slice(0, FIRST);
+      return [
+        el("p", { class: "hint", text: t("svp.tt.sameNote", { n: groups.length }) }),
+        el("ul", { class: "sv-groups" }, shown.map(g => groupRow(g.text, g.n, g.idx, false))),
+        groups.length > FIRST ? moreButton(groups.length) : null,
+      ];
+    }
+    function similarView() {
+      const st = s();
+      const level = el("div", { class: "row sv-sim" },
+        el("span", { class: "hint", text: t("svp.tt.simLevel") }),
+        el("div", { class: "seg", role: "group", "aria-label": plain(t("svp.tt.simLevel")) },
+          ["high", "mid", "low"].map(k => el("button", {
+            type: "button", "aria-pressed": String(st.sim === k), "data-fk": "sim:" + k, text: t("svp.tt.sim." + k),
+            onclick: () => { st.sim = k; saveSoon(); memo.similar = null; v.all = false; drawView(); },
+          }))));
+      if (!list.length) return [level, el("p", { class: "muted", text: t("sv.res.none") })];
+      const groups = (memo.similar ||= groupSimilar(texts(), { threshold: SIM[st.sim] }));
+      const shown = v.all ? groups : groups.slice(0, FIRST);
+      return [
+        level,
+        el("p", { class: "hint", text: t("svp.tt.simNote") }),
+        el("ul", { class: "sv-groups" }, shown.map(g => groupRow(g.rep, g.n, g.idx, true))),
+        groups.length > FIRST ? moreButton(groups.length) : null,
+      ];
+    }
+
+    // the teacher's categories
+    function drawCats() {
+      const st = s();
+      const rows = new Map();
+      const editor = el("div", { class: "sv-cats" });
+      if (st.cats.length) {
+        editor.append(el("div", { class: "sv-cat-row sv-cat-headrow", "aria-hidden": "true" },
+          el("span", { text: t("svp.tt.catName") }), el("span", { text: t("svp.tt.catKw") }), el("span", { text: t("svp.tt.catCount") }), el("span")));
+      }
+      for (const c of st.cats) editor.append(catRow(c, rows));
+      const noneBtn = el("button", { type: "button", class: "btn quiet sv-cat-n", onclick: () => filterCat("none") });
+      const aiBtn = el("button", { class: "btn pill", type: "button", onclick: askGroups });
+      const chart = el("div", { class: "sv-cat-chart" });
+      const confirm = v.confirm
+        ? el("div", { class: "confirm" },
+          el("span", { text: t("svp.ai.replace") }),
+          el("button", { class: "btn danger solid", type: "button", text: t("svp.ai.replaceYes"), onclick: () => { v.confirm = false; drawCats(); runAi("groups"); } }),
+          el("button", { class: "btn", type: "button", text: t("share.cancel"), onclick: () => { v.confirm = false; drawCats(); } }))
+        : null;
+      viewBox.replaceChildren(...keep([
+        el("p", { class: "hint", text: t("svp.tt.catNote") }),
+        st.frozen && !st.cats.length ? el("p", { class: "hint sv-frozen", text: t("svp.tt.frozen") }) : null,
+        editor,
+        st.cats.length ? el("p", { class: "sv-cat-none" }, el("span", { text: t("svp.tt.catNone") }), noneBtn) : null,
+        el("div", { class: "row" },
+          el("button", { class: "btn pill", type: "button", text: t("svp.tt.catAdd"), disabled: st.cats.length >= CAT_MAX, onclick: addCat }),
+          aiBtn),
+        confirm,
+        chart,
+      ]));
+      catsUi = { rows, noneBtn, aiBtn, chart };
+      updateCats();
+    }
+    function catRow(c, rows) {
+      const name = el("input", {
+        type: "text", class: "sv-cat-name", maxlength: 80, value: c.name, placeholder: plain(t("svp.tt.catNamePh")), "aria-label": plain(t("svp.tt.catName")),
+        oninput: () => { c.name = name.value; afterCats(false); },
+      });
+      const kw = el("input", {
+        type: "text", class: "sv-cat-kw", maxlength: 300, value: c.kw, placeholder: plain(t("svp.tt.catKwPh")), "aria-label": plain(t("svp.tt.catKw")),
+        oninput: () => { c.kw = kw.value; afterCats(true); },
+      });
+      const n = el("button", { type: "button", class: "btn quiet sv-cat-n", onclick: () => filterCat(c.id) });
+      rows.set(c.id, n);
+      return el("div", { class: "sv-cat-row" }, name, kw, n,
+        el("button", { type: "button", class: "btn quiet sv-cat-del", "aria-label": plain(t("svp.tt.catDel", { c: catLabel(c) })), text: t("svp.tt.del"), onclick: () => removeCat(c.id) }));
+    }
+    function afterCats(recount) {
+      const st = s();
+      st.frozen = null;    // categories made here replace the ones from another computer
+      touched();
+      if (recount) memo.cats = null;
+      updateCats();
+      drawShow();
+      if (st.show.cats) schedulePublish();
+    }
+    function updateCats() {
+      if (!catsUi) return;
+      const st = s();
+      const { counts, none } = catCounts();
+      st.cats.forEach((c, j) => { const b = catsUi.rows.get(c.id); if (b) b.textContent = t("svp.tt.people", { n: counts[j] }); });
+      catsUi.noneBtn.textContent = t("svp.tt.people", { n: none });
+      drawAi();
+      if (!st.cats.length || !list.length) { catsUi.chart.replaceChildren(); return; }
+      const options = st.cats.map(c => ({ id: c.id, label: catLabel(c) }));
+      const r = { n: list.length, counts: {}, otherN: 0 };
+      st.cats.forEach((c, j) => { r.counts[c.id] = counts[j]; });
+      if (none) { options.push({ id: "~none", label: plain(t("svp.tt.catNone")) }); r.counts["~none"] = none; }
+      catsUi.chart.replaceChildren(el("h4", { class: "sv-sub", text: t("svp.tt.catChart") }), resultNode({ type: "radio", options }, r, { t }));
+    }
+    function newCatId(st) {
+      st.next = (Number(st.next) || 0) + 1;
+      return "c" + st.next;
+    }
+    function addCat() {
+      const st = s();
+      if (st.cats.length >= CAT_MAX) { toast(t("svp.tt.catMax", { n: CAT_MAX })); return; }
+      st.cats.push({ id: newCatId(st), name: "", kw: "" });
+      afterCats(true);
+      drawCats();
+      const names = viewBox.querySelectorAll(".sv-cat-name");
+      if (names.length) names[names.length - 1].focus();
+    }
+    function removeCat(id) {
+      const st = s();
+      st.cats = st.cats.filter(c => c.id !== id);
+      for (const [d, m] of Object.entries(st.man)) if (Array.isArray(m) && m[0] === id) delete st.man[d];
+      if (v.cat === id) v.cat = null;
+      afterCats(true);
+      drawCats();
+    }
+
+    // AI (only when the teacher presses a button)
+    function aiTexts() {
+      const out = [];
+      let total = 0;
+      for (const a of list) {
+        const x = aiLine(a.text);
+        if (!x) continue;
+        if (out.length >= AI_TEXTS || total + x.length > AI_TOTAL) break;
+        total += x.length;
+        out.push({ dev: a.dev, text: a.text, sent: x });
+      }
+      return out;
+    }
+    function aiSay(text, bad = false) {
+      v.msg = text;
+      v.bad = bad;
+      aiMsg.textContent = text;
+      aiMsg.className = "sv-ai-msg " + (bad ? "err-text" : "hint");
+      aiMsg.hidden = !text;
+    }
+    function drawAi() {
+      // the summary as kept (an AI reply may have come in while the page was being redrawn)
+      if (document.activeElement !== sumArea && sumArea.value !== s().summary) sumArea.value = s().summary;
+      aiSum.disabled = !!v.busy || P.aiOff;
+      aiSum.textContent = v.busy === "summary" ? t("svp.ai.busyShort") : t("svp.ai.summary");
+      if (catsUi) {
+        catsUi.aiBtn.disabled = !!v.busy || P.aiOff;
+        catsUi.aiBtn.textContent = v.busy === "groups" ? t("svp.ai.busyShort") : s().cats.length ? t("svp.ai.regroup") : t("svp.ai.groups");
+      }
+      const ai = P.st.ai;
+      const left = isObj(ai) && ai.day === utcDay() && Number.isFinite(ai.left) ? ai.left : null;
+      const sendable = memo.ai ||= aiTexts().length;
+      aiNote.textContent = [
+        t("svp.ai.note"),
+        left != null ? t("svp.ai.left", { n: left }) : "",
+        list.length > sendable ? t("svp.ai.part", { n: sendable }) : "",
+      ].filter(Boolean).join(t("share.sp"));
+      if (P.aiOff && !v.busy) aiSay(t("svp.ai.noAi"));   // not something the teacher can fix: a quiet note
+      else aiSay(v.msg, v.bad);
+    }
+    function askGroups() {
+      if (s().cats.length && !v.confirm) { v.confirm = true; drawCats(); return; }
+      v.confirm = false;
+      runAi("groups");
+    }
+    async function runAi(task) {
+      if (v.busy || P.dead) return;
+      if (P.aiOff) { aiSay(t("svp.ai.noAi")); return; }
+      const sent = aiTexts();
+      if (!sent.length) { aiSay(t("svp.ai.noTexts"), true); return; }
+      v.busy = task;
+      aiSay(t("svp.ai.busy"));
+      drawAllAi();
+      try {
+        const r = await api.summarize(sid, key, q.id, task, sent.map(x => x.sent), studentLang());
+        if (P.dead) return;
+        if (Number.isFinite(r.left)) { P.st.ai = { day: utcDay(), left: r.left }; saveSoon(); }
+        const st = s();
+        if (task === "summary") {
+          st.summary = String(r.summary || "").slice(0, 2000);
+          sumArea.value = st.summary;
+          touched();
+          if (st.show.summary) schedulePublish();
+          aiSay(t("svp.ai.summarized"));
+        } else {
+          aiSay(t("svp.ai.grouped", { n: applyGroups(r.groups, sent) }));
+        }
+        drawShow();
+      } catch (e) {
+        const off = !!e && e.code === "no_ai";
+        if (off) P.aiOff = true;
+        aiSay(aiError(e), !off);
+      } finally {
+        v.busy = "";
+        if (!P.dead) {
+          drawAllAi();
+          // The language was switched meanwhile: this card was drawn again, so show the result on the new one.
+          if (!node.isConnected) { const c = P.cards.get(q.id); if (c && c.tools) c.tools.redraw(); }
+        }
+      }
+    }
+    function applyGroups(groups, sent) {
+      const st = s();
+      st.cats = [];
+      st.man = {};
+      st.frozen = null;
+      for (const g of Array.isArray(groups) ? groups : []) {
+        const name = String((g && g.name) || "").trim().slice(0, 80);
+        if (!name || st.cats.length >= CAT_MAX) continue;   // the answers the AI did not place stay without a category
+        const c = { id: newCatId(st), name, kw: "" };
+        st.cats.push(c);
+        for (const i of Array.isArray(g.items) ? g.items : []) {
+          const a = sent[i];
+          if (a) st.man[a.dev] = [c.id, fingerprint(a.text)];
+        }
+      }
+      touched();
+      memo.cats = null;
+      st.view = "cats";
+      v.cat = null;
+      drawSeg();
+      drawCats();
+      if (st.show.cats) schedulePublish();
+      return st.cats.length;
+    }
+
+    // what students see (free-text questions that students may see)
+    function drawShow() {
+      if (!showBox) return;
+      patch(showBox, () => {
+        const st = s();
+        const box = (k, label, note) => el("label", { class: "choice" },
+          el("input", {
+            type: "checkbox", checked: !!st.show[k], "data-fk": "s:" + k,
+            onchange: e => { st.show[k] = e.target.checked; touched(); schedulePublish(); drawShow(); },
+          }),
+          el("span", {}, label, note ? el("span", { class: "hint", text: " " + note }) : null));
+        return [
+          el("legend", { text: t("svp.show.head") }),
+          box("cats", t("svp.show.cats"), st.cats.length ? "" : st.frozen ? t("svp.show.frozen") : t("svp.show.noCats")),
+          box("words", t("svp.show.words"), t("svp.show.wordsNote")),
+          box("picks", t("svp.show.picks", { n: currentPicks().length })),
+          box("summary", t("svp.show.summary"), st.summary.trim() ? "" : t("svp.show.noSummary")),
+          el("p", { class: "hint", text: t("svp.show.note") }),
+          q.vis === "after" && !P.opened[q.id] ? el("p", { class: "hint sv-wait", text: t("svp.show.wait") }) : null,
+        ];
+      });
+    }
+
+    /** What students may see of this question (studentView's `shown`), or null. */
+    function shown() {
+      if (!canShow) return null;
+      const st = s(), sh = st.show, L = studentLang(), o = {};
+      if (sh.picks) {
+        const p = currentPicks();
+        if (p.length) o.picks = p.slice(0, PICKS);
+      }
+      if (sh.cats) {
+        if (st.cats.length && list.length) {
+          const { counts, none } = catCounts();
+          o.cats = st.cats.map((c, j) => ({ name: c.name.trim() || plain(tIn(L, "svp.tt.unnamed")), n: counts[j] }));
+          if (none) o.cats.push({ name: plain(tIn(L, "svp.tt.catNone")), n: none });
+        } else if (!st.cats.length && Array.isArray(st.frozen) && st.frozen.length) o.cats = st.frozen;
+      }
+      if (sh.words) {
+        const w = words().filter(x => x.n >= 2).slice(0, WORDS_OUT);
+        if (w.length) o.words = w.map(x => ({ w: x.w, n: x.n }));
+      }
+      if (sh.summary && st.summary.trim()) o.summary = st.summary.trim();
+      return Object.keys(o).length ? o : null;
+    }
+
+    function update(next) {
+      list = next;
+      memo = {};
+      drawWords();
+      drawView();
+      drawShow();
+      drawAi();
+    }
+    function redraw() {
+      memo = {};
+      drawSeg();
+      drawWords();
+      drawView(true);
+      drawShow();
+      drawAi();
+    }
+
+    drawSeg();
+    return { node, other, update, redraw, drawShow, drawAi, shown };
+  }
+
+  function drawAllAi() {
+    for (const c of P.cards.values()) if (c.tools) c.tools.drawAi();
+  }
+
+  function aiError(e) {
+    switch (e && e.code) {
+      case "no_ai": return t("svp.ai.noAi");
+      case "ai_limit": return t(e.per === "day" ? "svp.ai.limitDay" : "svp.ai.limitSurvey");
+      case "ai_quota": return t("svp.ai.quota");
+      case "ai_failed": return t("svp.ai.failed");
+      default: return ctx.errorText(e);
+    }
+  }
+
+  // ---- opening results to students
+
+  function drawStates() {
+    for (const c of P.cards.values()) c.drawVis();
+    if (P.quiz) P.quiz.states();
+    drawPubLine();
+  }
+
+  /** Open or close a question ("keys": a quiz's answers and scores). The opened list goes at once; the results follow. */
+  async function setOpened(k, on) {
+    if (P.openBusy || P.dead) return;
+    P.openBusy = true;
+    drawStates();
+    if (pub.inflight) await pub.inflight;   // an earlier publish carries the old list: let it land first
+    const next = { ...P.opened };
+    if (on) next[k] = 1;
+    else delete next[k];
+    try {
+      const r = await api.publish(sid, key, { opened: next });
+      P.opened = cleanOpened(isObj(r.opened) ? r.opened : next);
+      P.openAt = Date.now();
+      toast(t(k === "keys" ? (on ? "svp.quiz.opened" : "svp.quiz.closed") : (on ? "svp.opened" : "svp.closed")));
+    } catch (e) {
+      toast(ctx.errorText(e));
+    }
+    P.openBusy = false;
+    if (P.dead) return;
+    drawStates();
+    schedulePublish();
+  }
+
+  function visibleNow() {
+    if (!P.form) return false;
+    if (P.opened.keys && hasKeys()) return true;
+    return questions(P.form).some(q => studentSees(q, P.opened));
+  }
+
+  function shownAll() {
+    const out = {};
+    for (const c of P.cards.values()) {
+      if (!c.tools || c.tools.other) continue;
+      const s = c.tools.shown();
+      if (s) out[c.q.id] = s;
+    }
+    return out;
+  }
+
+  /** Send what students see soon: at most every 3 s; changes made while waiting go out together. */
+  function schedulePublish() {
+    if (P.dead || !P.form || !P.agg) return;
+    if (pub.sending) { pub.again = true; return; }
+    if (pub.timer) return;
+    pub.timer = setTimeout(sendPublish, Math.max(0, pub.lastTry + PUB_GAP - Date.now()));
+  }
+
+  async function sendPublish() {
+    pub.timer = 0;
+    if (P.dead || !P.form || !P.agg) return;
+    if (P.openBusy) { pub.again = true; return; }   // setOpened() asks again when it is done
+    pub.sending = true;
+    let retry = 0;
+    pub.inflight = (async () => {
+      await ready;
+      if (P.dead) return;
+      const visible = visibleNow();
+      // Nothing for students now, and nothing of theirs to take back: no request at all.
+      if (!visible && pub.was === false) { pub.msg = ""; return; }
+      const view = studentView(P.form, P.agg, { opened: P.opened, shown: shownAll() });
+      const json = JSON.stringify(view);
+      if (json === pub.json) { pub.msg = ""; return; }
+      if (json.length > PUB_MAX) { pub.msg = "large"; return; }
+      pub.lastTry = Date.now();
+      try {
+        const r = await api.publish(sid, key, { pub: view, opened: P.opened });
+        pub.json = json;
+        pub.was = visible;
+        pub.at = (r && r.pub_at) || Date.now();
+        pub.msg = "";
+      } catch (e) {
+        if (e && e.code === "too_fast") retry = PUB_RETRY;
+        else if (!(e && (e.code === "bad_key" || e.code === "not_found"))) { pub.msg = "err"; retry = PUB_ERR_RETRY; }
+      }
+    })();
+    try { await pub.inflight; } catch { /* nothing more to do */ }
+    pub.sending = false;
+    pub.inflight = null;
+    if (P.dead) return;
+    drawPubLine();
+    if (retry) pub.timer = setTimeout(sendPublish, retry);
+    else if (pub.again) { pub.again = false; schedulePublish(); }
+  }
+
+  // ---- the response list, the CSV, sample answers
+
+  /** One response in the list: how many questions were answered (and the score); opens to all the answers. */
+  function person(item) {
+    const d = el("details", { class: "v sv-person" });
+    const a = parseValue(item.value);
+    let label = "…";
+    if (P.form && !a) label = t("svp.person.bad");
+    else if (P.form) {
+      const asked = shownQuestions(P.form, a);
+      const parts = [t("svp.person.answered", { n: asked.filter(q => a[q.id] != null).length, total: asked.length })];
+      if (hasKeys()) {
+        const sc = scoreOf(P.form, a);
+        if (sc) parts.push(t("svp.person.score", { got: sc.got, max: sc.max }));
+      }
+      label = parts.join(" · ");
+    }
+    d.append(el("summary", { text: label }));
+    const fill = () => {
+      if (d.dataset.filled || !P.form || !a) return;
+      d.dataset.filled = "1";
+      const dl = el("dl", { class: "sv-answers" });
+      questions(P.form).forEach((q, i) => {
+        if (a[q.id] == null) return;
+        dl.append(el("dt", { class: "ugc", text: `${plain(t("svp.qno", { n: i + 1 }))} ${q.title || ""}`.trim() }),
+          el("dd", { class: "ugc", text: answerText(q, a[q.id], t) }));
+      });
+      d.append(dl);
+    };
+    if (P.people.has(item.device)) { d.open = true; fill(); }
+    d.addEventListener("toggle", () => {
+      if (d.open) { P.people.add(item.device); fill(); } else P.people.delete(item.device);
+    });
+    return d;
+  }
+
+  function saveCsv() {
+    if (!P.form) return;
+    const items = [...P.items.values()].filter(i => !i.omit).sort((a, b) => a.updated_at - b.updated_at);
+    if (!items.length) return;
+    const list = questions(P.form);
+    const quiz = hasKeys();
+    const cfg = (ctx.config && ctx.config()) || {};
+    const lines = [[t("svp.csv.survey"), P.form.title || ""]];
+    if (cfg.title) lines.push([t("svp.csv.title"), cfg.title]);
+    lines.push([t("csv.n"), items.length], [t("csv.when"), localTime(Date.now())], []);
+    const head = [t("csv.no"), t("svp.csv.at"), ...list.map((q, i) => `${plain(t("svp.qno", { n: i + 1 }))} ${q.title || ""}`.trim())];
+    if (quiz) head.push(t("svp.csv.score", { max: maxScore() }));
+    lines.push(head);
+    items.forEach((it, k) => {
+      const a = parseValue(it.value) || {};
+      const row = [k + 1, localTime(it.updated_at), ...list.map(q => answerText(q, a[q.id], t))];
+      if (quiz) { const sc = scoreOf(P.form, a); row.push(sc ? sc.got : ""); }
+      lines.push(row);
+    });
+    const csv = "\ufeff" + lines.map(r => r.map(cell).join(",")).join("\r\n") + "\r\n";
+    saveBlob(new Blob([csv], { type: "text/csv" }), `survey_${sid}_${stamp()}.csv`);
+    toast(DEMO ? t("demo.saveNote") : t("share.saved"));
+  }
+
+  // ---- language, and leaving
+
+  const onLang = () => { if (!P.dead && P.form) { build(); refresh(null, true); } };
+  addEventListener("langchange", onLang);
+
+  function destroy() {
+    if (P.dead) return;
+    P.dead = true;
+    clearTimeout(pub.timer);
+    if (saveTimer) saveNow();
+    removeEventListener("langchange", onLang);
+  }
+
+  build();
+  return {
+    server,
+    refresh,
+    person,
+    destroy,
+    /** The session was deleted: forget this browser's choices too. */
+    forget() { destroy(); P.forgotten = true; store.del(STORE + sid); },
+    /** Random answers for the trial version's "add samples" (null until the questions have arrived). */
+    sample: () => (P.form ? sampleValue(P.form, studentLang()) : null),
+  };
+}

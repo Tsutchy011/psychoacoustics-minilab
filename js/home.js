@@ -2,10 +2,12 @@
 // browser has shared, and a small "Join with code" box for students whose camera cannot read the QR code.
 
 import { t, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
-import { $, el, param } from "./util.js";
+import { $, el, param, store } from "./util.js";
 import { EXPERIMENTS, TOPICS, pageUrl, byId } from "./experiments.js";
 import { api, DEMO, SID_RE, normalizeCode, mySessions, fixHomeLinks } from "./api.js";
 import { initThemeButton } from "./theme.js";
+import { SURVEY, sampleForm } from "./survey/form.js";
+import { SITE_ROOT } from "../config.js";
 import ja from "../locales/ja.js";
 import en from "../locales/en.js";
 
@@ -140,11 +142,27 @@ function renderMine() {
 // Keep the list fresh when the teacher comes back to this tab.
 document.addEventListener("visibilitychange", () => { if (!document.hidden) renderMine(); });
 
+// ---------------------------------------------------------------- surveys
+
+/** The student page of a survey (folders do not open their index.html inside the trial viewer). */
+function surveyUrl(code = "", preview = false) {
+  const u = new URL("survey/" + (DEMO ? "index.html" : ""), SITE_ROOT);
+  if (preview) u.searchParams.set("preview", "1");
+  if (code) { if (DEMO) u.hash = "s=" + code; else u.searchParams.set("s", code); }
+  return u.href;
+}
+$("#surveyTry").href = surveyUrl("", true);
+// "Try an example": the student page shows the example survey in preview mode (nothing is sent).
+$("#surveyTry").addEventListener("click", () => {
+  store.set("pc.survey.preview", sampleForm(document.documentElement.lang === "en" ? "en" : "ja"));
+});
+
 // ---------------------------------------------------------------- joining with a code
 
 async function lookUp(code) {
   try {
     const s = await api.get(code);
+    if (s.exp === SURVEY) return { ok: true, s };
     const meta = byId(s.exp);
     if (!meta || !meta.ready) return { ok: false, msg: t("home.notReady", { title: t(`exp.${s.exp}.title`) }) };
     return { ok: true, s };
@@ -156,7 +174,7 @@ async function lookUp(code) {
 function go(code, s, replace) {
   // The experiment page reads this instead of asking the server again.
   try { sessionStorage.setItem("pc.sess." + code, JSON.stringify({ at: Date.now(), s })); } catch { /* ignore */ }
-  const url = pageUrl(s.exp, code, { hash: DEMO });
+  const url = s.exp === SURVEY ? surveyUrl(code) : pageUrl(s.exp, code, { hash: DEMO });
   if (replace) location.replace(url);
   else location.assign(url);
 }

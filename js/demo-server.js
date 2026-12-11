@@ -4,15 +4,17 @@
 
 import { COLLECT_IDS, isResult } from "./formats.js";
 import { store, sleep } from "./util.js";
+import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, itemById, LIMITS } from "./survey/form.js";
+import { PUB_MAX } from "./survey/aggregate.js";
 
 const KEY = "pc.demo.db";
 const ALPHA = "23456789abcdefghjkmnpqrstuvwxyz";
 const DAY = 86400000;
 
 class DemoError extends Error {
-  constructor(code, status) { super(code); this.code = code; this.status = status; }
+  constructor(code, status, extra = null) { super(code); this.code = code; this.status = status; this.extra = extra; }
 }
-const fail = (code, status) => { throw new DemoError(code, status); };
+const fail = (code, status, extra = null) => { throw new DemoError(code, status, extra); };
 
 function load() {
   const db = store.get(KEY, null);
@@ -35,6 +37,7 @@ function sanitize(c = {}) {
 
 const days = d => Math.min(90, Math.max(1, Math.round(Number(d) || 30)));
 const pub = s => ({ ok: true, sid: s.sid, exp: s.exp, config: s.config, open: s.open, expires_at: s.expires_at });
+const isSurvey = s => s.exp === SURVEY;
 
 export async function handle(method, path, body = {}) {
   await sleep(150 + Math.random() * 250);
@@ -44,29 +47,55 @@ export async function handle(method, path, body = {}) {
 
   try {
     if (method === "POST" && path === "/v1/sessions") {
-      if (!COLLECT_IDS.includes(body.exp)) fail("bad_request", 400);
+      const survey = body.exp === SURVEY;
+      if (!COLLECT_IDS.includes(body.exp) && !survey) fail("bad_request", 400);
+      let form = null;
+      if (survey) {
+        try { form = cleanForm(body.form); } catch (e) {
+          if (e instanceof FormError) fail("bad_form", 400, { why: e.code, at: e.at });
+          throw e;
+        }
+      }
       let sid;
       do { sid = Array.from(crypto.getRandomValues(new Uint8Array(7)), b => ALPHA[b % 31]).join(""); } while (db.s[sid]);
       const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       const s = { sid, key, exp: body.exp, config: sanitize(body.config), open: true, created_at: now, expires_at: now + days(body.days) * DAY, subs: {} };
+      if (survey) Object.assign(s, { form, pub: "", pub_at: 0, opened: {} });
       db.s[sid] = s;
       save(db);
-      return { ...pub(s), key };
+      return survey ? { ...pub(s), key, form } : { ...pub(s), key };
     }
-    const m = path.match(/^\/v1\/sessions\/([A-Za-z0-9]+)(?:\/(\w+))?$/);
+    const [bare, query = ""] = path.split("?");
+    const m = bare.match(/^\/v1\/sessions\/([A-Za-z0-9]+)(?:\/(\w+))?$/);
     if (!m) fail("not_found", 404);
     const s = db.s[m[1].toLowerCase()];
     if (!s) fail("not_found", 404);
     const action = m[2] || "";
-    if (method === "GET" && !action) return pub(s);
+    if (method === "GET" && !action) return isSurvey(s) ? { ...pub(s), form: studentForm(s.form), pub_at: s.pub_at } : pub(s);
+    if (method === "GET" && action === "view") {
+      if (!isSurvey(s)) fail("not_found", 404);
+      const since = Number(new URLSearchParams(query).get("since")) || 0;
+      if (s.pub_at <= since) return { ok: true, same: true, pub_at: s.pub_at, open: s.open };
+      return { ok: true, pub_at: s.pub_at, open: s.open, pub: s.pub ? JSON.parse(s.pub) : null };
+    }
     if (method !== "POST") fail("not_found", 404);
 
     if (action === "submit") {
-      if (!/^[A-Za-z0-9_-]{8,40}$/.test(body.device || "") || !isResult(s.exp, body.value)) fail("bad_request", 400);
-      if (!s.open) fail("closed", 409);
+      const once = isSurvey(s) && s.form.quiz && s.form.quiz.on && s.form.quiz.show === "submit";
+      const extra = once ? { key: answerKey(s.form) } : {};
+      if (!/^[A-Za-z0-9_-]{8,40}$/.test(body.device || "") || typeof body.value !== "string") fail("bad_request", 400);
       const row = s.subs[body.device];
+      if (row && row.value === body.value) return { ok: true, n: row.n, same: true, ...extra };
+      if (!s.open) fail("closed", 409);
+      if (isSurvey(s)) {
+        const answers = body.value.length <= LIMITS.answerChars ? parseValue(body.value) : null;
+        if (!answers) fail("bad_request", 400);
+        const c = checkAnswers(s.form, answers);
+        if (!c.ok) fail("bad_answers", 400, { errors: c.errors });
+        if (c.value !== body.value) fail("bad_answers", 400, { errors: { form: "not_canonical" } });
+        if (row && once) fail("locked", 409);
+      } else if (!isResult(s.exp, body.value)) fail("bad_request", 400);
       if (row) {
-        if (row.value === body.value) return { ok: true, n: row.n, same: true };
         if (now - row.updated_at < 6000) fail("too_fast", 429);
         Object.assign(row, { value: body.value, n: row.n + 1, updated_at: now });
       } else {
@@ -74,14 +103,51 @@ export async function handle(method, path, body = {}) {
         s.subs[body.device] = { value: body.value, omit: false, n: 1, updated_at: now };
       }
       save(db);
-      return { ok: true, n: s.subs[body.device].n };
+      return { ok: true, n: s.subs[body.device].n, ...extra };
     }
     if (body.key !== s.key) fail("bad_key", 403);
     if (action === "results") {
       const since = Number(body.since) || 0;
       const items = Object.entries(s.subs).filter(([, r]) => r.updated_at > since)
         .map(([device, r]) => ({ device, value: r.value, omit: !!r.omit, n: r.n, updated_at: r.updated_at }));
-      return { ...pub(s), now, devices: Object.keys(s.subs).length, items };
+      const out = { ...pub(s), now, devices: Object.keys(s.subs).length, items };
+      if (isSurvey(s)) {
+        Object.assign(out, { opened: s.opened, pub_at: s.pub_at });
+        if (!since || body.form === true) out.form = s.form;
+      }
+      return out;
+    }
+    if (action === "publish") {
+      if (!isSurvey(s)) fail("bad_request", 400);
+      if (body.pub !== undefined) {
+        const text = body.pub === null ? "" : JSON.stringify(body.pub);
+        if (text.length > PUB_MAX) fail("too_large", 413);
+        if (now - s.pub_at < 2000) fail("too_fast", 429);
+        s.pub = text;
+        s.pub_at = now;
+      }
+      if (body.opened && typeof body.opened === "object") {
+        s.opened = {};
+        for (const [k, v] of Object.entries(body.opened)) if (v && (k === "keys" || itemById(s.form, k))) s.opened[k] = 1;
+      }
+      save(db);
+      return { ok: true, pub_at: s.pub_at, opened: s.opened };
+    }
+    if (action === "summarize") {
+      if (!isSurvey(s)) fail("bad_request", 400);
+      const texts = (Array.isArray(body.texts) ? body.texts : []).filter(x => typeof x === "string" && x.trim()).slice(0, 300);
+      if (!texts.length) fail("bad_request", 400);
+      const ja = body.lang !== "en";
+      await sleep(500);
+      if (body.task === "groups") {
+        const half = Math.ceil(texts.length / 2);
+        return { ok: true, task: "groups", model: "demo", count: texts.length, left: 19, groups: [
+          { name: ja ? "（試用版）前半の回答" : "(trial) first half", items: texts.slice(0, half).map((_, i) => i) },
+          { name: ja ? "（試用版）後半の回答" : "(trial) second half", items: texts.slice(half).map((_, i) => half + i) },
+        ].filter(g => g.items.length) };
+      }
+      return { ok: true, task: "summary", model: "demo", count: texts.length, left: 19,
+        summary: ja ? `・（試用版の要約）${texts.length}件の回答がありました。` : `- (trial summary) ${texts.length} answers.` };
     }
     if (action === "update") {
       if (body.config) s.config = sanitize(body.config);
@@ -102,7 +168,10 @@ export async function handle(method, path, body = {}) {
     if (action === "delete") {
       const n = Object.keys(s.subs).length;
       if (body.what === "session") delete db.s[s.sid];
-      else s.subs = {};
+      else {
+        s.subs = {};
+        if (isSurvey(s)) { s.pub = ""; s.pub_at = now; }
+      }
       save(db);
       return { ok: true, deleted: n };
     }
@@ -110,7 +179,9 @@ export async function handle(method, path, body = {}) {
   } catch (e) {
     if (e instanceof DemoError) {
       const { ApiError } = await import("./api.js");
-      throw new ApiError(e.code, e.status);
+      const err = new ApiError(e.code, e.status);
+      if (e.extra) Object.assign(err, e.extra);
+      throw err;
     }
     throw e;
   }

@@ -18,6 +18,12 @@ binding = "DB"
 database_name = "minilab"
 database_id = "6d650dd0-2733-4b1c-8e33-5a8fe05c97a9"
 
+# Workers AI, used only when a teacher presses "Summarize with AI" / "Group with AI" on a survey's results
+# (free plan: 10,000 Neurons a day; the server also limits itself, see AI_PER_DAY below).
+# Delete these two lines to switch the AI buttons off.
+[ai]
+binding = "AI"
+
 # Once a day (03:17 UTC), delete classes whose time is up, with their results.
 [triggers]
 crons = ["17 3 * * *"]
@@ -32,6 +38,9 @@ ALLOW_LOCALHOST = "1"
 # MAX_DEVICES = "500"       # devices per class
 # CREATE_PER_MIN = "60"     # new classes per minute, all teachers together (used when CREATE_LIMITER is off)
 # MAX_SESSIONS = "20000"    # classes that exist at the same time
+# AI_PER_SURVEY = "20"      # AI summaries per survey per day (UTC)
+# AI_PER_DAY = "100"        # AI summaries per day for the whole server
+# AI_MODEL = ""             # a Workers AI model to try first (default: @cf/mistralai/mistral-small-3.1-24b-instruct, then others)
 
 # Optional: Cloudflare's rate limiting binding, 10 new classes per minute per address.
 # Without it, the overall limit above (CREATE_PER_MIN) is used, which is enough for normal use.

@@ -3,6 +3,8 @@
 //   #open=<code>         handing out: QR code (classroom screen) and link (Moodle etc.), responses, the class chart
 //   #s=<code>&k=<key>    the teacher URL for another computer or a bookmark (saved, then removed from the address bar)
 //   #paste=<id>          no server: paste results gathered in a form or spreadsheet
+// Surveys (exp "survey", made in survey/edit.html) use the same live view: the chart card gives way to the
+// survey's own results (js/survey/panel.js, loaded only for surveys); #exp=survey opens the editor.
 
 import { t, tIn, lang, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
 import { $, el, param, copyText, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
@@ -19,12 +21,20 @@ const S = {
   view: "", exp: null, meta: null, spec: null,
   sid: "", key: "", info: null, items: new Map(), since: 0,
   hidden: false, timer: 0, lastChange: 0, polling: false, recs: [], pasteRecs: null,
+  survey: false, form: null, panel: null, formAsked: false,
 };
+
+// Surveys: the "experiment" id of their sessions (js/survey/form.js), the editor, and the results panel.
+const SURVEY = "survey";
+const surveyEditor = (from = "") => new URL("survey/edit.html" + (from ? "#from=" + from : ""), SITE_ROOT).href;
+let panelModule = null;
+const loadPanel = () => (panelModule ||= import("./survey/panel.js"));
 
 // ---------------------------------------------------------------- routing
 async function route() {
   stopPolling();
   closeBig();
+  closePanel();
   message("");
   // The teacher's own link: keep the key in this browser, then take it out of the address bar.
   const ls = normalizeCode(param("s")), lk = param("k");
@@ -32,7 +42,8 @@ async function route() {
     const known = findSession(ls);
     try {
       const r = await api.results(ls, lk, 0);
-      rememberSession({ sid: ls, key: lk, exp: r.exp, title: r.config.title, expires_at: r.expires_at, created_at: known ? known.created_at : Date.now() });
+      const title = r.exp === SURVEY ? r.config.title || (r.form && r.form.title) || "" : r.config.title;
+      rememberSession({ sid: ls, key: lk, exp: r.exp, title, expires_at: r.expires_at, created_at: known ? known.created_at : Date.now() });
       history.replaceState(null, "", location.pathname + "#open=" + ls);
     } catch (e) {
       history.replaceState(null, "", location.pathname);
@@ -42,6 +53,7 @@ async function route() {
   }
   const open = normalizeCode(param("open")), exp = param("exp"), paste = param("paste");
   if (open && SID_RE.test(open)) return showLive(open);
+  if (exp === SURVEY) return location.replace(surveyEditor());
   if (paste && byId(paste)) return showPaste(paste);
   if (exp && byId(exp)) return showStart(exp);
   location.replace(HOME);
@@ -229,13 +241,27 @@ async function showLive(sid) {
   S.sid = sid;
   S.key = mine.key;
   S.exp = mine.exp;
-  S.meta = byId(mine.exp);
+  S.survey = mine.exp === SURVEY;
+  S.meta = S.survey ? null : byId(mine.exp);
   S.items = new Map();
   S.since = 0;
   S.info = { config: { title: mine.title || "" }, open: true, expires_at: mine.expires_at };
   S.hidden = false;
-  S.spec = await loadSpec(mine.exp);
+  S.form = null;
+  S.formAsked = false;
+  if (S.survey) {
+    S.spec = null;
+    let P;
+    try { P = await loadPanel(); } catch {
+      panelModule = null;   // try again next time
+      if (S.sid === sid) { message(t("err.network")); showOnly(""); }
+      return;
+    }
+    if (S.sid !== sid || S.panel) return;   // another session was opened meanwhile
+    S.panel = P.createPanel($("#surveyCard"), { sid, key: S.key, config: () => (S.info && S.info.config) || {}, errorText });
+  } else S.spec = await loadSpec(mine.exp);
   pasteLayout(false);
+  surveyLayout(S.survey);
   showOnly("live");
   const url = studentLink(sid);
   $("#qrBox").innerHTML = qrSvg(url, { label: t("share.qrLabel") });
@@ -244,8 +270,8 @@ async function showLive(sid) {
   $("#qrCode").textContent = sid;
   $("#noticeBox").open = false;
   $("#demoTools").hidden = !DEMO;
-  $("#demoStudentP").hidden = !DEMO || !S.meta.ready;
-  $("#demoStudent").href = pageUrl(S.exp, sid, { hash: true });
+  $("#demoStudentP").hidden = !DEMO || (!S.survey && !S.meta.ready);
+  $("#demoStudent").href = S.survey ? new URL("survey/index.html#s=" + sid, SITE_ROOT).href : pageUrl(S.exp, sid, { hash: true });
   $("#secretBox").hidden = true;
   $("#otherPc").setAttribute("aria-expanded", "false");
   $("#confirmBox").hidden = true;
@@ -259,10 +285,60 @@ function studentLink(sid) {
 }
 const adminLink = () => new URL(`share.html#s=${S.sid}&k=${S.key}`, SITE_ROOT).href;
 
+// ---- surveys in the live view
+
+/** Words of the page that name the experiment page or "Send result", and their survey versions. */
+const SURVEY_WORDS = [["#linkNote", "share.linkNote", "svp.linkNote"], ["#peopleNote", "share.peopleNote", "svp.peopleNote"], ["#bigHow", "share.bigHow", "svp.bigHow"]];
+
+/** The live view for a survey (on) or an experiment (off): the survey panel in place of the chart card. */
+function surveyLayout(on) {
+  $("#resultsCard").hidden = on;
+  $("#surveyCard").hidden = !on;
+  $("#copyNew").hidden = !on;
+  if (on) $("#copyNew").href = surveyEditor(S.sid);
+  for (const sel of ["#liveTitle", "#liveSub", "#bigTitle"]) $(sel).classList.toggle("ugc", on);   // titles typed by the teacher
+  for (const [sel, exp, survey] of SURVEY_WORDS) {
+    const e = $(sel);
+    e.dataset.i18n = on ? survey : exp;
+    e.textContent = t(e.dataset.i18n);
+  }
+}
+
+/** Leaving a survey: stop its panel (timers) and give the page back to experiments. */
+function closePanel() {
+  if (S.panel) S.panel.destroy();
+  S.panel = null;
+  S.survey = false;
+  S.form = null;
+  $("#surveyCard").replaceChildren();
+  surveyLayout(false);
+}
+
+/** The survey's name: its own title, or "Surveys and quizzes". */
+const surveyName = () => (S.form && S.form.title) || t("sv.name");
+
+/** The Moodle notice of a survey (no time or equipment lines), in the language of the student page. */
+function surveyNotice(cfg, l) {
+  const quiz = !!(S.form && S.form.quiz && S.form.quiz.on);
+  const kind = tIn(l, quiz ? "svp.notice.quiz" : "svp.notice.survey");
+  const own = (S.form && S.form.title) || "";
+  const title = own || cfg.title || "";
+  const head = !title ? tIn(l, "svp.notice.headOnly", { kind })
+    : own && cfg.title ? tIn(l, "svp.notice.headClass", { kind, title: own, cls: cfg.title })
+      : tIn(l, "svp.notice.head", { kind, title });
+  return [
+    head,
+    tIn(l, "notice.url", { url: studentLink(S.sid) }),
+    tIn(l, "notice.code", { code: S.sid }),
+    tIn(l, quiz ? "svp.notice.sendQuiz" : "svp.notice.send"),
+  ].join("\n");
+}
+
 /** A few lines for Moodle or another LMS, in the language of the student page. */
 function noticeText() {
   const cfg = (S.info && S.info.config) || {};
   const l = cfg.lang || lang();
+  if (S.survey) return surveyNotice(cfg, l);
   const title = tIn(l, `exp.${S.exp}.title`);
   const lines = [
     cfg.title ? tIn(l, "notice.headClass", { title, cls: cfg.title }) : tIn(l, "notice.head", { title }),
@@ -278,12 +354,20 @@ function noticeText() {
 }
 
 function fillLive() {
-  if (!S.meta) return;
-  const title = t(`exp.${S.exp}.title`);
+  if (!S.meta && !S.survey) return;
   const cfg = S.info.config || {};
-  $("#liveTitle").textContent = cfg.title || title;
-  $("#liveSub").textContent = cfg.title ? title : t(`exp.${S.exp}.lead`);
-  document.title = plain(`${t("share.liveEyebrow")} ${S.sid} | ${title}`);
+  if (S.survey) {
+    const name = surveyName();
+    $("#liveTitle").textContent = cfg.title || name;
+    $("#liveSub").textContent = cfg.title ? name : S.form && S.form.title ? t("sv.name") : "";
+    $("#copyNew").textContent = t("svp.copyNew");
+    document.title = plain(`${t("share.liveEyebrow")} ${S.sid} | ${cfg.title || name}`);
+  } else {
+    const title = t(`exp.${S.exp}.title`);
+    $("#liveTitle").textContent = cfg.title || title;
+    $("#liveSub").textContent = cfg.title ? title : t(`exp.${S.exp}.lead`);
+    document.title = plain(`${t("share.liveEyebrow")} ${S.sid} | ${title}`);
+  }
   const open = S.info.open !== false;
   const chip = $("#openChip");
   chip.className = "chip " + (open ? "ok" : "mute");
@@ -295,10 +379,10 @@ function fillLive() {
   $("#bigCount").textContent = n;
   $("#bigCountLabel").textContent = t("share.countLabel", { n });
   const last = Math.max(0, ...[...S.items.values()].map(i => i.updated_at));
-  $("#lastAt").textContent = n ? t("share.lastAt", { time: fmtTime(last) }) + (off ? " · " + t("share.offCount", { n: off }) : "") : t("share.waiting");
+  $("#lastAt").textContent = n ? t("share.lastAt", { time: fmtTime(last) }) + (off ? " · " + t("share.offCount", { n: off }) : "") : t(S.survey ? "svp.waiting" : "share.waiting");
   $("#hideChart").textContent = S.hidden ? t("share.showChart") : t("share.hideChart");
   $("#expiry").textContent = t("share.expiry", { date: fmtDate(S.info.expires_at, { year: "numeric", month: "short", day: "numeric" }) });
-  $("#peopleBox summary span").textContent = t("share.peopleN", { n });
+  $("#peopleBox summary span").textContent = t(S.survey ? "svp.peopleN" : "share.peopleN", { n });
   $("#noticeText").textContent = noticeText();
   renderPeople();
 }
@@ -316,10 +400,15 @@ async function poll(now = false) {
   if (S.polling) return;
   S.polling = true;
   try {
-    const r = await api.results(S.sid, S.key, S.since);
+    // A survey's questions come with the first reply (since 0); if they are missing, ask once more from the start.
+    let since = S.since;
+    if (S.survey && !S.form && since > 0 && !S.formAsked) { S.formAsked = true; since = 0; }
+    const r = await api.results(S.sid, S.key, since);
     $("#connMsg").hidden = true;
     S.info = { config: r.config, open: r.open, expires_at: r.expires_at };
-    updateSession(S.sid, { title: r.config.title, expires_at: r.expires_at, n: r.devices });
+    if (S.survey && r.form && !S.form) S.form = r.form;
+    const title = S.survey ? r.config.title || (S.form && S.form.title) || "" : r.config.title;
+    updateSession(S.sid, { title, expires_at: r.expires_at, n: r.devices });
     let changed = false;
     for (const it of r.items) {
       const old = S.items.get(it.device);
@@ -327,6 +416,7 @@ async function poll(now = false) {
     }
     S.since = Math.max(0, r.now - 5000);   // overlap a little, in case a result arrived while we read
     if (changed) S.lastChange = Date.now();
+    if (S.survey && S.panel) S.panel.server({ form: S.form, opened: r.opened, pubAt: r.pub_at, items: S.items });
     fillLive();
     if (changed || now) draw();
   } catch (e) {
@@ -352,6 +442,8 @@ function currentRecs() {
 }
 
 function draw() {
+  // A survey: its panel counts and draws (only when the responses changed).
+  if (S.survey) { if (S.view === "live" && S.panel) S.panel.refresh(S.items); return; }
   if (!S.spec || (S.view !== "live" && S.view !== "paste")) return;
   const recs = currentRecs();
   S.recs = recs;
@@ -415,9 +507,11 @@ function renderTable(st) {
 
 function renderPeople() {
   const list = [...S.items.values()].sort((a, b) => b.updated_at - a.updated_at);
+  const survey = S.survey && S.panel;   // a survey response: how many questions were answered; opens to the answers
+  $("#people").classList.toggle("sv-people", !!survey);
   $("#people").replaceChildren(...list.map(i => el("li", { class: i.omit ? "off" : "" },
     el("span", { class: "t", text: fmtTime(i.updated_at) }),
-    el("span", { class: "v", title: i.value, text: i.value }),
+    survey ? S.panel.person(i) : el("span", { class: "v", title: i.value, text: i.value }),
     el("button", {
       class: "btn", type: "button", text: i.omit ? t("share.include") : t("share.exclude"),
       onclick: () => setOmit(i.device, !i.omit),
@@ -440,7 +534,7 @@ $("#toggleOpen").addEventListener("click", async () => {
     const r = await api.update(S.sid, S.key, { open: !(S.info.open !== false) });
     S.info.open = r.open;
     fillLive();
-    toast(r.open ? t("share.reopened") : t("share.stopped"));
+    toast(r.open ? t("share.reopened") : t(S.survey ? "svp.stopped" : "share.stopped"));
   } catch (e) { toast(errorText(e)); }
 });
 
@@ -492,6 +586,7 @@ $("#confirmYes").addEventListener("click", async () => {
     await api.remove(S.sid, S.key, what);
     if (what === "session") {
       forgetSession(S.sid);
+      if (S.panel) S.panel.forget();   // a survey: this browser's categories, picks and summaries too
       stopPolling();
       toast(t("share.deletedSession"));
       await sleep(600);
@@ -558,7 +653,11 @@ $("#addSamples").addEventListener("click", async () => {
   const b = $("#addSamples");
   b.disabled = true;
   try {
-    for (let i = 0; i < 5; i++) await api.submit(S.sid, "sample-" + randomId(6), S.spec.sample(rng()));
+    for (let i = 0; i < 5; i++) {
+      // a survey: random answers that pass the survey's own checks (js/survey/panel.js)
+      const value = S.survey ? S.panel && S.panel.sample() : S.spec.sample(rng());
+      if (value) await api.submit(S.sid, "sample-" + randomId(6), value);
+    }
     await poll(true);
   } catch (e) { toast(errorText(e)); }
   b.disabled = false;
@@ -585,7 +684,7 @@ function closeBig() {
 }
 $("#bigBtn").addEventListener("click", () => {
   const cfg = (S.info && S.info.config) || {};
-  openBig(studentLink(S.sid), cfg.title || t(`exp.${S.exp}.title`), S.sid, S.items.size);
+  openBig(studentLink(S.sid), cfg.title || (S.survey ? surveyName() : t(`exp.${S.exp}.title`)), S.sid, S.items.size);
 });
 $("#bigClose").addEventListener("click", closeBig);
 addEventListener("keydown", e => { if (e.key === "Escape") closeBig(); });

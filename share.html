@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/pages.css">
+<link rel="stylesheet" href="css/survey.css">
+<link rel="stylesheet" href="css/survey-panel.css">
 <script type="module" src="js/share.js"></script>
 </head>
 <body>
@@ -108,6 +110,8 @@
         <h1 id="liveTitle"></h1>
         <p id="liveSub" class="muted"></p>
       </div>
+      <!-- surveys only: start a new survey from this one (survey/edit.html#from=<code>) -->
+      <a id="copyNew" class="btn soft" href="#" hidden></a>
     </div>
 
     <div class="share-grid">
@@ -131,7 +135,7 @@
           <button id="copyLink" class="btn primary" type="button" data-i18n="share.copyLink"></button>
           <button id="copyNotice" class="btn" type="button" data-i18n="share.copyNotice"></button>
         </div>
-        <p class="hint" data-i18n="share.linkNote"></p>
+        <p id="linkNote" class="hint" data-i18n="share.linkNote"></p>
         <details class="more" id="noticeBox">
           <summary data-i18n="share.noticeShow"></summary>
           <pre id="noticeText" class="notice"></pre>
@@ -185,10 +189,13 @@
       </div>
     </div>
 
+    <!-- Surveys: the results of each question, filled by js/survey/panel.js (in place of the chart card) -->
+    <div id="surveyCard" class="stack sv-panel" hidden></div>
+
     <details class="more card" id="peopleBox">
       <summary><span data-i18n="share.people"></span></summary>
       <div class="stack">
-        <p class="hint" data-i18n="share.peopleNote"></p>
+        <p id="peopleNote" class="hint" data-i18n="share.peopleNote"></p>
         <ul id="people" class="people"></ul>
       </div>
     </details>
@@ -240,7 +247,7 @@
   <div id="bigQr" class="qr"></div>
   <div class="info">
     <p id="bigTitle" class="big-title"></p>
-    <p class="muted" data-i18n="share.bigHow"></p>
+    <p id="bigHow" class="muted" data-i18n="share.bigHow"></p>
     <p id="bigUrl" class="big-url"></p>
     <p><span data-i18n="home.code"></span> <span id="bigCode" class="big-code"></span></p>
     <p class="count"><b id="bigCount" class="num">0</b><span id="bigCountLabel"></span></p>

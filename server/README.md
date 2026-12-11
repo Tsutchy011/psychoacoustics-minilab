@@ -61,7 +61,7 @@ Run every command below in a terminal, inside this `server` folder.
    for example `https://your-name.github.io` (no path, no slash at the end).
 7. **Start it:** `npx wrangler deploy`
    It prints an address like `https://psychoacoustics-minilab.your-subdomain.workers.dev`.
-8. **Check it:** open `https://…workers.dev/v1/health` in a browser. You should see `{"ok":true,"version":"0.1.0"}`.
+8. **Check it:** open `https://…workers.dev/v1/health` in a browser. You should see `{"ok":true,"version":"0.2.0"}`.
 9. **Connect the site:** put that address into `config.js` (`API_BASE`) at the repository root,
    then commit and push. GitHub Pages updates within a few minutes.
 
@@ -110,6 +110,9 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 | `POST /v1/sessions/{sid}/update` | teacher | `{key, config?, open?, days?}` | `{config, open, expires_at}` |
 | `POST /v1/sessions/{sid}/exclude` | teacher | `{key, devices:[…], omit}` | `{changed}` |
 | `POST /v1/sessions/{sid}/delete` | teacher | `{key, what: "results" \| "session"}` | `{deleted}` (results removed) |
+| `POST /v1/sessions/{sid}/publish` | teacher (surveys) | `{key, pub?, opened?}` | `{pub_at, opened}` |
+| `GET /v1/sessions/{sid}/view?since=` | student (surveys) | – | `{same: true, pub_at, open}` or `{pub_at, open, pub}` |
+| `POST /v1/sessions/{sid}/summarize` | teacher (surveys) | `{key, qid, task: "summary" \| "groups", texts:[…], lang?}` | `{summary}` or `{groups:[{name, items}]}`, with `model`, `count`, `left` |
 | `GET /v1/health` | anyone | – | `{version}` |
 
 - `exp` is one of the ids in `js/formats.js`; `value` must match that experiment's pattern (at most 600 characters).
@@ -120,3 +123,27 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 - Bodies are limited to 2 KB, so one `exclude` call carries up to about 100 device ids.
 - Errors: 400 `bad_request`, 403 `bad_key`, 404 `not_found` (also expired), 409 `closed`,
   413 `too_large`, 429 `too_fast`, 507 `full`.
+
+### Surveys
+
+- `POST /v1/sessions` with `exp: "survey"` also takes `form`: the questions, checked and tidied by `cleanForm`
+  in `js/survey/form.js` (at most 32 KB as JSON). A bad form answers 400 `bad_form` with `why` and `at` (the item id).
+  The reply carries the tidied `form`.
+- `GET /v1/sessions/{sid}` adds `form` without quiz answers, and `pub_at`.
+- `submit`: `value` is the answers as the JSON string that `checkAnswers(form, answers).value` makes
+  (at most 8,000 characters). The server checks shapes, lengths, numbers and required questions
+  (not the teacher's text patterns), and answers 400 `bad_answers` with `errors` (`{<id>: code}`).
+  A quiz with `quiz.show: "submit"` takes one answer per device (a different one: 409 `locked`)
+  and returns its answers as `key`.
+- `results` adds `opened` and `pub_at`, and `form` (with quiz answers) when `since` is 0.
+- `publish`: the class results students may see, made on the teacher's page by `studentView` in
+  `js/survey/aggregate.js` (at most 48,000 characters as JSON; a new one at most every 2 seconds, else 429 `too_fast`).
+  `opened`: the questions the teacher opened (`{<id>: 1}`) and `keys: 1` for quiz answers.
+- `view`: one database row per call; the results come only when they are newer than `since`.
+- `summarize`: needs the `[ai]` binding (else 501 `no_ai`). Up to 300 answers of 500 characters,
+  12,000 characters in all. 20 a day per survey and 100 a day for the server (429 `ai_limit` with `per`);
+  a used-up daily allowance is 429 `ai_quota`; 502 `ai_failed` when no model answered usefully.
+  Models are tried in order: `AI_MODEL` (if set), `@cf/mistralai/mistral-small-3.1-24b-instruct`, `@cf/openai/gpt-oss-20b`,
+  `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `@cf/meta/llama-3.1-8b-instruct-fast` (a model the account cannot use,
+  or a retired one, is skipped). Workers AI retires models from time to time; check the catalog if summaries stop.
+- Body limits (bytes): `create` 40,000, `submit` 32,000, `publish` 160,000, `summarize` 64,000, others 2,048.
