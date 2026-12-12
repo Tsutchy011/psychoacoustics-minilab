@@ -443,7 +443,14 @@ const TOGGLE_JS = `(function () {
     }
     if (!last) return;
     if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-    node.parentNode.replaceChild(frag, node);
+    // the pieces stay one box, as the text was (in a flex or grid row, each piece would be laid out on its own)
+    var one = frag;
+    if (frag.childNodes.length > 1) {
+      one = document.createElement("span");
+      one.className = "jgw";
+      one.appendChild(frag);
+    }
+    node.parentNode.replaceChild(one, node);
   });
 })();`;
 

@@ -19,7 +19,9 @@
 // So wherever a mark meets a character and no break mark was put between them, a word joiner (U+2060)
 // goes in: Chrome and Firefox keep the two on one line. WebKit ignores word joiners under keep-all, so in
 // WebKit startGlue() puts each run joined this way into a small <span class="jg"> (white-space: nowrap,
-// css/base.css), also for text that pages add later.
+// css/base.css), also for text that pages add later. A text node cut this way goes into one <span class="jgw">
+// as a whole, so that it stays one box: in a flex or grid container (buttons such as ［配布・集計］ are
+// inline-flex with a gap) each child is laid out on its own, and the pieces would stand apart (配布 ・集 計).
 // Copying strips the marks again (js/util.js).
 
 export const ZW = "\u200b";   // a line may break here
@@ -191,7 +193,8 @@ function glueAcross(t) {
   t.data = s.slice(1 + x.length);
 }
 
-/** Put each joined run in this text node into <span class="jg">. The text itself stays the same. */
+/** Put each joined run in this text node into <span class="jg">. The text itself stays the same, and it stays
+ *  one node: several pieces go into one <span class="jgw"> (one flex or grid item, as the text node was). */
 function glueText(t) {
   if (!t.data.includes(WJ) || !t.parentElement || t.parentElement.closest(SKIP)) return;
   if (t.data[0] === WJ) glueAcross(t);
@@ -205,7 +208,11 @@ function glueText(t) {
   }
   if (!parts) return;
   if (last < s.length) parts.push(s.slice(last));
-  t.replaceWith(...parts);
+  if (parts.length === 1) return t.replaceWith(parts[0]);
+  const whole = document.createElement("span");
+  whole.className = "jgw";
+  whole.append(...parts);
+  t.replaceWith(whole);
 }
 
 function glueTree(n) {
