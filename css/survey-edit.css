@@ -139,6 +139,18 @@ html.sve-modal-open { overflow: hidden; }
 .sve-saved .btn { min-height: 2.2rem; padding: 0.2rem 0.7rem; font-size: var(--step--1); }
 .sve-saved li > input[type="text"] { flex: 1 1 12em; width: auto; min-height: 2.5rem; }
 .sve-saved .confirm { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+.sve-moverow select { flex: 1 1 10em; width: auto; min-width: 0; min-height: 2.3rem; }
+/* The subjects (科目): which one the list shows, its count, and add / rename / delete */
+.sve-subj { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; padding-inline: 0.4rem; }
+.sve-subj-pick { display: flex; align-items: center; gap: 0.5rem; flex: 1 1 14rem; min-width: 0; }
+.sve-subj-l { font-size: var(--step--1); color: var(--muted); white-space: nowrap; }
+.sve-subj-pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: 2.3rem; }
+.sve-subj-none { margin: 0; flex: 1 1 14rem; }
+.sve-subj-acts { gap: 0.3rem; }
+.sve-subj-acts .btn { min-height: 2.1rem; padding: 0.15rem 0.6rem; font-size: var(--step--1); }
+.sve-subj-edit, .sve-subj .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; flex: 1 1 100%; }
+.sve-subj-edit input { flex: 1 1 12em; width: auto; min-height: 2.4rem; }
+.sve-subj-edit .btn, .sve-subj .confirm .btn { min-height: 2.2rem; padding: 0.2rem 0.7rem; font-size: var(--step--1); }
 
 /* The tabs: a pill segment in the middle, the state of the check at the right */
 .sve-tabbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.5rem; }
@@ -563,7 +575,7 @@ html.sve-modal-open { overflow: hidden; }
 .sve-csvfile { display: flex; flex-direction: column; gap: 0.5rem; padding-top: 0.8rem; border-top: 1px solid var(--sve-card-line); }
 .sve-csvhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.8rem; }
 .sve-csvhead .btn.quiet { margin-left: auto; min-height: 2rem; padding-block: 0; font-size: var(--step--1); }
-.sve-csvname { max-width: 30rem; }
+.sve-csvname, .sve-csvsheet { max-width: 30rem; }
 .sve-csvtable { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
 .sve-csvtable th { text-align: left; padding: 0.45rem 0.55rem; background: var(--sve-field); color: var(--muted); font-weight: 700; white-space: nowrap; border-bottom: 1px solid var(--sve-card-line); }
 .sve-csvtable td { padding: 0.45rem 0.55rem; vertical-align: top; border-bottom: 1px solid var(--hair); }

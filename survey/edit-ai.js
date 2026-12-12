@@ -199,7 +199,8 @@ export function initAi(ctx, sets) {
           } }, t(A.showPrompt ? "sve.ai.hidePrompt" : "sve.ai.showPrompt")),
           // The guide's address on this site (lenient.js GUIDE_URL); the copy next to this page until that has loaded.
           el("a", { class: "btn quiet", href: (A.mods && A.mods.lenient.GUIDE_URL) || "ai-guide.md", target: "_blank", rel: "noopener", "data-testid": "ai-guide" }, t("sve.ai.guide"))),
-        A.showPrompt ? el("pre", { class: "sve-pre", tabindex: "0", "data-testid": "ai-prompt" }, ptext || t("sve.ai.noModule")) : null),
+        A.showPrompt ? el("pre", { class: "sve-pre", tabindex: "0", "data-testid": "ai-prompt" }, ptext || t("sve.ai.noModule")) : null,
+        el("p", { class: "hint", "data-testid": "ai-agent-note" }, t("sve.ai.agentNote"))),
       el("section", { class: "sve-bsec", "aria-labelledby": "aiPasteH" },
         el("h3", { id: "aiPasteH", class: "sve-dlg-h3" }, t("sve.ai.step2")),
         el("p", { class: "hint" }, t("sve.ai.step2Note")),
@@ -237,13 +238,21 @@ export function initAi(ctx, sets) {
     if (f) { const n = dlg.querySelector(f); if (n) n.focus(); }
   }
 
-  function open({ from = null } = {}) {
+  /** Open the dialog. text: a survey that came another way (a link with #import=…, survey/agent.js): it is
+   *  pasted and read at once, with `note` said above the result. */
+  function open({ from = null, text = null, note = "" } = {}) {
     const was = dlg.open || dlg.hasAttribute("open");
     if (!was) { openDialog(dlg, { from }); A.msg = null; A.savedSet = ""; }
+    if (typeof text === "string") Object.assign(A, { text, result: null, error: null, saving: false });
     render();
     if (!was) openDialog(dlg, { focus: "[data-testid=ai-copy-prompt]" });
     // Ready by the time the prompt is copied; the guide's link gets its address then.
     if (!A.mods) load().then(() => { if (dlg.open) { const a = dlg.querySelector("[data-testid=ai-guide]"); if (a) a.href = A.mods.lenient.GUIDE_URL || a.href; } }, () => {});
+    if (typeof text === "string") {
+      read().then(() => {
+        if (note && A.result) { A.msg = { text: note }; A.focus = "[data-testid=ai-preview] h3"; render(); }
+      });
+    }
   }
 
   return { open, render };

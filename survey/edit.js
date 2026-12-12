@@ -8,9 +8,9 @@
 //                   out (period, class name, language of the student page)
 //   プレビュー・配布  the check before handing out, the student page in a new tab, and the button that makes the
 //                   link and QR code
-// Dialogs (survey/edit-*.js): 構成から作る (presets and a builder), テンプレートセット, Google Forms CSV files,
-// and AI answers. The modules that read CSV files and AI answers (csv-import.js, lenient.js, ai-prompt.js) load
-// when their dialog opens, so that the editor works without them.
+// Dialogs (survey/edit-*.js): 構成から作る (presets and a builder), テンプレートセット, Google Forms results (CSV,
+// Excel, ZIP), and AI answers. The modules that read those files and AI answers (csv-import.js, xlsx-read.js,
+// lenient.js, ai-prompt.js) load when they are needed, so that the editor works without them.
 //
 // Kept in this browser (localStorage):
 //   pc.survey.draft    the draft, saved shortly after every change:
@@ -19,7 +19,8 @@
 //                      to tell whether it changed since; bulk: the visibility chosen for all questions;
 //                      prov: items whose title is still a provisional one (selected when entered, so typing
 //                      replaces it; "form" for the survey title); dist: { days, title, lang } for handing out.
-//   pc.survey.saved    named copies, up to 20: [{ id, title, saved_at, form }]
+//   pc.survey.library  named copies by subject (科目), up to 20 in each subject (survey/saved.js; the list of
+//                      older pages, pc.survey.saved, is taken into it once)
 //   pc.survey.sets     template sets (survey/sets.js)
 //   pc.survey.preview  the form that the student page shows with ?preview=1 (nothing is sent anywhere)
 // Files: ファイルに保存 writes one HTML file (survey/keepfile.js) that reads and prints well and carries the draft;
@@ -50,7 +51,13 @@ import { initBuild } from "./edit-build.js";
 import { initSets } from "./edit-sets.js";
 import { initCsv } from "./edit-csv.js";
 import { initAi } from "./edit-ai.js";
+import { initAgent, importPayload } from "./agent.js";
 import { closeDialog, setFocusFallback } from "./dialogs.js";
+import {
+  LIB_KEY, OLD_KEY, PER_SUBJECT, SUBJECTS_MAX, readLibrary, writeLibrary, removeOld, memoryStorage, countIn, surveysIn,
+  findSubject, findSurvey, subjectNamed, addSubject, currentSubject, renameSubject, removeSubject, putSurvey, moveSurvey,
+  renameSurvey, removeSurvey,
+} from "./saved.js";
 import jaWords from "./i18n/edit.ja.js";
 import enWords from "./i18n/edit.en.js";
 
@@ -58,9 +65,7 @@ addSurveyWords();
 addPageWords("sve.", jaWords, enWords);
 
 const DRAFT = "pc.survey.draft";
-const SAVED = "pc.survey.saved";
 const PREVIEW = "pc.survey.preview";
-const SAVED_MAX = 20;
 const FILE_MAX = 5_000_000;                          // bytes: a saved file is far smaller (the form twice, < 100 KB)
 const ID_RE = /^[a-z0-9]{1,8}$/;
 const RESERVED = new Set(["next", "submit", "form"]); // jump targets and the "whole form" of FormError: never item ids
@@ -109,6 +114,9 @@ const S = {
   panel: "",             // the open toolbar panel: "open" | ""
   renaming: "",          // the saved copy whose name is being edited
   deleting: "",          // the saved copy waiting for "delete?" to be answered
+  moving: "",            // the saved copy whose new subject is being chosen
+  subjView: "",          // the subject shown in the panel (new copies go there)
+  subjMode: "",          // what is being done to that subject: "add" (a new one) | "rename" | "delete" | ""
   busy: false,           // handing out
 };
 
@@ -266,7 +274,7 @@ function readDraft() {
   const raw = isObj(d) ? (isObj(d.form) ? d.form : Array.isArray(d.items) ? d : null) : null;
   if (!raw) return false;
   S.form = normalize(raw).form;
-  S.savedId = typeof d.savedId === "string" && savedList().some(e => e.id === d.savedId) ? d.savedId : "";
+  S.savedId = typeof d.savedId === "string" && findSurvey(readLib(), d.savedId) ? d.savedId : "";
   S.base = typeof d.base === "string" ? d.base : "";
   S.bulk = VIS.includes(d.bulk) ? d.bulk : "";
   S.savedAt = Number(d.at) || 0;
@@ -579,8 +587,8 @@ function renderStructure() {
 function renderDraftState() {
   const box = $("#draftState");
   box.textContent = S.savedAt ? t("sve.draft.auto", { time: fmtTime(S.savedAt) }) : "";
-  const e = savedEntry(S.savedId);
-  box.title = e ? p(JSON.stringify(S.form) === S.base ? "sve.draft.of" : "sve.draft.ofChanged", { title: e.title }) : "";
+  const lib = readLib(), e = findSurvey(lib, S.savedId), sub = e && findSubject(lib, e.subject);
+  box.title = e ? p(JSON.stringify(S.form) === S.base ? "sve.draft.of" : "sve.draft.ofChanged", { title: e.title, subject: sub ? sub.name : "" }) : "";
 }
 
 const setValue = (input, v) => { if (input.value !== v) input.value = v; };
@@ -1819,11 +1827,21 @@ function togglePanel(name) {
   if (was) return;
   const [btn, box] = PANEL[name];
   S.panel = name;
-  S.renaming = S.deleting = "";
+  S.renaming = S.deleting = S.moving = S.subjMode = "";
+  S.subjView = viewSubject();
   renderSaved();
   $(box).hidden = false;
+  placePanel($(box));
   $(btn).setAttribute("aria-expanded", "true");
   $(box + " button").focus();
+}
+/** The panel hangs from its button; where the button is far to the right (phones, English words), it moves left
+ *  so that it stays on the screen (16 px from each side at most). */
+function placePanel(box) {
+  box.style.left = "";
+  const r = box.getBoundingClientRect(), room = document.documentElement.clientWidth - 16;
+  const over = r.right - room;
+  if (over > 0) box.style.left = `${-Math.min(over, Math.max(0, r.left - 16))}px`;
 }
 function closePanels(refocus = false) {
   if (!S.panel) return;
@@ -1933,47 +1951,207 @@ function appendItems(raw, { quiz = false, msg = "", title = "" } = {}) {
   return add.length;
 }
 
-// ---- saved copies (this browser)
+// ---- saved copies (this browser), by subject (survey/saved.js)
 
-function savedList() {
-  const a = store.get(SAVED, []);
-  return Array.isArray(a) ? a.filter(e => isObj(e) && typeof e.id === "string" && isObj(e.form)) : [];
+// localStorage, or storage that forgets on reload where the browser blocks it
+const LS = (() => {
+  try { const s = globalThis.localStorage; s.getItem(LIB_KEY); return s; } catch { return memoryStorage(); }
+})();
+let libCache = null;
+let saveWhy = "";      // why the last saveToList failed: "subjects_full" | "subject_full" | "no_room"
+/** The library: read once (the list of older pages taken in), then kept until it is written or another tab
+ *  changes it. Callers may change it in place and then write it; whatever is not written is read again. */
+function readLib() {
+  if (libCache) return libCache;
+  const { lib, migrated } = readLibrary(LS, { firstName: p("sve.subj.first") });
+  if (migrated && writeLibrary(lib, LS)) removeOld(LS);
+  return (libCache = lib);
 }
-const savedEntry = id => (id ? savedList().find(e => e.id === id) || null : null);
+/** Store the library; false when the browser refuses (it is read again then, as it was). */
+function writeLib(lib) {
+  const ok = writeLibrary(lib, LS);
+  libCache = null;
+  return ok;
+}
+const forgetLib = () => { libCache = null; };
+const savedEntry = id => findSurvey(readLib(), id);
+/** The subject shown when the panel opens: the one of the draft's saved copy, else the one chosen last. */
+function viewSubject() {
+  const lib = readLib(), e = findSurvey(lib, S.savedId);
+  return (e && e.subject) || (findSubject(lib, lib.current) || lib.subjects[0] || {}).id || "";
+}
 
-/** Save the draft as a named copy (over the copy it belongs to, unless asNew). False when the list is full. */
-function saveToList({ asNew = false } = {}) {
-  const list = savedList();
-  let e = asNew ? null : list.find(x => x.id === S.savedId) || null;
-  const over = !!e;
-  if (e) {
-    e.form = clone(S.form);
-    e.saved_at = Date.now();
-  } else {
-    if (list.length >= SAVED_MAX) {
-      notify(t("sve.saved.full", { max: SAVED_MAX }), { error: true });
-      if (S.panel !== "open") togglePanel("open");
-      return false;
-    }
-    e = { id: newId(new Set(list.map(x => x.id)), 6), title: cleanName(S.form.title) || p("sve.untitled"), saved_at: Date.now(), form: clone(S.form) };
-    list.unshift(e);
+/**
+ * Save the draft as a named copy: over the copy it belongs to (unless asNew), else into `subject` (an id),
+ * the subject shown in the panel, or the one chosen last (「科目 1」 is made when there is none yet).
+ * False when it could not be saved: the message says why.
+ */
+function saveToList({ asNew = false, subject = "" } = {}) {
+  const lib = readLib();
+  const e = asNew ? null : findSurvey(lib, S.savedId);
+  let sid = "";
+  if (!e) {
+    const pick = findSubject(lib, subject) || findSubject(lib, S.subjView);
+    const r = pick ? { ok: true, subject: pick } : currentSubject(lib, p("sve.subj.first"));
+    if (!r.ok) { forgetLib(); saveWhy = "subjects_full"; notify(t("sve.subj.full", { max: SUBJECTS_MAX }), { error: true }); return false; }
+    sid = r.subject.id;
   }
-  store.set(SAVED, list);
-  S.savedId = e.id;
+  const r = putSurvey(lib, { id: e ? e.id : "", subject: sid, title: cleanName(S.form.title) || p("sve.untitled"), form: clone(S.form) });
+  if (!r.ok) {
+    forgetLib();
+    saveWhy = r.code;
+    if (r.code === "subject_full") notify(t("sve.saved.full", { subject: r.subject.name, max: r.max }), { error: true });
+    if (S.panel !== "open") togglePanel("open");
+    return false;
+  }
+  const { id, title, subject: inSid } = r.entry;
+  if (!writeLib(lib)) { saveWhy = "no_room"; notify(t("sve.saved.noRoom"), { error: true }); return false; }
+  const sub = findSubject(readLib(), inSid);
+  S.savedId = id;
+  S.subjView = inSid;
   S.base = JSON.stringify(S.form);
   persist();
   if (S.panel === "open") renderSaved();
-  notify(t(over ? "sve.saved.overwritten" : "sve.saved.done", { title: e.title }));
+  notify(t(r.over ? "sve.saved.overwritten" : "sve.saved.done", { title, subject: sub ? sub.name : "" }));
   return true;
 }
 
 function renderSaved() {
-  const list = savedList(), e = savedEntry(S.savedId);
-  $("#savedHead").textContent = t("sve.saved.head", { n: list.length, max: SAVED_MAX });
-  $("#saveBtn").textContent = e ? t("sve.saved.overwrite", { title: e.title }) : t("sve.saved.save");
+  const lib = readLib();
+  if (!findSubject(lib, S.subjView)) S.subjView = viewSubject();
+  const sub = findSubject(lib, S.subjView), e = findSurvey(lib, S.savedId);
+  $("#savedHead").textContent = t("sve.saved.head");
+  renderSubjects(lib, sub);
+  $("#saveBtn").textContent = e ? t("sve.saved.overwrite", { title: e.title })
+    : sub ? t("sve.saved.saveTo", { subject: sub.name }) : t("sve.saved.save");
   $("#saveAsBtn").hidden = !e;
+  const list = sub ? surveysIn(lib, sub.id) : [];
+  $("#savedEmpty").textContent = t(lib.subjects.length ? "sve.saved.emptySubj" : "sve.saved.empty");
   $("#savedEmpty").hidden = list.length > 0;
-  $("#savedList").replaceChildren(...list.map(savedRow));
+  $("#savedList").replaceChildren(...list.map(x => savedRow(x, lib)));
+}
+
+const focusIn = (box, sel) => { const n = $(`${box} ${sel}`) || $(`${box} button`); if (n) n.focus(); };
+
+/** The line with the subjects: a choice of subject with its count, and add / rename / delete. */
+function renderSubjects(lib, sub) {
+  const bar = $("#subjBar");
+  const mode = S.subjMode;
+  if (mode === "add" || (mode === "rename" && sub)) {
+    const inp = el("input", {
+      type: "text", maxlength: 80, value: mode === "rename" ? sub.name : "", placeholder: p("sve.subj.addPh"),
+      "aria-label": p(mode === "add" ? "sve.subj.addLabel" : "sve.subj.renameLabel"), "data-testid": "subject-name",
+    });
+    const ok = () => (mode === "add" ? addSubjectNamed(inp.value) : renameSubjectTo(sub.id, inp.value));
+    const stop = () => { S.subjMode = ""; renderSaved(); focusIn("#subjBar", `[data-testid=subject-${mode}]`); };
+    inp.addEventListener("keydown", ev => {
+      if (ev.isComposing || ev.keyCode === 229) return;
+      if (ev.key === "Enter") { ev.preventDefault(); ok(); }
+      else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); stop(); }
+    });
+    bar.replaceChildren(el("div", { class: "sve-subj-edit" }, inp,
+      el("button", { type: "button", class: "btn tint", "data-testid": "subject-ok", onclick: ok }, t(mode === "add" ? "sve.subj.addOk" : "sve.subj.renameOk")),
+      el("button", { type: "button", class: "btn", onclick: stop }, t("share.cancel"))));
+    return;
+  }
+  if (mode === "delete" && sub) {
+    const n = countIn(lib, sub.id);
+    bar.replaceChildren(el("div", { class: "confirm" },
+      el("span", {}, n ? t("sve.subj.askDelete", { name: sub.name, n }) : t("sve.subj.askDeleteEmpty", { name: sub.name })),
+      el("button", { type: "button", class: "btn danger solid", "data-testid": "subject-delete-ok", onclick: () => removeSubjectNow(sub.id) }, t("sve.saved.delete")),
+      el("button", { type: "button", class: "btn sve-cancel", onclick: () => { S.subjMode = ""; renderSaved(); focusIn("#subjBar", "[data-testid=subject-delete]"); } }, t("share.cancel"))));
+    return;
+  }
+  S.subjMode = "";
+  let pick;
+  if (lib.subjects.length) {
+    const sel = el("select", { id: "subjSel", "data-testid": "subject-select" },
+      lib.subjects.map(s => el("option", { value: s.id, selected: !!sub && s.id === sub.id }, p("sve.subj.option", { name: s.name, n: countIn(lib, s.id), max: PER_SUBJECT }))));
+    sel.addEventListener("change", () => {
+      S.subjView = sel.value;
+      S.renaming = S.deleting = S.moving = "";
+      const l = readLib();
+      if (findSubject(l, sel.value)) { l.current = sel.value; writeLib(l); }   // the choice is kept for next time
+      renderSaved();
+      focusIn("#subjBar", "[data-testid=subject-select]");
+    });
+    pick = el("label", { class: "sve-subj-pick" }, el("span", { class: "sve-subj-l" }, t("sve.subj.label")), sel);
+  } else {
+    pick = el("p", { class: "hint sve-subj-none" }, t("sve.subj.none", { name: p("sve.subj.first") }));
+  }
+  bar.replaceChildren(pick, el("div", { class: "row sve-subj-acts" },
+    el("button", {
+      type: "button", class: "btn quiet", "data-testid": "subject-add", disabled: lib.subjects.length >= SUBJECTS_MAX,
+      title: lib.subjects.length >= SUBJECTS_MAX ? p("sve.subj.full", { max: SUBJECTS_MAX }) : null,
+      onclick: () => { S.subjMode = "add"; renderSaved(); focusIn("#subjBar", "input"); },
+    }, t("sve.subj.add")),
+    sub ? el("button", {
+      type: "button", class: "btn quiet", "data-testid": "subject-rename", "aria-label": p("sve.subj.renameOf", { name: sub.name }),
+      onclick: () => { S.subjMode = "rename"; renderSaved(); const i = $("#subjBar input"); if (i) { i.focus(); i.select(); } },
+    }, t("sve.subj.rename")) : null,
+    sub ? el("button", {
+      type: "button", class: "btn quiet danger", "data-testid": "subject-delete", "aria-label": p("sve.subj.deleteOf", { name: sub.name }),
+      onclick: () => { S.subjMode = "delete"; renderSaved(); focusIn("#subjBar", ".sve-cancel"); },
+    }, t("sve.subj.delete")) : null));
+}
+
+function addSubjectNamed(name) {
+  const lib = readLib();
+  const r = addSubject(lib, name);
+  if (!r.ok && r.code === "exists") {
+    // That subject is there already: show it
+    Object.assign(S, { subjMode: "", subjView: r.subject.id, renaming: "", deleting: "", moving: "" });
+    lib.current = r.subject.id;
+    writeLib(lib);
+    renderSaved();
+    notify(t("sve.subj.exists", { name: r.subject.name }));
+    focusIn("#subjBar", "[data-testid=subject-select]");
+    return;
+  }
+  if (!r.ok) {
+    forgetLib();
+    notify(t(r.code === "empty" ? "sve.subj.empty" : "sve.subj.full", { max: SUBJECTS_MAX }), { error: true });
+    focusIn("#subjBar", "input");
+    return;
+  }
+  const { id, name: made } = r.subject;
+  if (!writeLib(lib)) { notify(t("sve.saved.noRoom"), { error: true }); return; }
+  Object.assign(S, { subjMode: "", subjView: id, renaming: "", deleting: "", moving: "" });
+  renderSaved();
+  notify(t("sve.subj.added", { name: made }));
+  focusIn("#subjBar", "[data-testid=subject-select]");
+}
+
+function renameSubjectTo(sid, name) {
+  const lib = readLib();
+  const r = renameSubject(lib, sid, name);
+  if (!r.ok) {
+    forgetLib();
+    if (r.code === "empty") { notify(t("sve.subj.empty"), { error: true }); focusIn("#subjBar", "input"); }
+    return;
+  }
+  if (!writeLib(lib)) { notify(t("sve.saved.noRoom"), { error: true }); return; }
+  S.subjMode = "";
+  renderSaved();
+  renderDraftState();
+  focusIn("#subjBar", "[data-testid=subject-rename]");
+}
+
+/** A subject and every survey saved in it (asked first). The draft stays, but no longer belongs to a saved copy. */
+function removeSubjectNow(sid) {
+  const lib = readLib(), sub = findSubject(lib, sid);
+  if (!sub) return;
+  const name = sub.name, mine = findSurvey(lib, S.savedId);
+  const draftThere = !!mine && mine.subject === sid;
+  removeSubject(lib, sid);
+  if (!writeLib(lib)) { notify(t("sve.saved.noRoom"), { error: true }); return; }
+  if (draftThere) { S.savedId = ""; S.base = ""; persist(); }
+  S.subjMode = "";
+  S.subjView = viewSubject();
+  renderSaved();
+  renderDraftState();
+  notify(t("sve.subj.deleted", { name }));
+  focusIn("#subjBar", "[data-testid=subject-select]");
 }
 
 const savedRowEl = id => $$("#savedList li").find(li => li.dataset.id === id) || null;
@@ -1982,7 +2160,7 @@ function focusSaved(id, sel) {
   if (n) n.focus();
 }
 
-function savedRow(e) {
+function savedRow(e, lib) {
   const li = el("li", { dataset: { id: e.id } });
   if (S.renaming === e.id) {
     const inp = el("input", { type: "text", value: e.title, maxlength: 80, "aria-label": p("sve.saved.renameLabel") });
@@ -2005,6 +2183,21 @@ function savedRow(e) {
       el("button", { type: "button", class: "btn sve-cancel", onclick: () => { S.deleting = ""; renderSaved(); focusSaved(e.id, ".sve-del"); } }, t("share.cancel"))));
     return li;
   }
+  if (S.moving === e.id) {
+    const others = lib.subjects.filter(s => s.id !== e.subject);
+    const room = s => countIn(lib, s.id) < PER_SUBJECT;
+    const sel = el("select", { "aria-label": p("sve.saved.moveTo"), "data-testid": "saved-move-to" },
+      others.map(s => el("option", { value: s.id, disabled: !room(s) }, p("sve.subj.option", { name: s.name, n: countIn(lib, s.id), max: PER_SUBJECT }))));
+    const first = others.find(room);
+    if (first) sel.value = first.id;
+    const stop = () => { S.moving = ""; renderSaved(); focusSaved(e.id, ".sve-move"); };
+    sel.addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); stop(); } });
+    li.append(el("div", { class: "confirm sve-moverow" },
+      el("span", {}, t("sve.saved.moveTo")), sel,
+      el("button", { type: "button", class: "btn tint", "data-testid": "saved-move-ok", disabled: !first, onclick: () => moveSaved(e.id, sel.value) }, t("sve.saved.moveOk")),
+      el("button", { type: "button", class: "btn sve-cancel", onclick: stop }, t("share.cancel"))));
+    return li;
+  }
   const n = Array.isArray(e.form.items) ? e.form.items.filter(x => isObj(x) && TYPES.includes(x.type)).length : 0;
   const what = e.title || p("sve.untitled");
   li.append(
@@ -2017,17 +2210,20 @@ function savedRow(e) {
       el("button", {
         type: "button", class: "btn sve-ren", "aria-label": p("sve.saved.renameOf", { title: what }),
         onclick: () => {
-          S.renaming = e.id;
-          S.deleting = "";
+          Object.assign(S, { renaming: e.id, deleting: "", moving: "" });
           renderSaved();
           const inp = savedRowEl(e.id).querySelector("input");
           inp.focus();
           inp.select();
         },
       }, t("sve.saved.rename")),
+      lib.subjects.length > 1 ? el("button", {
+        type: "button", class: "btn sve-move", "aria-label": p("sve.saved.moveOf", { title: what }), "data-testid": "saved-move",
+        onclick: () => { Object.assign(S, { moving: e.id, renaming: "", deleting: "" }); renderSaved(); focusSaved(e.id, "select"); },
+      }, t("sve.saved.move")) : null,
       el("button", {
         type: "button", class: "btn danger sve-del", "aria-label": p("sve.saved.deleteOf", { title: what }),
-        onclick: () => { S.deleting = e.id; S.renaming = ""; renderSaved(); focusSaved(e.id, ".sve-cancel"); },
+        onclick: () => { Object.assign(S, { deleting: e.id, renaming: "", moving: "" }); renderSaved(); focusSaved(e.id, ".sve-cancel"); },
       }, t("sve.saved.delete"))));
   return li;
 }
@@ -2035,21 +2231,41 @@ function savedRow(e) {
 function openSaved(id) {
   const e = savedEntry(id);
   if (!e) return;
+  const form = normalize(clone(e.form)).form, title = e.title;   // a copy: the draft never shares the stored form
   closePanels();
-  replaceDraft(() => setDraft(normalize(e.form).form, { savedId: e.id, msg: t("sve.saved.opened", { title: e.title }) }));
+  replaceDraft(() => setDraft(form, { savedId: id, msg: t("sve.saved.opened", { title }) }));
 }
 
 function renameSaved(id, name) {
-  const list = savedList(), e = list.find(x => x.id === id), title = cleanName(name);
-  if (e && title) { e.title = title; store.set(SAVED, list); }
+  const lib = readLib();
+  if (!renameSurvey(lib, id, name)) forgetLib();
+  else if (!writeLib(lib)) notify(t("sve.saved.noRoom"), { error: true });
   S.renaming = "";
   renderSaved();
   renderDraftState();
   focusSaved(id, ".sve-ren");
 }
 
+function moveSaved(id, sid) {
+  const lib = readLib();
+  const r = moveSurvey(lib, id, sid);
+  if (!r.ok) {
+    forgetLib();
+    if (r.code === "subject_full") notify(t("sve.saved.moveFull", { subject: r.subject.name, max: r.max }), { error: true });
+    return;
+  }
+  const title = r.entry.title, name = r.subject.name;
+  if (!writeLib(lib)) { notify(t("sve.saved.noRoom"), { error: true }); return; }
+  S.moving = "";
+  renderSaved();
+  renderDraftState();
+  notify(t("sve.saved.moved", { title, subject: name }));
+  ($("#savedList .sve-open") || $("#subjSel") || $("#saveBtn")).focus();
+}
+
 function deleteSaved(id) {
-  store.set(SAVED, savedList().filter(x => x.id !== id));
+  const lib = readLib();
+  if (removeSurvey(lib, id)) writeLib(lib); else forgetLib();
   if (S.savedId === id) {
     // The draft stays, but its saved copy is gone: replacing it now would lose the work, so ask then.
     S.savedId = "";
@@ -2077,6 +2293,7 @@ function saveFile() {
   const name = keepFileName(S.form.title, at, p("sve.file.defaultName"));
   saveBlob(new Blob([html], { type: "text/html;charset=utf-8" }), name);
   notify(DEMO ? t("demo.saveNote") : t("sve.file.saved"));
+  return name;
 }
 
 /** A template set as one printable HTML file (survey/keepfile.js), which 開く・取り込む reads back. */
@@ -2105,7 +2322,12 @@ const closeDialogs = (keep = null) => { for (const d of $$("dialog[open]")) if (
 async function openFile(file) {
   closePanels();
   if (!file) return;
-  if (/\.csv$/i.test(String(file.name || "")) || file.type === "text/csv") { closeDialogs($("#dlgCsv")); csv.open({ files: [file] }); return; }
+  // Results files of Google Forms (CSV, the ZIP it downloads them in, an Excel workbook) go to their dialog.
+  if (/\.(?:csv|xlsx|zip)$/i.test(String(file.name || "")) || /^(?:text\/csv|application\/(?:zip|x-zip-compressed|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet))$/.test(file.type)) {
+    closeDialogs($("#dlgCsv"));
+    csv.open({ files: [file] });
+    return;
+  }
   if (file.size > FILE_MAX) { fileError(t("sve.file.big")); return; }
   let text;
   try { text = await file.text(); } catch { fileError(t("sve.file.read")); return; }
@@ -2174,6 +2396,13 @@ async function copyFromSession(raw) {
 }
 
 function readHash() {
+  // A survey in the address (#import=…, survey/agent.js): into the AI dialog, where the teacher checks it.
+  const payload = importPayload(location.hash);
+  if (payload) {
+    history.replaceState(null, "", location.pathname + location.search);   // once only; the address lets it go
+    agent.fromLink(payload);
+    return;
+  }
   const from = param("from");
   if (from == null) return;
   // Once only: a reload must not copy it again.
@@ -2294,6 +2523,90 @@ const build = initBuild(ctx, sets);
 const csv = initCsv(ctx, sets);
 const ai = initAi(ctx, sets);
 const fromPanel = open => () => { closePanels(); closeMenus(); open(); };
+
+// ---------------------------------------------------------------- AI agents (survey/agent.js)
+
+function savedInfo() {
+  const lib = readLib(), e = findSurvey(lib, S.savedId), sub = e && findSubject(lib, e.subject);
+  return e ? { id: e.id, title: e.title, subject: sub ? sub.name : "" } : null;
+}
+const questionCount = form => (Array.isArray(form && form.items) ? form.items.filter(x => isObj(x) && isQ(x)).length : 0);
+function libraryForAgent() {
+  const lib = readLib();
+  return {
+    perSubject: PER_SUBJECT, subjectsMax: SUBJECTS_MAX,
+    subjects: lib.subjects.map(s => ({
+      id: s.id, name: s.name, current: s.id === lib.current, count: countIn(lib, s.id),
+      surveys: surveysIn(lib, s.id).map(e => ({ id: e.id, title: e.title, savedAt: new Date(e.saved_at).toISOString(), questions: questionCount(e.form), open: e.id === S.savedId })),
+    })),
+  };
+}
+/** Save for an agent: under the subject of that name (made when there is none), as saveToList does. */
+function saveForAgent({ subject = "", asNew = false } = {}) {
+  let sid = "";
+  if (subject.trim()) {
+    const lib = readLib(), named = subjectNamed(lib, subject);
+    if (named) sid = named.id;
+    else {
+      const r = addSubject(lib, subject);
+      if (!r.ok) { forgetLib(); return { ok: false, code: r.code, message: plain(t(r.code === "empty" ? "sve.subj.empty" : "sve.subj.full", { max: SUBJECTS_MAX })) }; }
+      sid = r.subject.id;
+      if (!writeLib(lib)) return { ok: false, code: "no_room", message: plain(t("sve.saved.noRoom")) };
+    }
+    const mine = findSurvey(readLib(), S.savedId);
+    if (mine && mine.subject !== sid) asNew = true;     // a copy goes to the subject asked for
+  }
+  saveWhy = "";
+  if (!saveToList({ asNew, subject: sid })) {
+    const msg = { subject_full: "sve.saved.full", subjects_full: "sve.subj.full", no_room: "sve.saved.noRoom" }[saveWhy];
+    const lib = readLib(), sub = findSubject(lib, sid) || findSubject(lib, S.subjView);
+    return { ok: false, code: saveWhy || "not_saved", message: msg ? plain(t(msg, { subject: sub ? sub.name : "", max: saveWhy === "subjects_full" ? SUBJECTS_MAX : PER_SUBJECT })) : "" };
+  }
+  const lib = readLib(), e = findSurvey(lib, S.savedId);
+  return { ok: true, ...savedInfo(), count: e ? countIn(lib, e.subject) : 0, max: PER_SUBJECT };
+}
+function openForAgent(id, { force = false } = {}) {
+  const e = savedEntry(id);
+  if (!e) return { ok: false, code: "not_found" };
+  if (isDirty() && !force) return { ok: false, code: "unsaved_changes", message: plain(t("sve.agent.unsaved")) };
+  const form = normalize(clone(e.form)).form, title = e.title;
+  closePanels();
+  setDraft(form, { savedId: id, msg: t("sve.saved.opened", { title }) });
+  return { ok: true, id, title };
+}
+const TAB_OF = { questions: "q", settings: "s", preview: "d" };
+const agent = initAgent({
+  lang: () => lang(),
+  words: (k, v) => plain(t(k, v)),
+  guideUrl: new URL("ai-guide.md", import.meta.url).href,
+  editorUrl: () => location.href.split("#")[0],
+  isQuestion: isQ,
+  draft: () => S.form,
+  dirty: () => isDirty(),
+  problems: () => { runCheck(); return S.problems.map(pr => ({ item: pr.at, code: pr.code, message: plain(problemLine(pr)) })); },
+  bytes: () => formBytes(S.form),
+  maxBytes: LIMITS.formBytes,
+  itemsMax: LIMITS.items,
+  itemsLeft: () => Math.max(0, LIMITS.items - S.form.items.length),
+  savedInfo,
+  replaceForm: (form, msg) => { closePanels(); closeMenus(); setDraft(normalize(form).form, { msg }); },
+  appendItems: (items, o) => { closePanels(); closeMenus(); return appendItems(items, o); },
+  addSet: (name, templates) => sets.addSet(name, templates),
+  library: libraryForAgent,
+  saveToBrowser: saveForAgent,
+  openSaved: openForAgent,
+  saveFile: () => saveFile(),
+  showTab: name => {
+    const k = TAB_OF[name];
+    if (!k) return false;
+    closePanels();
+    closeMenus();
+    setTab(k);
+    return true;
+  },
+  openAi: text => { closePanels(); closeMenus(); closeDialogs($("#dlgAi")); ai.open({ text, note: t("sve.ai.fromLink") }); },
+  notify,
+});
 setFocusFallback(() => $("#openBtn"));                   // a dialog opened from the panel gives the focus back here
 
 // ---------------------------------------------------------------- start
@@ -2411,8 +2724,18 @@ function start() {
     for (const d of [build, sets, csv, ai]) d.render();
   });
   let rz = 0;
-  addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => growAll(document), 150); });
+  addEventListener("resize", () => {
+    clearTimeout(rz);
+    rz = setTimeout(() => { growAll(document); if (S.panel) placePanel($(PANEL[S.panel][1])); }, 150);
+  });
   addEventListener("pagehide", flush);
+  // Saved in another tab of this site: read the library again.
+  addEventListener("storage", e => {
+    if (e.key !== LIB_KEY && e.key !== OLD_KEY && e.key !== null) return;
+    forgetLib();
+    if (S.panel === "open") renderSaved();
+    renderDraftState();
+  });
   document.addEventListener("visibilitychange", () => { if (document.hidden) { flush(); stopTones(); } });
 }
 

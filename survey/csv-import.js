@@ -8,7 +8,8 @@
 //   inferColumns(table, { lang })            → { columns: [Column], rows }   one Column per question
 //   columnsToItems(columns, { lang, taken }) → items in the shape of js/survey/form.js
 //   csvToTemplate(table, { name, lang })     → { name, form }
-//   nameFromFile(fileName)                   → a name from a downloaded file's name ("第1回（回答）.csv" → "第1回")
+//   nameFromFile(fileName)                   → a name from a downloaded file's name ("第1回（回答）.csv" → "第1回";
+//                                              .xlsx and .zip too). Excel and ZIP files: survey/xlsx-read.js
 //
 // Column: { index, header, title, meta, metaKind, type, options?, lo?, hi?, gridBase?, gridRows?, indexes?,
 //           other?, rare?, answered, distinct, use }
@@ -384,10 +385,10 @@ export function csvToTemplate(table, { name = "", lang = "ja" } = {}) {
   return { name: cleanLine(name, NAME_MAX), form: { v: FORM_V, title, quiz: { on: false, show: "teacher" }, items } };
 }
 
-/** A name from the file's name: without the folder, ".csv", Google's "（回答）" / "(Responses)" and the sheet's
- *  " - フォームの回答 1" / " - Form Responses 1". */
+/** A name from the file's name: without the folder, ".csv" / ".xlsx" (and ".zip" around them), Google's
+ *  "（回答）" / "(Responses)" and the sheet's " - フォームの回答 1" / " - Form Responses 1". */
 export function nameFromFile(fileName) {
-  let s = String(fileName == null ? "" : fileName).replace(/^.*[\\/]/, "").replace(/\.(?:csv|tsv|txt)$/i, "");
+  let s = String(fileName == null ? "" : fileName).replace(/^.*[\\/]/, "").replace(/\.zip$/i, "").replace(/\.(?:csv|tsv|txt|xlsx)$/i, "");
   s = s.replace(/\s+-\s+(?:フォームの回答|Form [Rr]esponses)\s*\d*$/, "");
   s = s.replace(/\s*[（(](?:回答|Responses)[）)]$/, "");
   return cleanLine(s, NAME_MAX);

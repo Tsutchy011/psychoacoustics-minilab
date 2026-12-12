@@ -1,9 +1,12 @@
-// Google フォームの回答（CSV）から取り込む (survey/edit.html: 開く・取り込む): one or more results files of Google
-// Forms → questions. survey/csv-import.js reads them in this browser and guesses each column's question; a table
-// per file shows the guesses, and the teacher chooses the columns to use, their types and option candidates.
-// Columns such as the timestamp, e-mail addresses, student numbers and names are left out unless chosen.
-// The questions go after the draft's items, or into a template set (one template per file, named after it).
-// Nothing is sent anywhere, and nothing of the answers is kept: the text and the table of a file are dropped as
+// Google フォームの回答（CSV・Excel）から取り込む (survey/edit.html: 開く・取り込む): one or more results files of
+// Google Forms → questions. The files may be CSV (Google Forms: 回答をダウンロード), the ZIP file that Google Forms
+// downloads them in (the CSV files inside are read), or Excel workbooks (.xlsx, from the responses spreadsheet:
+// one table per sheet, with a choice of sheet). survey/xlsx-read.js reads ZIP and Excel files; survey/csv-import.js
+// guesses each column's question; a table per file shows the guesses, and the teacher chooses the columns to use,
+// their types and option candidates. Columns such as the timestamp, e-mail addresses, student numbers and names
+// are left out unless chosen. The questions go after the draft's items, or into a template set (one template per
+// file, named after it).
+// Nothing is sent anywhere, and nothing of the answers is kept: the text and the tables of a file are dropped as
 // soon as the columns are known (a column holds its header, counts and option candidates only).
 
 import { el } from "../js/util.js";
@@ -27,8 +30,10 @@ const textOf = list => (Array.isArray(list) ? list.map(labelOf).filter(Boolean).
 export function initCsv(ctx, sets) {
   const dlg = document.getElementById("dlgCsv");
   const C = {
-    files: [],          // [{ key, file, name, tname, encoding, rows, columns }]
+    files: [],          // [{ key, name, zip, tname, encoding, sheets: [{ name, hidden, rows, columns }], sheet, rows, columns }]
+                        // rows and columns: those of the chosen sheet (a CSV file has one)
     mod: null,          // survey/csv-import.js, once loaded
+    xmod: null,         // survey/xlsx-read.js, once an Excel or ZIP file comes
     busy: false,
     saving: false,
     save: { target: "", name: "", tname: "" },
@@ -46,6 +51,71 @@ export function initCsv(ctx, sets) {
     return C.mod;
   }
 
+  async function loadX() {
+    if (!C.xmod) {
+      try { C.xmod = await import("./xlsx-read.js"); } catch { throw Object.assign(new Error("no_module"), { code: "no_module" }); }
+    }
+    return C.xmod;
+  }
+
+  /** What the first bytes say: a ZIP file (an Excel workbook is one too), an old Excel file (or one with a
+   *  password), or text. */
+  function headKind(b) {
+    if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && (b[2] === 3 || b[2] === 5)) return "zip";
+    if (b.length >= 4 && b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) return "ole";
+    return "text";
+  }
+
+  /** One results table → what the dialog keeps of it: headers, counts and option candidates (not the rows). */
+  function sheetOf(mod, table, name = "", hidden = false) {
+    const { columns, rows } = mod.inferColumns(table, { lang: lang() });
+    return { name, hidden, rows: typeof rows === "number" ? rows : Array.isArray(rows) ? rows.length : 0, columns: columns.map(c => ({ ...c })) };
+  }
+  function fromCsvBytes(mod, bytes) {
+    const r = mod.decodeCsvBytes(bytes);
+    return { encoding: r.encoding, sheets: [sheetOf(mod, mod.parseCsv(r.text))] };
+  }
+
+  /**
+   * A chosen file → its sources: [{ name, encoding, zip?, sheets: [{ name, hidden, rows, columns }] }].
+   * A CSV file is one source with one table; an Excel workbook is one source with a table per sheet; a ZIP file
+   * (Google Forms downloads its responses so) gives a source for each CSV file in it.
+   */
+  async function sourcesOf(mod, file) {
+    if (Number(file.size) > mod.CSV_MAX) throw Object.assign(new Error("too_big"), { code: "too_big" });
+    const name = typeof file.name === "string" ? file.name : "";
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const kind = headKind(bytes);
+    if (kind === "ole") throw Object.assign(new Error("ole"), { code: "ole" });
+    if (kind === "text") return [{ name, ...fromCsvBytes(mod, bytes) }];
+    const X = await loadX();
+    if (X.isXlsx(X.listZip(bytes))) {
+      const { sheets } = await X.readXlsx(bytes);
+      return [{ name, encoding: "xlsx", sheets: sheets.map(s => sheetOf(mod, s.table, s.name, s.hidden)) }];
+    }
+    const csvs = await X.csvInZip(bytes, { max: mod.CSV_MAX, limit: FILES_MAX });
+    return csvs.map(f => ({ name: f.name, zip: name, ...fromCsvBytes(mod, f.bytes) }));
+  }
+
+  /** The sheet shown first: a visible one with the timestamp column of Google Forms, else the first visible one. */
+  function firstSheet(sheets) {
+    const i = sheets.findIndex(s => !s.hidden && s.columns.some(c => c.metaKind === "time"));
+    if (i >= 0) return i;
+    const j = sheets.findIndex(s => !s.hidden);
+    return j >= 0 ? j : 0;
+  }
+
+  function readError(e, name) {
+    const code = e && e.code;
+    if (code === "too_big") return t("sve.csv.big", { name });
+    if (code === "ole") return t("sve.csv.xls", { name });
+    if (code === "encrypted") return t("sve.csv.locked", { name });
+    if (code === "no_inflate") return t("sve.csv.noInflate", { name });
+    if (code === "no_module") return t("sve.csv.noModule");
+    if (["bad_zip", "zip64", "method", "not_xlsx"].includes(code)) return t("sve.csv.badFile", { name });
+    return t("sve.csv.bad", { name });
+  }
+
   /** Read files and add their columns (each file: read, parsed, columns guessed, then its text let go). */
   async function addFiles(list) {
     const files = [...(list || [])].filter(Boolean);
@@ -56,21 +126,22 @@ export function initCsv(ctx, sets) {
     C.msg = { text: t("sve.csv.reading") };
     render();
     const bad = [];
+    let full = false;
     for (const file of files) {
-      if (C.files.length >= FILES_MAX) { bad.push(t("sve.csv.tooMany", { max: FILES_MAX })); break; }
-      try {
-        const r = await mod.readCsvFile(file);
-        const { columns, rows } = mod.inferColumns(mod.parseCsv(r.text), { lang: lang() });
-        if (!columns.length) { bad.push(t("sve.csv.empty", { name: r.name || file.name })); continue; }
-        const name = r.name || file.name || "";
-        const tname = (typeof mod.nameFromFile === "function" ? mod.nameFromFile(name) : name.replace(/\.[a-z]+$/i, "")) || p("sve.csv.untitled");
+      if (full) break;
+      let got;
+      try { got = await sourcesOf(mod, file); } catch (e) { bad.push(readError(e, file.name || "")); continue; }
+      if (!got.length) { bad.push(t("sve.csv.zipEmpty", { name: file.name || "" })); continue; }
+      for (const src of got) {
+        if (C.files.length >= FILES_MAX) { bad.push(t("sve.csv.tooMany", { max: FILES_MAX })); full = true; break; }
+        const sheets = src.sheets.filter(s => s.columns.length);
+        if (!sheets.length) { bad.push(t("sve.csv.empty", { name: src.name || file.name || "" })); continue; }
+        const k = firstSheet(sheets);
+        const tname = (typeof mod.nameFromFile === "function" ? mod.nameFromFile(src.name) : src.name.replace(/\.[a-z]+$/i, "")) || p("sve.csv.untitled");
         C.files.push({
-          key: "f" + ++C.seq, name, tname, encoding: r.encoding,
-          rows: typeof rows === "number" ? rows : Array.isArray(rows) ? rows.length : 0,
-          columns: columns.map(c => ({ ...c })),
+          key: "f" + ++C.seq, name: src.name, zip: src.zip || "", tname, encoding: src.encoding,
+          sheets, sheet: k, rows: sheets[k].rows, columns: sheets[k].columns,
         });
-      } catch (e) {
-        bad.push(t(e && e.code === "too_big" ? "sve.csv.big" : "sve.csv.bad", { name: file.name || "" }));
       }
     }
     C.busy = false;
@@ -174,10 +245,35 @@ export function initCsv(ctx, sets) {
     return s === key ? p("sve.csv.metaKind.other") : plain(s);
   }
 
+  /** What kind of file it was: the text encoding of a CSV file, or Excel (with the sheet, when there is one). */
+  function encText(f) {
+    if (f.encoding === "xlsx") {
+      const enc = p("sve.csv.encXlsx");
+      return f.sheets.length === 1 && f.sheets[0].name ? p("sve.csv.encSheet", { enc, sheet: f.sheets[0].name }) : enc;
+    }
+    const enc = { "utf-8": "UTF-8", "utf-8-bom": p("sve.csv.bom"), shift_jis: "Shift_JIS" }[f.encoding] || String(f.encoding || "");
+    return f.zip ? p("sve.csv.inZip", { enc }) : enc;
+  }
+
+  /** The sheet of an Excel file with several (each keeps its own choices). */
+  function sheetPick(f, fi) {
+    if (!f.sheets || f.sheets.length < 2) return null;
+    const testid = `csv-sheet-${fi + 1}`;
+    const sel = el("select", { "data-testid": testid },
+      f.sheets.map((s, i) => el("option", { value: String(i), selected: i === f.sheet }, (s.name || p("sve.csv.sheetN", { n: i + 1 })) + (s.hidden ? p("sve.csv.hiddenSheet") : ""))));
+    sel.addEventListener("change", () => {
+      const i = Number(sel.value);
+      Object.assign(f, { sheet: i, rows: f.sheets[i].rows, columns: f.sheets[i].columns });
+      C.focus = `[data-testid=${testid}]`;
+      render();
+    });
+    return el("label", { class: "field sve-csvsheet" }, el("span", {}, t("sve.csv.sheet")), sel);
+  }
+
   function fileBox(f, fi) {
     const name = el("input", { type: "text", value: f.tname, maxlength: 80, "data-testid": `csv-name-${fi + 1}` });
     name.addEventListener("input", () => { f.tname = name.value.trim() || p("sve.csv.untitled"); });
-    const enc = { "utf-8": "UTF-8", "utf-8-bom": p("sve.csv.bom"), shift_jis: "Shift_JIS" }[f.encoding] || String(f.encoding || "");
+    const enc = encText(f);
     const metas = f.columns.filter(c => c.meta).length;
     return el("section", { class: "sve-csvfile", "aria-labelledby": `csvh-${f.key}`, "data-testid": `csv-file-${fi + 1}` },
       el("div", { class: "sve-csvhead" },
@@ -188,6 +284,7 @@ export function initCsv(ctx, sets) {
           C.focus = "[data-testid=csv-pick]";
           render();
         } }, t("sve.csv.remove"))),
+      sheetPick(f, fi),
       el("label", { class: "field sve-csvname" }, el("span", {}, t("sve.csv.tname")), name),
       metas ? el("p", { class: "hint" }, t("sve.csv.metaNote", { n: metas })) : null,
       el("div", { class: "tablewrap" }, el("table", { class: "sve-csvtable", "data-testid": `csv-table-${fi + 1}` },
@@ -199,7 +296,10 @@ export function initCsv(ctx, sets) {
 
   function render() {
     if (!dlg.open && !dlg.hasAttribute("open")) return;
-    const input = el("input", { type: "file", accept: ".csv,text/csv", multiple: true, hidden: true, "data-testid": "csv-input" });
+    const input = el("input", {
+      type: "file", multiple: true, hidden: true, "data-testid": "csv-input",
+      accept: ".csv,.xlsx,.zip,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip",
+    });
     input.addEventListener("change", () => {
       const list = [...(input.files || [])];
       input.value = "";

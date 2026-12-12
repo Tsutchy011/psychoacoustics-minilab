@@ -310,6 +310,62 @@
 - 表にない項目は無視され、取り込み時にその旨が表示されます。
 - この形式のほか、作成ページで保存したファイルのデータ（`items` を持つ形式）も取り込めます。
 
+## AI エージェントから直接操作する
+
+ブラウザを操作できる AI エージェントは、上の JSON を作成ページに直接取り込めます。どの方法でも、配布（リンクと QR コードの作成）と削除は教員がボタンで行います。保存していない変更がある下書きは、教員の了承を得て `force: true` を指定したときだけ置き換わります（置き換えた後も、ページの［元に戻す］で戻せます）。
+
+### 1. ページの API（`window.psychoacousticsSurvey`）
+
+作成ページを開いたブラウザでスクリプトを実行できるエージェント（ブラウザ拡張、Playwright、開発者ツールなど）は、次の関数を呼べます。どれも Promise を返します。
+
+| 関数 | 内容 |
+|---|---|
+| `help()` | 関数の一覧とガイドの URL |
+| `format({ kind, lang })` | 書き方の説明（［AI用プロンプトをコピー］と同じ文）。`kind`: `"form"` または `"set"` |
+| `getDraft()` | 編集中のアンケート（作成ページの形式）、配布できない理由（`problems`）、未保存の変更があるか（`unsaved`） |
+| `validate(survey)` | 取り込んだ場合の内容、または問題の箇所（下書きは変わりません） |
+| `load(survey, { mode, force })` | 下書きに取り込みます。`mode`: `"replace"`（既定）または `"append"`。テンプレートセットはテンプレートセットとして保存されます |
+| `check()` | 配布の前のチェック |
+| `listSaved()` | このブラウザに保存したアンケート（科目ごと） |
+| `saveToBrowser({ subject, asNew })` | 下書きをこのブラウザの科目に保存します（科目がなければ作られます。1科目20件まで） |
+| `openSaved(id, { force })` | 保存したアンケートを下書きとして開きます |
+| `saveFile()` | 控えのファイル（HTML）をダウンロードします |
+| `showTab(tab)` | `"questions"`・`"settings"`・`"preview"` のタブを表示します |
+| `makeLink(survey)` | 下の 3. のリンクを作ります |
+
+`survey` は JSON のオブジェクトか、JSON を含む文字列です。失敗すると `{ ok: false, code, message }` が返り、形式の問題では `report`（AI に修正を依頼するための文）も付きます。
+
+```js
+const api = window.psychoacousticsSurvey;
+const check = await api.validate(survey);      // 問題があれば check.message と check.report
+if (check.ok) await api.load(survey);           // 未保存の変更があると code: "unsaved_changes"
+await api.saveToBrowser({ subject: "聴覚心理学" });
+```
+
+### 2. WebMCP のツール
+
+ブラウザが WebMCP（`document.modelContext`）に対応している場合、同じ操作がツールとして登録されます：`get_survey_format`・`get_draft`・`check_survey`・`load_survey`・`list_saved_surveys`・`save_to_browser`・`open_saved_survey`・`save_keep_file`・`show_tab`。2026年12月の時点では、Chrome の試験提供（オリジントライアル、またはフラグ）の機能です。
+
+### 3. リンク（`#import=`）
+
+作成ページの URL の後ろに `#import=` とアンケートを付けたリンクを開くと、［AI・テキストから一括取り込み］の画面に内容が表示され、教員が確認してから取り込みます（URL のこの部分はサーバーに送信されません）。`#import=` の後ろは次のいずれかです。
+
+- `z.` ＋ JSON（UTF-8）を raw DEFLATE（RFC 1951）で圧縮し、base64url（末尾の `=` なし）にしたもの
+- `j.` ＋ JSON（UTF-8）を base64url にしたもの
+- JSON をパーセントエンコードしたもの
+
+```python
+import base64, json, zlib
+raw = json.dumps(survey, ensure_ascii=False).encode("utf-8")
+z = zlib.compressobj(9, zlib.DEFLATED, -15)
+data = z.compress(raw) + z.flush()
+url = "https://tsutchy011.github.io/psychoacoustics-minilab/survey/edit.html#import=z." + base64.urlsafe_b64encode(data).decode().rstrip("=")
+```
+
+### 4. 画面の操作
+
+ボタンや入力欄には役割の分かる名前（例：「Q2を削除」）と `data-testid` が付いています。主なもの：`tb-build`・`tb-open`・`open-ai`・`ai-paste`・`ai-read`・`ai-replace`・`ai-add`・`tab-questions`・`tab-settings`・`tab-distribute`・`saved-save`・`subject-select`・`q-card-<番号>`。
+
 ---
 
 ## English
@@ -556,3 +612,51 @@ Example 3: a template set for two sessions
 ### When importing
 
 Text around the JSON, the ```json fence, a comma before a closing bracket and “smart quotes” are corrected. Other names such as `multiple_choice` (→ `radio`) or `choices` (→ `options`) are read too, but please use the names above. Unknown fields are ignored and listed. The data of files saved by the editor (with `items`) can be imported as well.
+
+### Driving the editor directly (AI agents)
+
+AI agents that can drive a browser can bring the JSON above into the editor directly. In every way, handing out (making the link and QR code) and deleting stay with the teacher's buttons. A draft with unsaved changes is replaced only with `force: true`, which an agent passes after the teacher agreed (Undo in the page still brings the draft back).
+
+**1. The page API (`window.psychoacousticsSurvey`).** Agents that run scripts in the editor's page (browser extensions, Playwright, the developer console) can call these functions; each returns a Promise.
+
+| Function | What it does |
+|---|---|
+| `help()` | The list of functions and the guide's address |
+| `format({ kind, lang })` | How to write a survey (the same text as the copied prompt). `kind`: `"form"` or `"set"` |
+| `getDraft()` | The survey being edited (the editor's format), what keeps it from being handed out (`problems`), unsaved changes (`unsaved`) |
+| `validate(survey)` | What would be imported, or where the problem is (the draft does not change) |
+| `load(survey, { mode, force })` | Into the draft: `mode` `"replace"` (default) or `"append"`. A template set is saved as a template set |
+| `check()` | The check before handing out |
+| `listSaved()` | The surveys saved in this browser, by subject |
+| `saveToBrowser({ subject, asNew })` | Save the draft in this browser under a subject (made when missing; up to 20 per subject) |
+| `openSaved(id, { force })` | Open a saved survey as the draft |
+| `saveFile()` | Download the keep-copy file (HTML) |
+| `showTab(tab)` | Show `"questions"`, `"settings"` or `"preview"` |
+| `makeLink(survey)` | Make a link as in 3. below |
+
+`survey` is a JSON object, or text that holds the JSON. A failure returns `{ ok: false, code, message }`; problems with the format add `report`, a text to send back to the AI.
+
+```js
+const api = window.psychoacousticsSurvey;
+const check = await api.validate(survey);      // check.message and check.report on a problem
+if (check.ok) await api.load(survey);           // code "unsaved_changes" when the draft has unsaved changes
+await api.saveToBrowser({ subject: "Hearing Science" });
+```
+
+**2. WebMCP tools.** Where the browser offers WebMCP (`document.modelContext`), the same actions are registered as tools: `get_survey_format`, `get_draft`, `check_survey`, `load_survey`, `list_saved_surveys`, `save_to_browser`, `open_saved_survey`, `save_keep_file`, `show_tab`. As of December 2026 this is a Chrome trial feature (origin trial, or a flag).
+
+**3. Links (`#import=`).** Opening the editor's address followed by `#import=` and a survey shows the survey in the AI import dialog, where the teacher checks it before importing (this part of an address is not sent to the server). After `#import=` comes one of:
+
+- `z.` + the JSON (UTF-8) compressed with raw DEFLATE (RFC 1951), in base64url without trailing `=`
+- `j.` + the JSON (UTF-8) in base64url
+- the JSON, percent-encoded
+
+```python
+import base64, json, zlib
+raw = json.dumps(survey, ensure_ascii=False).encode("utf-8")
+z = zlib.compressobj(9, zlib.DEFLATED, -15)
+data = z.compress(raw) + z.flush()
+url = "https://tsutchy011.github.io/psychoacoustics-minilab/survey/edit.html#import=z." + base64.urlsafe_b64encode(data).decode().rstrip("=")
+```
+
+**4. The page itself.** Buttons and boxes carry names that say what they act on ("Delete Q2") and `data-testid`s, among them: `tb-build`, `tb-open`, `open-ai`, `ai-paste`, `ai-read`, `ai-replace`, `ai-add`, `tab-questions`, `tab-settings`, `tab-distribute`, `saved-save`, `subject-select`, `q-card-<n>`.
