@@ -165,11 +165,15 @@ function cleanResRows(list, rows) {
 }
 
 /** The rows of a grid in the order its results are shown: [{ id, label, row }]. `row` is the label the students
- *  answered under, when the results show the row under another name or in another place (else null). */
+ *  answered under, when the results show the row under another name (else null: the name says which row it is,
+ *  wherever it stands, and "c（c）" would only repeat it). */
 export function resultRows(q) {
   if (!Array.isArray(q.resRows)) return q.rows.map(r => ({ id: r.id, label: r.label, row: null }));
   const byId = new Map(q.rows.map(r => [r.id, r]));
-  return q.resRows.filter(o => byId.has(o.id)).map(o => ({ id: o.id, label: o.label || byId.get(o.id).label, row: byId.get(o.id).label }));
+  return q.resRows.filter(o => byId.has(o.id)).map(o => {
+    const answered = byId.get(o.id).label, label = o.label || answered;
+    return { id: o.id, label, row: label !== answered ? answered : null };
+  });
 }
 
 function cleanMedia(m, at) {

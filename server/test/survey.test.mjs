@@ -461,9 +461,12 @@ test("form: a grid's resRows (results in another order) is kept only when it lis
   assert.equal(withRes([...good.slice(0, 2), { id: "r2", label: "x" }]).resRows, undefined);                   // a row twice
   assert.equal(withRes([...good.slice(0, 2), { id: "zz", label: "x" }]).resRows, undefined);                   // not a row
   assert.equal(withRes("r2,r3,r1").resRows, undefined);
-  // the results list rows in that order, with the row the students answered in brackets
+  // the results list rows in that order; a row shown under another name has the row the students answered in
+  // brackets, one that keeps its name does not (no "3番（3番）")
   assert.deepEqual(resultRows(withRes(good)), [
-    { id: "r2", label: "段階1", row: "2番" }, { id: "r3", label: "3番", row: "3番" }, { id: "r1", label: "段階3", row: "1番" }]);
+    { id: "r2", label: "段階1", row: "2番" }, { id: "r3", label: "3番", row: null }, { id: "r1", label: "段階3", row: "1番" }]);
+  assert.deepEqual(resultRows(withRes([{ id: "r3", label: "" }, { id: "r1", label: "1番" }, { id: "r2", label: "" }])).map(r => [r.label, r.row]),
+    [["3番", null], ["1番", null], ["2番", null]]);                                                            // order only
   assert.deepEqual(resultRows(cleanForm(base).items[0]).map(r => [r.id, r.row]), [["r1", null], ["r2", null], ["r3", null]]);
   // students get it too (their published results use it), and their answers are checked by rows as before
   assert.deepEqual(studentForm(cleanForm({ ...base, items: [{ ...base.items[0], resRows: good }] })).items[0].resRows, good);

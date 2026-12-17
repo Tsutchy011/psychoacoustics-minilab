@@ -1650,6 +1650,8 @@ function duplicateItem(id) {
     else if (it.type === "grid" && isObj(a)) it.key.answer = Object.fromEntries(Object.entries(a).map(([r, c]) => [row(r), col(c)]));
     else if (it.type === "checkgrid" && isObj(a)) it.key.answer = Object.fromEntries(Object.entries(a).map(([r, cs]) => [row(r), Array.isArray(cs) ? cs.map(col) : cs]));
   }
+  // A grid's order of results (resRows, js/survey/form.js) names its rows too: without this the copy would lose it.
+  if (Array.isArray(it.resRows)) it.resRows = it.resRows.map(o => (isObj(o) ? { ...o, id: row(o.id) } : o));
   if (S.descOpen.has(id)) S.descOpen.add(it.id);
   for (const k of [...S.fresh]) if (k.startsWith(id + ":")) S.fresh.add(it.id + k.slice(id.length));
   S.form.items.splice(i + 1, 0, it);
