@@ -44,6 +44,7 @@ export const AI_FORMAT = Object.freeze({
   quiz: ["show"],
   question: ["type", "title", "description", "required", "visibility", "options", "other", "shuffle", "min", "max",
     "answer", "points", "explain", "minLabel", "maxLabel", "levels", "icon", "rows", "columns", "oncePerColumn",
+    "resultOrder", "resultLabels",
     "includeYear", "includeTime", "duration", "validation", "tones", "gap", "image", "alt", "video", "audio"],
   tone: ["freq", "ms", "db", "label"],
   validation: ["number", "length", "email", "url", "regex", "integer", "message"],
@@ -387,6 +388,38 @@ function fail(code, at, field = "", more = {}) {
   throw new ImportError(code, { ...at, path: pathJoin(at.path, field), field, ...more });
 }
 
+/**
+ * A grid's resultOrder (where each row goes in the results: 1…n, in the order of rows) and resultLabels (the names of
+ * the places 1…n in the results) → the form's resRows: the rows in the order of the results. resultLabels alone keeps
+ * the order. Students still answer in the order of rows.
+ */
+function resultRowsOf(q, rows, at) {
+  const n = rows.length;
+  let order = rows.map((_, i) => i + 1);
+  if (q.resultOrder != null) {
+    const arr = Array.isArray(q.resultOrder) ? q.resultOrder.map(v => intIn(v, 1, n)) : null;
+    if (!arr || arr.length !== n || arr.some(v => v == null) || new Set(arr).size !== n) {
+      fail("bad_result_order", at, "resultOrder", { value: showValue(q.resultOrder), n });
+    }
+    order = arr;
+  }
+  let names = [];
+  if (q.resultLabels != null) {
+    if (!Array.isArray(q.resultLabels) || q.resultLabels.length !== n) {
+      fail("bad_result_labels", at, "resultLabels", { value: showValue(q.resultLabels), n });
+    }
+    names = q.resultLabels.map((v, k) => {
+      if (v != null && typeof v !== "string" && !(typeof v === "number" && Number.isFinite(v))) {
+        fail("bad_value", at, `resultLabels[${k}]`, { value: showValue(v), allowed: "string" });
+      }
+      return cleanLine(str(v), LIMITS.label);
+    });
+  }
+  const out = new Array(n);
+  order.forEach((pos, i) => { out[pos - 1] = { id: rows[i].id, label: names[pos - 1] || "" }; });
+  return out;
+}
+
 /** Text on one line, at most `max` characters (a note when it was cut). Numbers become text. */
 function line(v, max, at, field, cx) {
   if (v == null) return "";
@@ -679,7 +712,8 @@ const TYPE_F = {
   checkbox: ["options", "other", "shuffle", "min", "max"],
   short: ["validation"], paragraph: ["validation"],
   scale: ["min", "max", "minLabel", "maxLabel"], rating: ["levels", "icon"],
-  grid: ["rows", "columns", "shuffle", "oncePerColumn"], checkgrid: ["rows", "columns", "shuffle"],
+  grid: ["rows", "columns", "shuffle", "oncePerColumn", "resultOrder", "resultLabels"],
+  checkgrid: ["rows", "columns", "shuffle", "resultOrder", "resultLabels"],
   date: ["includeYear", "includeTime"], time: ["duration"],
   section: [], text: [], image: ["image", "alt"], video: ["video"],
 };
@@ -780,6 +814,7 @@ function convertEntry(q0, i, cx) {
     it.cols = labels(q.columns, LIMITS.cols, "columns", at, cx);
     if (type === "grid" && bool(q.oncePerColumn, at, "oncePerColumn", false)) it.perCol = true;
     if (bool(q.shuffle, at, "shuffle", false)) it.shuffle = true;
+    if (q.resultOrder != null || q.resultLabels != null) it.resRows = resultRowsOf(q, it.rows, at);
   } else if (type === "date") {
     it.year = bool(q.includeYear, at, "includeYear", true);
     if (bool(q.includeTime, at, "includeTime", false)) it.time = true;
@@ -1042,6 +1077,8 @@ const MSG = {
     answer_not_row: e => `answer の行 ${e.value} が rows にありません。`,
     bad_answer: e => `answer の書き方が ${e.detail} の質問に合っていません。`,
     bad_scale: e => `${e.field} の値 ${e.value} は使えません（${e.allowed}）。`,
+    bad_result_order: e => `resultOrder は、1〜${e.n} を1回ずつ、rows と同じ ${e.n} 個並べてください（いまは ${e.value}）。`,
+    bad_result_labels: e => `resultLabels は、rows と同じ ${e.n} 個の文字列にしてください（いまは ${e.value}）。`,
     bad_tone: e => (e.value === "undefined" ? `純音の ${e.field} がありません（${e.allowed}）。` : `純音の ${e.field} の値 ${e.value} は使えません（${e.allowed}）。`),
     not_https: e => `${e.field} には https:// で始まる URL を指定してください。`,
     not_youtube: e => `${e.field} には YouTube 動画の URL を指定してください。`,
@@ -1066,6 +1103,8 @@ const MSG = {
     answer_not_row: e => `The answer names the row ${e.value}, which is not in "rows".`,
     bad_answer: e => `The answer is not written as a "${e.detail}" question needs.`,
     bad_scale: e => `"${e.field}" cannot be ${e.value} (allowed: ${e.allowed}).`,
+    bad_result_order: e => `"resultOrder" must list 1–${e.n}, each once, as many as "rows" (${e.n}); it is ${e.value}.`,
+    bad_result_labels: e => `"resultLabels" must be ${e.n} strings, as many as "rows"; it is ${e.value}.`,
     bad_tone: e => (e.value === "undefined" ? `The tone's "${e.field}" is missing (allowed: ${e.allowed}).` : `The tone's "${e.field}" cannot be ${e.value} (allowed: ${e.allowed}).`),
     not_https: e => `"${e.field}" needs an address that starts with https://.`,
     not_youtube: e => `"${e.field}" needs the address of a YouTube video.`,
@@ -1096,6 +1135,8 @@ const ALLOWED = {
     no_options: () => '文字列の配列（例：["はい", "いいえ"]）',
     answer_not_option: e => `${e.list} にある文字列のいずれか：${e.allowed}`,
     answer_not_row: e => `rows にある文字列のいずれか：${e.allowed}`,
+    bad_result_order: e => `1〜${e.n} を1回ずつ並べた配列（例：[3, 1, 2]。rows の各行が、集計の何番めに来るか）`,
+    bad_result_labels: e => `${e.n} 個の文字列の配列（集計で、1番めから順に付ける行の名前）`,
     bad_answer: e => ANSWER_SHAPE.ja[e.detail] || "",
     bad_validation: () => VALID_ALLOWED + "（number・email・url は short のみ）。任意で message",
     too_many: e => `${e.max} 個まで`,
@@ -1107,6 +1148,8 @@ const ALLOWED = {
     no_options: () => 'an array of strings (e.g. ["Yes", "No"])',
     answer_not_option: e => `one of the strings in "${e.list}": ${e.allowed}`,
     answer_not_row: e => `one of the strings in "rows": ${e.allowed}`,
+    bad_result_order: e => `an array of 1–${e.n}, each once (e.g. [3, 1, 2]: where each row of "rows" goes in the results)`,
+    bad_result_labels: e => `an array of ${e.n} strings (the names of the rows in the results, from the first place on)`,
     bad_answer: e => ANSWER_SHAPE.en[e.detail] || "",
     bad_validation: () => VALID_ALLOWED + ` (number, email and url for "short" only), optionally "message"`,
     too_many: e => `at most ${e.max}`,

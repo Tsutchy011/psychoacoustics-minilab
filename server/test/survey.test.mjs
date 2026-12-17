@@ -8,7 +8,7 @@ import { openD1, ensureWebCrypto } from "../../tools/d1-local/d1.mjs";
 import worker, { cleanup } from "../src/index.js";
 import {
   cleanForm, FormError, checkAnswers, pathOf, sectionsOf, studentForm, scoreOf, sampleForm, blankItem,
-  normAnswer, youtubeId, LIMITS, TYPES,
+  normAnswer, youtubeId, LIMITS, TYPES, resultRows,
 } from "../../js/survey/form.js";
 import { aggregate, studentView, toNumber } from "../../js/survey/aggregate.js";
 
@@ -447,4 +447,24 @@ test("server: AI falls back to another model, and reports a used-up allowance", 
   const q = await newSurvey(quota);
   r = await post(quota, `/v1/sessions/${q.sid}/summarize`, { key: q.key, qid: "q4", task: "summary", texts: ["a"] });
   assert.deepEqual([r.status, r.json.error], [429, "ai_quota"]);
+});
+
+test("form: a grid's resRows (results in another order) is kept only when it lists every row once (2026-12-18)", () => {
+  const base = {
+    title: "t", items: [{ id: "q1", type: "grid", title: "G", rows: [{ id: "r1", label: "1番" }, { id: "r2", label: "2番" }, { id: "r3", label: "3番" }],
+      cols: [{ id: "c1", label: "/ba/" }, { id: "c2", label: "/da/" }] }],
+  };
+  const withRes = rr => cleanForm({ ...base, items: [{ ...base.items[0], resRows: rr }] }).items[0];
+  const good = [{ id: "r2", label: "段階1" }, { id: "r3", label: "" }, { id: "r1", label: "段階3" }];
+  assert.deepEqual(withRes(good).resRows, good);
+  assert.equal(withRes([{ id: "r1", label: "a" }, { id: "r2", label: "b" }]).resRows, undefined);              // a row left out
+  assert.equal(withRes([...good.slice(0, 2), { id: "r2", label: "x" }]).resRows, undefined);                   // a row twice
+  assert.equal(withRes([...good.slice(0, 2), { id: "zz", label: "x" }]).resRows, undefined);                   // not a row
+  assert.equal(withRes("r2,r3,r1").resRows, undefined);
+  // the results list rows in that order, with the row the students answered in brackets
+  assert.deepEqual(resultRows(withRes(good)), [
+    { id: "r2", label: "段階1", row: "2番" }, { id: "r3", label: "3番", row: "3番" }, { id: "r1", label: "段階3", row: "1番" }]);
+  assert.deepEqual(resultRows(cleanForm(base).items[0]).map(r => [r.id, r.row]), [["r1", null], ["r2", null], ["r3", null]]);
+  // students get it too (their published results use it), and their answers are checked by rows as before
+  assert.deepEqual(studentForm(cleanForm({ ...base, items: [{ ...base.items[0], resRows: good }] })).items[0].resRows, good);
 });

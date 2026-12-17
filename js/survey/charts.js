@@ -7,7 +7,7 @@
 // Styles: css/survey.css (.sv-*).
 
 import { el } from "../util.js";
-import { isOther, otherText } from "./form.js";
+import { isOther, otherText, resultRows } from "./form.js";
 import { isNumeric, isTextual } from "./aggregate.js";
 
 export const fmtNum = v => (v == null || !Number.isFinite(v) ? "—" : Number.isInteger(v) ? String(v) : (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)));
@@ -72,13 +72,13 @@ function scaleNode(q, r, { t, mine }) {
 
 function gridNode(q, r, { t, key, mine }) {
   const head = el("tr", {}, el("th", { scope: "col", class: "sr-only-text", text: t("sv.res.gridRow") }), q.cols.map(c => el("th", { scope: "col", class: "ugc", text: c.label || "—" })));
-  const body = q.rows.map(row => {
+  const body = resultRows(q).map(row => {
     const counts = (r.counts && r.counts[row.id]) || {};
     const n = (r.rowsN && r.rowsN[row.id]) || 0;
     const right = key && key.answer && key.answer[row.id] != null ? asSet(key.answer[row.id]) : new Set();
     const my = mine && mine[row.id] != null ? asSet(mine[row.id]) : new Set();
     return el("tr", {},
-      el("th", { scope: "row", class: "ugc", text: row.label || "—" }),
+      el("th", { scope: "row", class: "ugc" }, row.label || "—", row.row ? el("span", { class: "sv-rowsub", text: `（${row.row}）` }) : null),
       q.cols.map(c => {
         const k = counts[c.id] || 0, p = pct(k, n);
         return el("td", { class: (right.has(c.id) ? "right " : "") + (my.has(c.id) ? "mine" : ""), style: `--p:${n ? k / n : 0}` },

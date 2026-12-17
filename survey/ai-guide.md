@@ -66,8 +66,8 @@
 | `"paragraph"` | 段落（2000字まで） | `validation` |
 | `"scale"` | 均等目盛 | `min`、`max`、`minLabel`、`maxLabel` |
 | `"rating"` | 評価（星など） | `levels`、`icon` |
-| `"grid"` | 選択式（グリッド：各行で1つ選ぶ） | `rows`、`columns`、`shuffle`、`oncePerColumn` |
-| `"checkgrid"` | チェックボックス（グリッド） | `rows`、`columns`、`shuffle` |
+| `"grid"` | 選択式（グリッド：各行で1つ選ぶ） | `rows`、`columns`、`shuffle`、`oncePerColumn`、`resultOrder`、`resultLabels` |
+| `"checkgrid"` | チェックボックス（グリッド） | `rows`、`columns`、`shuffle`、`resultOrder`、`resultLabels` |
 | `"date"` | 日付 | `includeYear`、`includeTime` |
 | `"time"` | 時刻 | `duration` |
 | `"section"` | セクション（ここで改ページ） | `title`、`description` のみ |
@@ -91,6 +91,8 @@
 | `icon` | rating | `"star"` / `"heart"` / `"thumb"` | `"star"` | アイコン。 |
 | `rows`・`columns` | grid・checkgrid | 文字列の配列 | （必須） | 行（20個まで）と列（10個まで）。 |
 | `oncePerColumn` | grid | `true` / `false` | `false` | 各列を1回だけ選べるようにする。 |
+| `resultOrder` | grid・checkgrid | 整数の配列 | なし | 集計だけ別の順に並べる：`rows` の各行が、集計で何番めに来るか（1〜行の数を1回ずつ、行と同じ数）。学生は `rows` の順に答えます。例：教室で番号を1番から順に読み上げ、中身（刺激の段階）はばらばらの順に流すとき、集計を段階の順に並べる。 |
+| `resultLabels` | grid・checkgrid | 文字列の配列 | なし | 集計での行の名前（1番めから順に、行と同じ数）。集計には、学生が答えた行の名前も（　）で添えます。 |
 | `includeYear`・`includeTime` | date | `true` / `false` | `true`・`false` | 年を含める・時刻を含める。 |
 | `duration` | time | `true` / `false` | `false` | 経過時間（時間：分：秒）の回答にする。 |
 | `validation` | short・paragraph | 下の「回答の検証」 | なし | 回答の条件。 |
@@ -422,6 +424,8 @@ The JSON format for surveys, quizzes and template sets that the survey editor of
 | `icon` | rating | `"star"` / `"heart"` / `"thumb"` | `"star"` | The icon. |
 | `rows`, `columns` | grid, checkgrid | arrays of strings | (required) | At most 20 rows and 10 columns. |
 | `oncePerColumn` | grid | `true` / `false` | `false` | Each column may be chosen once only. |
+| `resultOrder` | grid, checkgrid | array of integers | none | Show the results in another order: where each row of `rows` goes in the results (1 to the number of rows, each once, as many as the rows). Students still answer in the order of `rows`. E.g. numbers read out in order in class while the stimuli (steps) play in random order: the results come out by step. |
+| `resultLabels` | grid, checkgrid | array of strings | none | The names of the rows in the results, from the first place on (as many as the rows). The results add the row the students answered in brackets. |
 | `includeYear`, `includeTime` | date | `true` / `false` | `true`, `false` | Ask for the year; ask for the time too. |
 | `duration` | time | `true` / `false` | `false` | Ask for a duration (hours:minutes:seconds). |
 | `validation` | short, paragraph | see below | none | A check of the answer. |

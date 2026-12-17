@@ -9,6 +9,10 @@
 //   vis: "teacher" (results for the teacher only) | "live" (students see the class results
 //        after they answer) | "after" (students see them when the teacher opens them)
 //   key (quizzes only): { points, answer, explain }
+//   resRows (grid and checkgrid, optional): [{ id: <row id>, label }, …], every row once, in the order the results
+//        show them, each with its own name there ("" keeps the row's label). Students still answer in the order of
+//        rows. For speaker tasks: numbers read out in order, stimuli played in random steps, results shown by step.
+//        Dropped when it does not list every row exactly once (e.g. after rows were added or removed).
 // Answers (one student): { <question id>: value }, in the shapes of ANSWER below.
 // The server stores answers as one JSON string (canonical: form order, answered questions only).
 
@@ -146,6 +150,26 @@ function cleanOptions(list, at, max = LIMITS.options) {
     out.push({ id: o.id, label: cleanLine(o.label, LIMITS.label) });
   }
   return out;
+}
+
+/** resRows of a grid: every row id once, with a label for the results. null when it does not fit the rows. */
+function cleanResRows(list, rows) {
+  if (!Array.isArray(list) || list.length !== rows.length) return null;
+  const ids = new Set(rows.map(r => r.id)), seen = new Set(), out = [];
+  for (const o of list) {
+    if (!isObj(o) || typeof o.id !== "string" || !ids.has(o.id) || seen.has(o.id)) return null;
+    seen.add(o.id);
+    out.push({ id: o.id, label: cleanLine(o.label, LIMITS.label) });
+  }
+  return out;
+}
+
+/** The rows of a grid in the order its results are shown: [{ id, label, row }]. `row` is the label the students
+ *  answered under, when the results show the row under another name or in another place (else null). */
+export function resultRows(q) {
+  if (!Array.isArray(q.resRows)) return q.rows.map(r => ({ id: r.id, label: r.label, row: null }));
+  const byId = new Map(q.rows.map(r => [r.id, r]));
+  return q.resRows.filter(o => byId.has(o.id)).map(o => ({ id: o.id, label: o.label || byId.get(o.id).label, row: byId.get(o.id).label }));
 }
 
 function cleanMedia(m, at) {
@@ -332,6 +356,8 @@ function cleanItem(raw, quizOn) {
     q.cols = cleanOptions(raw.cols, at, LIMITS.cols);
     if (type === "grid" && raw.perCol === true) q.perCol = true;
     if (raw.shuffle === true) q.shuffle = true;
+    const rr = cleanResRows(raw.resRows, q.rows);
+    if (rr) q.resRows = rr;
   } else if (type === "date") {
     q.year = raw.year !== false;
     if (raw.time === true) q.time = true;

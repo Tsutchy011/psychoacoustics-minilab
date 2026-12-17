@@ -47,6 +47,7 @@
 .sv-grid { border-collapse: separate; border-spacing: 3px; font-size: var(--step--1); min-width: 100%; }
 .sv-grid th { font-weight: 700; color: var(--muted); text-align: center; padding: 0.25rem 0.4rem; }
 .sv-grid tbody th { text-align: left; color: var(--ink); }
+.sv-grid tbody th .sv-rowsub { font-weight: 400; color: var(--muted); font-size: 0.85em; white-space: nowrap; }
 .sv-grid td {
   text-align: center; padding: 0.3rem 0.45rem; border-radius: 6px; white-space: nowrap;
   background: color-mix(in srgb, var(--navy) calc(var(--p, 0) * 55%), var(--soft));

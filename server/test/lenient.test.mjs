@@ -491,3 +491,31 @@ test("ai-guide: its examples are the prompt's and import without errors or notes
   assert.equal(SET_TEMPLATES_MAX, TEMPLATES_MAX);
   assert.equal(SET_NAME_MAX, NAME_MAX);
 });
+
+test("normalizeImport: resultOrder and resultLabels sort a grid's results (2026-12-18)", () => {
+  // Numbers 1–4 read out in order; behind them, steps 3, 1, 4, 2. The results come out by step.
+  const f = imp(one({
+    type: "grid", title: "G", rows: ["1番", "2番", "3番", "4番"], columns: ["/ba/", "/da/"],
+    resultOrder: [3, 1, 4, 2], resultLabels: ["段階1", "段階2", "段階3", "段階4"],
+  })).form;
+  const q = f.items[0];
+  assert.deepEqual(labels(q.rows), ["1番", "2番", "3番", "4番"]);          // students answer in this order
+  assert.deepEqual(q.resRows.map(r => [r.id, r.label]), [
+    [idOf(q.rows, "2番"), "段階1"], [idOf(q.rows, "4番"), "段階2"], [idOf(q.rows, "1番"), "段階3"], [idOf(q.rows, "3番"), "段階4"]]);
+  assert.deepEqual(cleanForm(f).items[0].resRows, q.resRows);              // the form check keeps it
+  // resultLabels alone renames in place; resultOrder alone keeps the row names
+  const g = imp(one({ type: "checkgrid", title: "C", rows: ["a", "b"], columns: ["x"], resultLabels: ["A", "B"] })).form.items[0];
+  assert.deepEqual(g.resRows.map(r => r.label), ["A", "B"]);
+  const h = imp(one({ type: "grid", title: "H", rows: ["a", "b"], columns: ["x"], resultOrder: [2, 1] })).form.items[0];
+  assert.deepEqual(h.resRows.map(r => [r.id, r.label]), [[idOf(h.rows, "b"), ""], [idOf(h.rows, "a"), ""]]);
+  // problems name the field, in both languages
+  for (const bad of [[1, 1], [1, 3], [1], "2,1", [1, "x"]]) {
+    const e = why(one({ type: "grid", title: "x", rows: ["a", "b"], columns: ["c"], resultOrder: bad }));
+    assert.equal(e.code, "bad_result_order");
+    assert.match(errorMessage(e, "ja"), /resultOrder/);
+    assert.match(errorReport(e, "en"), /resultOrder/);
+  }
+  const e = why(one({ type: "grid", title: "x", rows: ["a", "b"], columns: ["c"], resultLabels: ["A"] }));
+  assert.equal(e.code, "bad_result_labels");
+  assert.match(errorMessage(e, "en"), /resultLabels/);
+});
