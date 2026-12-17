@@ -701,3 +701,38 @@ html.sve-modal-open { overflow: hidden; }
   .sve-csvtable td:is(.sve-csvtype, .sve-csvopt, .sve-csvn)::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 700; color: var(--muted); }
   .sve-csvtable tr.meta td { background: transparent; }
 }
+
+/* ---- keyboard shortcuts (survey/edit-keys.js): the list, and the keys shown where there is a mouse or a trackpad ---- */
+.sve-k {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 1.6em; height: 1.6em; padding: 0 0.35em;
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--soft);
+  font-family: inherit; font-size: 0.72rem; font-weight: 700; line-height: 1; color: var(--muted); white-space: nowrap;
+}
+.sve-kchips, .sve-kgroup { display: inline-flex; align-items: center; gap: 0.2rem; flex: none; }
+.sve-kthen, .sve-kor { color: var(--muted); font-size: 0.75rem; }
+.sve-kword { font-size: var(--step--1); color: var(--ink); }
+/* On menu items and panel buttons: at the right end of the line */
+.sve-menu-item { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.sve-mi-top { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+/* The keyboard button, the line under the questions' heading and the key caps: only with a mouse or a trackpad
+   (the keys work wherever there is a keyboard) */
+.sve-keysbtn, .sve-keyshint, .sve-kchips { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .sve-keysbtn { display: inline-grid; }
+  .sve-keyshint { display: inline-flex; }
+  .sve-kchips { display: inline-flex; }
+}
+.sve-listhead .sve-keyshint { align-items: center; gap: 0.35rem; color: var(--muted); text-decoration: none; }
+.sve-listhead .sve-keyshint:hover { color: var(--navy); }
+/* The list */
+.sve-dlg.sve-dlg-keys { width: min(42rem, calc(100vw - 32px)); }
+.sve-keys-intro { margin: 0; }
+.sve .sve-kgrp { margin: 0.35rem 0 -0.35rem; font-size: var(--step--1); font-weight: 700; color: var(--muted); letter-spacing: 0.04em; }
+.sve-keys { display: grid; grid-template-columns: minmax(10rem, auto) minmax(0, 1fr); gap: 0.45rem 1rem; margin: 0; align-items: center; font-size: var(--step--1); }
+.sve-keys dt { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.25rem; }
+.sve-keys dd { margin: 0; line-height: 1.5; }
+@media (max-width: 30rem) {
+  .sve-keys { grid-template-columns: minmax(0, 1fr); gap: 0.15rem; }
+  .sve-keys dt { justify-content: flex-start; }
+  .sve-keys dd { margin-bottom: 0.45rem; }
+}

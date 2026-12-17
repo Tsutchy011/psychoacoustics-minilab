@@ -23,6 +23,8 @@
       <h1 class="sve-h1" data-i18n="sve.title"></h1>
     </div>
     <div class="bar-tools">
+      <!-- The list of keyboard shortcuts (survey/edit-keys.js); shown where there is a mouse or a trackpad -->
+      <button id="keysBtn" class="icon-btn sve-keysbtn" type="button" aria-haspopup="dialog" data-testid="keys-open" data-i18n-attr="aria-label:sve.keys.btn; title:sve.keys.btn"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h1M10.5 10h1M14.5 10h1M8 14h8"/></svg></button>
       <button id="themeBtn" class="icon-btn" type="button"></button>
       <div class="seg" role="group" aria-label="Language / 言語">
         <button type="button" data-lang-btn="ja">日本語</button>
@@ -41,7 +43,7 @@
         <button id="openBtn" class="btn ghost" type="button" aria-expanded="false" aria-controls="openPanel" data-testid="tb-open"><span data-i18n="sve.tb.open"></span><span class="sve-caret" aria-hidden="true">▾</span></button>
         <div id="openPanel" class="sve-panel" role="group" aria-labelledby="openBtn" data-testid="open-panel" hidden>
           <div class="sve-mis">
-            <button id="fileOpenBtn" class="sve-mi" type="button" data-testid="open-file"><b data-i18n="sve.file.open"></b><span class="hint" data-i18n="sve.file.openNote"></span></button>
+            <button id="fileOpenBtn" class="sve-mi" type="button" data-testid="open-file"><span class="sve-mi-top"><b data-i18n="sve.file.open"></b><span id="fileOpenKeys" class="sve-kchips" aria-hidden="true"></span></span><span class="hint" data-i18n="sve.file.openNote"></span></button>
             <button id="setsBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-sets"><b data-i18n="sve.sets.open"></b><span class="hint" data-i18n="sve.sets.openNote"></span></button>
             <button id="csvBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-csv"><b data-i18n="sve.csv.open"></b><span class="hint" data-i18n="sve.csv.openNote"></span></button>
             <button id="aiBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-ai"><b data-i18n="sve.ai.open"></b><span class="hint" data-i18n="sve.ai.openNote"></span></button>
@@ -57,7 +59,7 @@
           <ul id="savedList" class="sve-saved" aria-labelledby="savedHead"></ul>
         </div>
       </div>
-      <button id="fileSaveBtn" class="btn ghost" type="button" data-testid="tb-save-file" data-i18n="sve.file.save" data-i18n-attr="title:sve.file.saveTip"></button>
+      <button id="fileSaveBtn" class="btn ghost" type="button" data-testid="tb-save-file" data-i18n="sve.file.save"></button>
       <span class="sve-state"><span id="draftState" class="num"></span><span id="sizeState" class="num"></span></span>
       <button id="distGo" class="btn primary" type="button" data-testid="tb-distribute" data-i18n="sve.tb.distribute"></button>
       <input id="fileInput" type="file" accept=".html,.htm,.json,text/html,application/json" data-testid="file-input" hidden>
@@ -96,6 +98,7 @@
         <h2 id="listHead" class="sr-only" data-i18n="sve.list.head"></h2>
         <span id="listCount" class="hint num"></span>
         <button id="foldToggle" class="btn quiet" type="button" data-testid="fold-all"></button>
+        <button id="keysHint" class="btn quiet sve-keyshint" type="button" aria-haspopup="dialog" data-testid="keys-hint"><span data-i18n="sve.keys.hint"></span><kbd class="sve-k" aria-hidden="true">?</kbd></button>
       </div>
       <p id="emptyList" class="muted sve-empty" data-i18n="sve.list.empty" hidden></p>
       <div id="items" class="sve-items" data-testid="items"></div>
@@ -193,6 +196,7 @@
   <dialog id="dlgSets" class="sve-dlg" aria-labelledby="dlgSetsH" data-testid="modal-sets"></dialog>
   <dialog id="dlgCsv" class="sve-dlg sve-dlg-wide" aria-labelledby="dlgCsvH" data-testid="modal-csv"></dialog>
   <dialog id="dlgAi" class="sve-dlg" aria-labelledby="dlgAiH" data-testid="modal-ai"></dialog>
+  <dialog id="dlgKeys" class="sve-dlg sve-dlg-keys" aria-labelledby="dlgKeysH" data-testid="modal-keys"></dialog>
 
   <div id="dropZone" class="sve-drop" hidden><p data-i18n="sve.file.drop"></p></div>
   <p id="sr" class="sr-only" aria-live="polite"></p>

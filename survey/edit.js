@@ -33,6 +33,7 @@
 // hand out (a box just added and still empty is not an error yet).
 // For people and for agents that drive the page: icon buttons say what they act on ("Delete Q2"), and the main
 // parts carry data-testid (tabs, toolbar, q-card-<n> for question n, item-card-<k> for other items, dialogs …).
+// Keyboard shortcuts (the same keys as Google Forms, and ? for their list): survey/keys.js and survey/edit-keys.js.
 // Words: "sv." (js/survey/i18n/) and "sve." (survey/i18n/edit.*.js).
 
 import { t, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i18n.js";
@@ -52,6 +53,7 @@ import { initSets } from "./edit-sets.js";
 import { initCsv } from "./edit-csv.js";
 import { initAi } from "./edit-ai.js";
 import { initAgent, importPayload } from "./agent.js";
+import { initKeys, chips, markKeys, keysLine } from "./edit-keys.js";
 import { closeDialog, setFocusFallback } from "./dialogs.js";
 import {
   LIB_KEY, OLD_KEY, PER_SUBJECT, SUBJECTS_MAX, readLibrary, writeLibrary, removeOld, memoryStorage, countIn, surveysIn,
@@ -155,9 +157,10 @@ const ICON = {
   x: svg('<path d="M6 6l8 8M14 6l-8 8"/>'),
 };
 
-/** A small button with an icon only (the label is read out and shown on hover). */
-function iconBtn(icon, label, onclick, { disabled = false, cls = "", expanded = null, testid = null } = {}) {
+/** A small button with an icon only (the label is read out and shown on hover, with its keys if it has any). */
+function iconBtn(icon, label, onclick, { disabled = false, cls = "", expanded = null, testid = null, keys = "" } = {}) {
   const b = el("button", { type: "button", class: "sve-icon " + cls, "aria-label": label, title: label, disabled, onclick, "data-testid": testid });
+  if (keys) markKeys(b, label, keys);
   if (expanded != null) b.setAttribute("aria-expanded", String(expanded));
   b.innerHTML = ICON[icon];
   return b;
@@ -827,10 +830,10 @@ function cardHead(it, nums, folded) {
 function actions(it, folded, nums) {
   const i = idx(it.id), last = S.form.items.length - 1, what = nameOf(it, nums);
   return el("div", { class: "sve-acts", role: "group", "aria-label": p("sve.act.groupOf", { what }) },
-    iconBtn("up", p("sve.act.upOf", { what }), () => moveItem(it.id, -1), { disabled: i === 0, cls: "mv-up", testid: "item-up" }),
-    iconBtn("down", p("sve.act.downOf", { what }), () => moveItem(it.id, 1), { disabled: i === last, cls: "mv-down", testid: "item-down" }),
-    iconBtn("copy", p("sve.act.copyOf", { what }), () => duplicateItem(it.id), { disabled: S.form.items.length >= LIMITS.items, cls: "dup", testid: "item-copy" }),
-    iconBtn("trash", p("sve.act.deleteOf", { what }), () => removeItem(it.id), { cls: "del", testid: "item-delete" }),
+    iconBtn("up", p("sve.act.upOf", { what }), () => moveItem(it.id, -1), { disabled: i === 0, cls: "mv-up", testid: "item-up", keys: "moveUp" }),
+    iconBtn("down", p("sve.act.downOf", { what }), () => moveItem(it.id, 1), { disabled: i === last, cls: "mv-down", testid: "item-down", keys: "moveDown" }),
+    iconBtn("copy", p("sve.act.copyOf", { what }), () => duplicateItem(it.id), { disabled: S.form.items.length >= LIMITS.items, cls: "dup", testid: "item-copy", keys: "copy" }),
+    iconBtn("trash", p("sve.act.deleteOf", { what }), () => removeItem(it.id), { cls: "del", testid: "item-delete", keys: "remove" }),
     iconBtn(folded ? "expand" : "collapse", p(folded ? "sve.act.expandOf" : "sve.act.collapseOf", { what }), () => toggleFold(it.id, ".fold"), { cls: "fold", expanded: !folded, testid: "item-fold" }));
 }
 
@@ -1794,9 +1797,15 @@ function applyBulk(v) {
 // ---------------------------------------------------------------- the add menus (in the dock)
 
 const MENU = { type: ["#addQ", "#typeMenu", TYPES], more: ["#addMore", "#moreMenu", BLOCKS] };
+const CHORD_TYPES = ["section", "text", "image", "video"];   // added with ⌘/Ctrl + I and a second key (survey/keys.js)
 function fillMenu(name) {
   const [, box, list] = MENU[name];
-  $(box).replaceChildren(...list.map(type => el("button", { type: "button", class: "sve-menu-item", "data-testid": "add-type-" + type, onclick: () => addItem(type) }, t("sv.type." + type))));
+  $(box).replaceChildren(...list.map(type => {
+    const b = el("button", { type: "button", class: "sve-menu-item", "data-testid": "add-type-" + type, onclick: () => addItem(type) },
+      el("span", {}, t("sv.type." + type)), CHORD_TYPES.includes(type) ? chips("add:" + type) : null);
+    if (CHORD_TYPES.includes(type)) markKeys(b, p("sv.type." + type), "add:" + type);
+    return b;
+  }));
 }
 function openMenu(name) {
   closeMenus();
@@ -2022,8 +2031,9 @@ function renderSaved() {
   const sub = findSubject(lib, S.subjView), e = findSurvey(lib, S.savedId);
   $("#savedHead").textContent = t("sve.saved.head");
   renderSubjects(lib, sub);
-  $("#saveBtn").textContent = e ? t("sve.saved.overwrite", { title: e.title })
-    : sub ? t("sve.saved.saveTo", { subject: sub.name }) : t("sve.saved.save");
+  $("#saveBtn").replaceChildren(el("span", {}, e ? t("sve.saved.overwrite", { title: e.title })
+    : sub ? t("sve.saved.saveTo", { subject: sub.name }) : t("sve.saved.save")), chips("save"));
+  markKeys($("#saveBtn"), p("sve.saved.save"), "save");
   $("#saveAsBtn").hidden = !e;
   const list = sub ? surveysIn(lib, sub.id) : [];
   $("#savedEmpty").textContent = t(lib.subjects.length ? "sve.saved.emptySubj" : "sve.saved.empty");
@@ -2609,6 +2619,114 @@ const agent = initAgent({
 });
 setFocusFallback(() => $("#openBtn"));                   // a dialog opened from the panel gives the focus back here
 
+// ---------------------------------------------------------------- keyboard shortcuts (survey/keys.js, survey/edit-keys.js)
+
+/** The item the keys act on: the card with the focus, else the selected one ("" for none). */
+function keyTarget() {
+  const a = document.activeElement, card = a && a.closest ? a.closest(".sve-item") : null;
+  const id = card ? card.id.slice(3) : S.cur;
+  return findItem(id) ? id : "";
+}
+/** Where the keys stand in the list: -1 above the first item (in the survey title, or nothing selected). */
+function keyIndex() {
+  const a = document.activeElement;
+  if (a && a.closest && a.closest("#formCard")) return -1;
+  return idx(keyTarget());
+}
+const noItem = () => notify(t("sve.keys.noItem", { next: keysLine("next"), prev: keysLine("prev") }));
+
+/** ⌘/Ctrl + J / K: the next or previous item; above the first one, the survey title. */
+function stepItem(d) {
+  closePanels();
+  closeMenus();
+  setTab("q");
+  const items = S.form.items, i = keyIndex();
+  const j = i < 0 ? (d > 0 ? 0 : -1) : Math.min(items.length - 1, i + d);
+  if (j < 0 || !items.length) {
+    selectItem("");
+    $("#formCard").scrollIntoView({ block: "nearest", behavior: motion() });
+    $("#fTitle").focus({ preventScroll: true });
+    return;
+  }
+  const id = items[j].id, card = cardOf(id);
+  selectItem(id);
+  if (card) card.scrollIntoView({ block: "nearest", behavior: motion() });
+  focusCard(id);
+}
+
+/** ⌘/Ctrl + Shift + K / J: move the item; a text box with the focus keeps it (and its caret). */
+function moveByKey(d) {
+  const id = keyTarget();
+  if (!id) { noItem(); return; }
+  const i = idx(id), j = i + d;
+  if (j < 0 || j >= S.form.items.length) return;
+  const card = cardOf(id), a = document.activeElement;
+  const box = a && card && card.contains(a) && typingIn(a) ? a : null;
+  const at = box ? [...card.querySelectorAll("input, textarea")].indexOf(box) : -1;
+  const sel = box ? [box.selectionStart, box.selectionEnd] : null;
+  moveItem(id, d);
+  const again = at >= 0 ? cardOf(id).querySelectorAll("input, textarea")[at] : null;
+  if (again) {
+    again.focus({ preventScroll: true });
+    try { again.setSelectionRange(sel[0], sel[1]); } catch { /* not a box with a caret */ }
+  }
+  cardOf(id).scrollIntoView({ block: "nearest", behavior: motion() });
+}
+
+/** ⌘/Ctrl + Shift + Enter (or ⌘/Ctrl + I, then I): a question of the selected item's type, after it (as the dock's
+ *  button adds it); after ⌘/Ctrl + I, another kind by name. */
+function addByKey(kind) {
+  const id = keyTarget(), cur = findItem(id);
+  if (id) selectItem(id);
+  addItem(kind || (cur && isQ(cur) ? cur.type : "radio"));
+}
+
+let keyHint = "";
+const keys = initKeys({
+  typing: n => typingIn(n),
+  // Another dialog is open: its keys are its own.
+  blocked: () => $$("dialog[open]").some(d => d.id !== "dlgKeys"),
+  hint: text => { keyHint = text; notify(text); },
+  endHint: () => {
+    const shown = $("#dockMsg .sve-msg-text");
+    if (keyHint && shown && !$("#dockMsg").hidden && shown.textContent === keyHint) clearMsg();
+    keyHint = "";
+  },
+  run(a) {
+    const byItem = fn => { const id = keyTarget(); if (id) fn(id); else noItem(); };
+    switch (a) {
+      case "save": closePanels(); saveToList(); return true;
+      case "saveFile": closeMenus(); saveFile(); return true;
+      case "open": closePanels(); closeMenus(); $("#fileInput").click(); return true;
+      case "settings": closePanels(); closeMenus(); setTab("s", { focus: true }); return true;
+      case "distribute": goDistribute(); return true;
+      case "preview": closePanels(); closeMenus(); $("#previewBtn").click(); return true;
+      case "next": stepItem(1); return true;
+      case "prev": stepItem(-1); return true;
+      case "moveUp": moveByKey(-1); return true;
+      case "moveDown": moveByKey(1); return true;
+      case "copy": closeMenus(); byItem(duplicateItem); return true;
+      case "remove": closeMenus(); byItem(removeItem); return true;
+      case "add": closeMenus(); addByKey(""); return true;
+      default:
+        if (a.startsWith("add:")) { closeMenus(); addByKey(a.slice(4)); return true; }
+        return false;
+    }
+  },
+});
+/** The keys in the tooltips of the toolbar, the tabs and the dock (their words change with the language). */
+function markStaticKeys() {
+  markKeys($("#distGo"), p("sve.tb.distribute"), "distribute");
+  markKeys($("#fileSaveBtn"), p("sve.file.saveTip"), "saveFile");
+  markKeys($("#fileOpenBtn"), p("sve.file.open"), "open");
+  markKeys($("#tabS"), p("sve.tab.s"), "settings");
+  markKeys($("#previewBtn"), p("sve.preview"), "preview");
+  markKeys($("#addQ"), p("sve.add.question").replace(/^[＋+]\s*/, ""), "add");
+  for (const b of $$(".sve-addblock[data-add]")) markKeys(b, p("sve.add." + b.dataset.add).replace(/^[＋+]\s*/, ""), "add:" + b.dataset.add);
+  const fo = $("#fileOpenKeys");
+  if (fo) fo.replaceChildren(...chips("open").childNodes);
+}
+
 // ---------------------------------------------------------------- start
 
 function start() {
@@ -2715,13 +2833,15 @@ function start() {
   $("#distBtn").addEventListener("click", distribute);
 
   renderAll();
+  markStaticKeys();
   readHash();
   addEventListener("hashchange", readHash);
   addEventListener("langchange", () => {
     if (!S.optLangSet) S.optLang = lang();
     $("#sr").textContent = "";  // the last announcement was in the other language
     renderAll();
-    for (const d of [build, sets, csv, ai]) d.render();
+    markStaticKeys();
+    for (const d of [build, sets, csv, ai, keys]) d.render();
   });
   let rz = 0;
   addEventListener("resize", () => {
