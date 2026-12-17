@@ -53,7 +53,7 @@ import { initSets } from "./edit-sets.js";
 import { initCsv } from "./edit-csv.js";
 import { initAi } from "./edit-ai.js";
 import { initAgent, importPayload } from "./agent.js";
-import { initKeys, chips, markKeys, keysLine } from "./edit-keys.js";
+import { initKeys, chips, markKeys, keysLine, menuKeys } from "./edit-keys.js";
 import { closeDialog, setFocusFallback } from "./dialogs.js";
 import {
   LIB_KEY, OLD_KEY, PER_SUBJECT, SUBJECTS_MAX, readLibrary, writeLibrary, removeOld, memoryStorage, countIn, surveysIn,
@@ -329,7 +329,7 @@ function notify(msg, { undo = null, focusId = "", error = false } = {}) {
   S.undo = undo ? { snap: undo, focusId } : null;
   box.className = "sve-msg" + (error ? " err" : "");
   box.replaceChildren(el("span", { class: "sve-msg-text" }, msg));
-  if (undo) box.append(el("button", { type: "button", class: "btn sve-undo", "aria-keyshortcuts": "Control+Z Meta+Z", onclick: doUndo }, t("sve.undo")));
+  if (undo) box.append(el("button", { type: "button", class: "btn sve-undo", "aria-keyshortcuts": "Control+Z Meta+Z", onclick: doUndo }, el("span", {}, t("sve.undo")), chips("undo")));
   box.hidden = false;
   renderDock();
   say(msg);
@@ -1807,7 +1807,7 @@ function fillMenu(name) {
       el("span", {}, t("sv.type." + type)), CHORD_TYPES.includes(type) ? chips("add:" + type) : null);
     if (CHORD_TYPES.includes(type)) markKeys(b, p("sv.type." + type), "add:" + type);
     return b;
-  }));
+  }), menuKeys());
 }
 function openMenu(name) {
   closeMenus();
@@ -2725,8 +2725,10 @@ function markStaticKeys() {
   markKeys($("#previewBtn"), p("sve.preview"), "preview");
   markKeys($("#addQ"), p("sve.add.question").replace(/^[＋+]\s*/, ""), "add");
   for (const b of $$(".sve-addblock[data-add]")) markKeys(b, p("sve.add." + b.dataset.add).replace(/^[＋+]\s*/, ""), "add:" + b.dataset.add);
-  const fo = $("#fileOpenKeys");
-  if (fo) fo.replaceChildren(...chips("open").childNodes);
+  for (const [id, action] of [["fileOpenKeys", "open"], ["distGoKeys", "distribute"], ["previewKeys", "preview"]]) {
+    const box = document.getElementById(id);
+    if (box) box.replaceChildren(...chips(action).childNodes);
+  }
 }
 
 // ---------------------------------------------------------------- start

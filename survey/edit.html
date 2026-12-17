@@ -61,7 +61,7 @@
       </div>
       <button id="fileSaveBtn" class="btn ghost" type="button" data-testid="tb-save-file" data-i18n="sve.file.save"></button>
       <span class="sve-state"><span id="draftState" class="num"></span><span id="sizeState" class="num"></span></span>
-      <button id="distGo" class="btn primary" type="button" data-testid="tb-distribute" data-i18n="sve.tb.distribute"></button>
+      <button id="distGo" class="btn primary" type="button" data-testid="tb-distribute"><span data-i18n="sve.tb.distribute"></span><span id="distGoKeys" class="sve-kchips" aria-hidden="true"></span></button>
       <input id="fileInput" type="file" accept=".html,.htm,.json,text/html,application/json" data-testid="file-input" hidden>
     </div>
     <div id="tabbar" class="sve-tabbar">
@@ -156,7 +156,7 @@
       <section class="card sve-previewcard" aria-labelledby="previewHead">
         <h2 id="previewHead" class="h-sm" data-i18n="sve.preview.head"></h2>
         <p data-i18n="sve.preview.lead"></p>
-        <div class="row"><a id="previewBtn" class="btn sve-preview" href="./?preview=1" target="pc-survey-preview" data-testid="preview-open"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M1.8 10S4.8 4.6 10 4.6 18.2 10 18.2 10 15.2 15.4 10 15.4 1.8 10 1.8 10z"/><circle cx="10" cy="10" r="2.5"/></svg><span data-i18n="sve.preview"></span></a></div>
+        <div class="row"><a id="previewBtn" class="btn sve-preview" href="./?preview=1" target="pc-survey-preview" data-testid="preview-open"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M1.8 10S4.8 4.6 10 4.6 18.2 10 18.2 10 15.2 15.4 10 15.4 1.8 10 1.8 10z"/><circle cx="10" cy="10" r="2.5"/></svg><span data-i18n="sve.preview"></span><span id="previewKeys" class="sve-kchips" aria-hidden="true"></span></a></div>
       </section>
       <section id="distCard" class="card sve-dist" aria-labelledby="distHead">
         <h2 id="distHead" class="h-sm" data-i18n="sve.dist.head"></h2>
