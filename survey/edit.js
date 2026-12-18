@@ -19,6 +19,8 @@
 //                      to tell whether it changed since; bulk: the visibility chosen for all questions;
 //                      prov: items whose title is still a provisional one (selected when entered, so typing
 //                      replaces it; "form" for the survey title); dist: { days, title, lang } for handing out.
+//                      Written in another tab of the site, it is taken in here (syncDraft; Undo brings back
+//                      what this tab had), so that no tab writes an older copy over it.
 //   pc.survey.library  named copies by subject (科目), up to 20 in each subject (survey/saved.js; the list of
 //                      older pages, pc.survey.saved, is taken into it once)
 //   pc.survey.sets     template sets (survey/sets.js)
@@ -306,6 +308,29 @@ function persist() {
   renderDraftState();
 }
 const flush = () => { if (saveTimer) persist(); };
+
+/**
+ * The draft was written in another tab of this site (the teacher's other window, or an AI agent's tab): take it in,
+ * so that this tab never writes its older copy over it (on the next change, on leaving, or with 保存). A different
+ * survey says so, and Undo brings back what this tab had (with what was typed here in the last moment); when only
+ * the bookkeeping changed (saved over there, the time), it follows quietly.
+ */
+function syncDraft() {
+  const d = store.get(DRAFT, null);
+  if (!isObj(d) || !(isObj(d.form) || Array.isArray(d.items))) return;      // removed or unreadable: keep this one
+  const snap = snapshot(), mine = JSON.stringify(S.form);
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  forgetLib();                                           // the saved copy it names may have been written just now
+  if (!readDraft()) return;
+  if (S.cur && !findItem(S.cur)) S.cur = "";
+  if (JSON.stringify(S.form) === mine) { renderDraftState(); return; }
+  S.problems = [];
+  if (S.previewed) writePreview();
+  renderAll();
+  scheduleCheck();
+  notify(t("sve.draft.synced"), { undo: snap });
+}
 
 /** After every change to the draft: save and check it shortly after; an offer to undo goes away. */
 function changed() {
@@ -1910,6 +1935,27 @@ function setDraft(form, { savedId = "", msg = "", bulk = "", created = 0, prov =
 }
 const itemIdsOf = form => new Set((isObj(form) && Array.isArray(form.items) ? form.items : []).map(it => it && it.id));
 
+/**
+ * The draft's own survey edited elsewhere (an AI agent's update): the form changes in place, and the rest stays —
+ * the saved copy it belongs to (so 保存 saves over that copy and the state reads 「保存後に変更あり」), its settings
+ * for handing out, the tab and the selected item when it is still there. Undo brings back what was there.
+ * A provisional text (構成から作る) stays provisional only where the agent left it as it was.
+ */
+function updateDraft(form, msg) {
+  const snap = snapshot();
+  const before = new Map(S.form.items.map(it => [it.id, it.title]));
+  const titleOf = new Map(form.items.map(it => [it.id, it.title]));
+  const titleKept = S.form.title === form.title;
+  S.prov = new Set([...S.prov].filter(k => (k === "form" ? titleKept : titleOf.has(k) && titleOf.get(k) === before.get(k))));
+  S.form = form;
+  if (S.cur && !titleOf.has(S.cur)) S.cur = "";
+  S.problems = [];
+  persist();
+  renderAll();
+  scheduleCheck();
+  notify(msg, { undo: snap });
+}
+
 /** A preset of 構成から作る (survey/presets.js), or a form made there, in place of the draft. */
 function startForm(form, prov, msg) {
   const { form: f } = normalize(form);
@@ -2627,6 +2673,7 @@ const agent = initAgent({
   itemsLeft: () => Math.max(0, LIMITS.items - S.form.items.length),
   savedInfo,
   replaceForm: (form, msg) => { closePanels(); closeMenus(); setDraft(normalize(form).form, { msg }); },
+  updateForm: (form, msg) => { closePanels(); closeMenus(); updateDraft(normalize(form).form, msg); },
   appendItems: (items, o) => { closePanels(); closeMenus(); return appendItems(items, o); },
   addSet: (name, templates) => sets.addSet(name, templates),
   library: libraryForAgent,
@@ -2885,8 +2932,9 @@ function start() {
     rz = setTimeout(() => { growAll(document); if (S.panel) placePanel($(PANEL[S.panel][1])); }, 150);
   });
   addEventListener("pagehide", flush);
-  // Saved in another tab of this site: read the library again.
+  // Written in another tab of this site: the draft is taken in (syncDraft), the library read again.
   addEventListener("storage", e => {
+    if (e.key === DRAFT) { syncDraft(); return; }
     if (e.key !== LIB_KEY && e.key !== OLD_KEY && e.key !== null) return;
     forgetLib();
     if (S.panel === "open") renderSaved();

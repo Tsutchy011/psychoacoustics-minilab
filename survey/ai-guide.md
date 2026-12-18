@@ -320,6 +320,7 @@
 
 - **配布（学生用のリンクと QR コードの作成）は、教員から「配布リンクまで作って」のように明示的に頼まれたときだけ**行います。呼ぶときは `confirm: true` を付けます。
 - **教員用の管理リンク（`teacherUrl`）は鍵を含みます。教員にだけ伝え**、学生向けの投稿・公開の場所・リポジトリのファイルには書きません。学生に渡すのは `studentUrl` と参加コード（`shareText`）だけです。
+- **編集中のアンケートを直すときは `getDraft()` → `update()`** を使います。`load` は別のアンケートへの入れ替えです。
 - 削除は教員が行います。保存していない変更がある下書きは、教員の了承を得て `force: true` を指定したときだけ置き換わります（置き換えた後も、ページの［元に戻す］で戻せます）。
 
 ### 1. ページの API（`window.psychoacousticsSurvey`）
@@ -330,9 +331,10 @@
 |---|---|
 | `help()` | 関数の一覧、守ること、ガイドの URL |
 | `format({ kind, lang })` | 書き方の説明（［AI用プロンプトをコピー］と同じ文）。`kind`: `"form"` または `"set"` |
-| `getDraft()` | 編集中のアンケート（作成ページの形式）、配布できない理由（`problems`）、未保存の変更があるか（`unsaved`） |
+| `getDraft()` | 編集中のアンケート（作成ページの形式、`form`）、その版を表す `rev`、配布できない理由（`problems`）、未保存の変更があるか（`unsaved`）、保存したアンケート（`saved`） |
+| `update(form, { rev })` | 編集中の下書きを、その場で直します。`getDraft()` の `form` を直して、`rev` といっしょに渡します。保存したアンケートとのつながり・配布の設定はそのままです（下の「編集中のアンケートを直す」） |
 | `validate(survey)` | 取り込んだ場合の内容、または問題の箇所（下書きは変わりません） |
-| `load(survey, { mode, force, combine, select, title })` | 下書きに取り込みます。`mode`: `"replace"`（既定）または `"append"`。テンプレートセットはテンプレートセットとして保存されます。`combine` に `"section"` か `"single"` を付けると、選んだテンプレートを1つのアンケートにまとめて取り込みます（下の「テンプレートセットを1つにまとめる」） |
+| `load(survey, { mode, force, combine, select, title })` | 下書きに取り込みます。`mode`: `"replace"`（既定。別のアンケートに入れ替えます）、`"append"`（後ろに追加）、`"update"`（`update` と同じ）。テンプレートセットはテンプレートセットとして保存されます。`combine` に `"section"` か `"single"` を付けると、選んだテンプレートを1つのアンケートにまとめて取り込みます（下の「テンプレートセットを1つにまとめる」） |
 | `check()` | 配布の前のチェック |
 | `listSaved()` | このブラウザに保存したアンケート（科目ごと） |
 | `saveToBrowser({ subject, asNew })` | 下書きをこのブラウザの科目に保存します（科目がなければ作られます。1科目20件まで） |
@@ -353,6 +355,24 @@ await api.saveToBrowser({ subject: "聴覚心理学" });
 const out = await api.distribute({ survey, days: 7, classTitle: "1年A組", confirm: true });
 // out.studentUrl と out.shareText は学生向け。out.teacherUrl は教員にだけ伝える
 ```
+
+**編集中のアンケートを直す**（`getDraft` → `update`）
+
+`load` は、下書きを別のアンケートに入れ替えます（保存したアンケートとのつながりは外れ、そのまま保存すると同じ題のアンケートがもう1つできます。結果の `unlinked` で分かります）。教員が編集中のアンケートを直すときは、`getDraft()` で読み、直した `form` を `rev` といっしょに `update` で戻します。
+
+```js
+const d = await api.getDraft();                  // d.form（作成ページの形式）、d.rev、d.saved（保存したアンケート）
+const form = structuredClone(d.form);
+for (const it of form.items) {                   // 例：プルダウンの質問を記述式に
+  if (it.type === "dropdown") { it.type = "short"; delete it.options; }
+}
+const r = await api.update(form, { rev: d.rev }); // 読み取った後に下書きが変わっていれば code: "draft_changed"（読み直してから、もう一度）
+if (r.ok) await api.saveToBrowser();             // 保存したアンケート（d.saved）に上書き
+```
+
+- `update` では、項目の `id` をそのまま残してください（分岐の行き先や結果の公開の設定が、`id` で結び付いています）。
+- 未保存の変更があっても `force` は要りません（ページの［元に戻す］で、直す前に戻せます）。
+- 作成ページを複数のタブで開いているときは、どのタブで下書きを変更しても、ほかのタブはその内容を読み込み直します（古い内容で上書きすることはありません。そのタブの［元に戻す］で、読み込み直す前の内容に戻せます）。
 
 **テンプレートセットを1つにまとめる**（`load`・`makeLink`・`distribute` の `combine`・`select`・`title`）
 
@@ -386,7 +406,7 @@ const out = await api.distribute({ survey, days: 7, classTitle: "1年A組", conf
 
 ### 2. WebMCP のツール
 
-ブラウザが WebMCP（`document.modelContext`）に対応している場合、同じ操作がツールとして登録されます：`get_survey_format`・`get_draft`・`check_survey`・`load_survey`・`make_import_link`・`distribute_survey`・`list_saved_surveys`・`save_to_browser`・`open_saved_survey`・`save_keep_file`・`show_tab`。`distribute_survey` は `confirm: true` が必須です。2026年12月の時点では、Chrome の試験提供（オリジントライアル、またはフラグ）の機能です。
+ブラウザが WebMCP（`document.modelContext`）に対応している場合、同じ操作がツールとして登録されます：`get_survey_format`・`get_draft`・`check_survey`・`update_draft`・`load_survey`・`make_import_link`・`distribute_survey`・`list_saved_surveys`・`save_to_browser`・`open_saved_survey`・`save_keep_file`・`show_tab`。`distribute_survey` は `confirm: true` が必須です。2026年12月の時点では、Chrome の試験提供（オリジントライアル、またはフラグ）の機能です。
 
 ### 3. リンク（`#import=`）
 
@@ -738,6 +758,7 @@ Rules:
 
 - **Hand out (make the student link and QR code) only when the teacher has explicitly asked for the distribution link** ("make the survey and its distribution link"). Pass `confirm: true`.
 - **The teacher's management link (`teacherUrl`) holds the key: give it to the teacher only.** Never post it where students can see it, anywhere public, or in a repository's files. Students get `studentUrl` and the code (`shareText`) only.
+- **To change the survey being edited, use `getDraft()` → `update()`.** `load` puts another survey in its place.
 - Deleting stays with the teacher. A draft with unsaved changes is replaced only with `force: true`, which an agent passes after the teacher agreed (Undo in the page still brings the draft back).
 
 **1. The page API (`window.psychoacousticsSurvey`).** Agents that run scripts in the editor's page (browser extensions, Playwright, the developer console) can call these functions; each returns a Promise.
@@ -746,9 +767,10 @@ Rules:
 |---|---|
 | `help()` | The list of functions, the rules, and the guide's address |
 | `format({ kind, lang })` | How to write a survey (the same text as the copied prompt). `kind`: `"form"` or `"set"` |
-| `getDraft()` | The survey being edited (the editor's format), what keeps it from being handed out (`problems`), unsaved changes (`unsaved`) |
+| `getDraft()` | The survey being edited (the editor's format, `form`), its `rev`, what keeps it from being handed out (`problems`), unsaved changes (`unsaved`), the saved copy it belongs to (`saved`) |
+| `update(form, { rev })` | Edit the draft in place: the `form` from `getDraft()` with your changes, and its `rev`. It stays the saved copy it was, with its settings (see "Editing the survey being edited" below) |
 | `validate(survey)` | What would be imported, or where the problem is (the draft does not change) |
-| `load(survey, { mode, force, combine, select, title })` | Into the draft: `mode` `"replace"` (default) or `"append"`. A template set is saved as a template set; with `combine` `"section"` or `"single"` the templates chosen become one survey (see "Putting a set's templates together" below) |
+| `load(survey, { mode, force, combine, select, title })` | Into the draft: `mode` `"replace"` (default: another survey in its place), `"append"` (added after it) or `"update"` (the same as `update`). A template set is saved as a template set; with `combine` `"section"` or `"single"` the templates chosen become one survey (see "Putting a set's templates together" below) |
 | `check()` | The check before handing out |
 | `listSaved()` | The surveys saved in this browser, by subject |
 | `saveToBrowser({ subject, asNew })` | Save the draft in this browser under a subject (made when missing; up to 20 per subject) |
@@ -769,6 +791,24 @@ await api.saveToBrowser({ subject: "Hearing Science" });
 const out = await api.distribute({ survey, days: 7, classTitle: "Year 1 A", confirm: true });
 // out.studentUrl and out.shareText are for students; out.teacherUrl is for the teacher only
 ```
+
+**Editing the survey being edited** (`getDraft` → `update`)
+
+`load` replaces the draft with another survey: it is no longer the copy saved in this browser, so saving it makes a second survey of the same title (the answer's `unlinked` says so). To change the survey the teacher is editing, read it with `getDraft()` and give the changed `form` back to `update`, with its `rev`.
+
+```js
+const d = await api.getDraft();                  // d.form (the editor's format), d.rev, d.saved (the saved copy)
+const form = structuredClone(d.form);
+for (const it of form.items) {                   // for example: dropdown questions become short answers
+  if (it.type === "dropdown") { it.type = "short"; delete it.options; }
+}
+const r = await api.update(form, { rev: d.rev }); // code "draft_changed" when the draft changed after it was read (read it again)
+if (r.ok) await api.saveToBrowser();             // saves over the saved copy (d.saved)
+```
+
+- Keep the items' `id`s in `update` (jumps and the settings for results are tied to them).
+- No `force` is needed for unsaved changes (Undo in the page brings back what was there).
+- When the editor is open in more than one tab, a change of the draft in any tab is taken in by the others (an older copy is never written over it; Undo in a tab brings back what it had before).
 
 **Putting a set's templates together** (`combine`, `select` and `title` of `load`, `makeLink` and `distribute`)
 
@@ -800,7 +840,7 @@ It returns:
 | `expiresAt` | When answering ends (ISO 8601) |
 | `shareText` | A notice for students, ready for Classroom or Moodle (without the management link) |
 
-**2. WebMCP tools.** Where the browser offers WebMCP (`document.modelContext`), the same actions are registered as tools: `get_survey_format`, `get_draft`, `check_survey`, `load_survey`, `make_import_link`, `distribute_survey`, `list_saved_surveys`, `save_to_browser`, `open_saved_survey`, `save_keep_file`, `show_tab`. `distribute_survey` needs `confirm: true`. As of December 2026 this is a Chrome trial feature (origin trial, or a flag).
+**2. WebMCP tools.** Where the browser offers WebMCP (`document.modelContext`), the same actions are registered as tools: `get_survey_format`, `get_draft`, `check_survey`, `update_draft`, `load_survey`, `make_import_link`, `distribute_survey`, `list_saved_surveys`, `save_to_browser`, `open_saved_survey`, `save_keep_file`, `show_tab`. `distribute_survey` needs `confirm: true`. As of December 2026 this is a Chrome trial feature (origin trial, or a flag).
 
 **3. Links (`#import=`).** Opening the editor's address followed by `#import=` and a survey shows the survey in the "Survey from a link" dialog, where the teacher checks it before taking it in (this part of an address is not sent to the server). After `#import=` comes one of:
 

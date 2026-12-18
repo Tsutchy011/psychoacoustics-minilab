@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import {
-  encodeImport, decodeImport, importPayload, importHints, hintsPrefix, initAgent, API_NAME, API_VERSION, LINK_MAX, SAME_MS,
+  encodeImport, decodeImport, importPayload, importHints, hintsPrefix, initAgent, formRev, API_NAME, API_VERSION, LINK_MAX, SAME_MS,
 } from "../../survey/agent.js";
 import { AI_EXAMPLES } from "../../survey/ai-prompt.js";
 import { GUIDE_URL } from "../../survey/lenient.js";
@@ -61,6 +61,7 @@ function fakeHost(over = {}) {
     bytes: () => 10, maxBytes: 64000, itemsMax: 100, itemsLeft: () => 100,
     savedInfo: () => null,
     replaceForm: (form, msg) => log.push(["replace", form.title, msg]),
+    updateForm: (form, msg) => log.push(["update", form.title, msg]),
     appendItems: (items, o) => { log.push(["append", items.length, o.quiz]); return items.length; },
     addSet: (name, templates) => { log.push(["set", name, templates.length]); return { ok: true, msg: "ok" }; },
     library: () => ({ subjects: [] }),
@@ -84,7 +85,7 @@ test("page calls: validate, load (replace / append / a template set), and a draf
   const { host, log } = fakeHost();
   const { calls } = initAgent(host);
   assert.equal(globalThis[API_NAME].version, API_VERSION);
-  assert.equal(API_VERSION, 2);
+  assert.equal(API_VERSION, 3);
   assert.ok(Object.isFrozen(globalThis[API_NAME]));
   const help = await calls.help();
   assert.equal(help.guide, GUIDE_URL);
@@ -115,6 +116,47 @@ test("page calls: validate, load (replace / append / a template set), and a draf
   assert.equal((await dirty.load(QUIZ)).code, "unsaved_changes");
   assert.equal((await dirty.load(QUIZ, { force: true })).ok, true);
   assert.equal((await dirty.load(QUIZ, { mode: "append" })).ok, true, "adding never loses the draft");
+});
+
+test("page calls: update edits the draft in place (its rev guards it); replace says when the draft leaves its saved copy", async () => {
+  let draft = { v: 1, title: "下書き", quiz: { on: false, show: "teacher" }, items: [] };
+  const saved = { id: "7e7bdm", title: "下書き", subject: "科目 1" };
+  const seen = [];
+  const { host } = fakeHost({
+    draft: () => draft, savedInfo: () => saved, dirty: () => true,
+    updateForm: (form, msg) => { draft = form; seen.push(["update", form.title, msg]); },
+    replaceForm: (form, msg) => seen.push(["replace", form.title, msg]),
+  });
+  const { calls } = initAgent(host);
+  const g = await calls.getDraft();
+  assert.equal(g.rev, formRev(draft));
+  assert.deepEqual(g.saved, saved);
+  assert.notEqual(formRev({ ...draft, title: "別" }), g.rev, "any change gives another rev");
+  assert.ok((await calls.help()).methods.update);
+
+  // the draft read, changed and written back: in place (no force: nothing is lost, Undo brings it back)
+  const edited = { ...g.form, title: "直した下書き", items: [{ id: "q1", type: "short", title: "何の音？", required: true, vis: "after" }] };
+  const u = await calls.update(edited, { rev: g.rev });
+  assert.deepEqual([u.ok, u.mode, u.saved, u.questions], [true, "update", saved, 1]);
+  assert.deepEqual(seen.at(-1), ["update", "直した下書き", "sve.agent.updated"]);
+  assert.equal(u.rev, formRev(draft));
+  // the old rev again: the draft has changed since it was read
+  const again = await calls.update(edited, { rev: g.rev });
+  assert.deepEqual([again.ok, again.code], [false, "draft_changed"]);
+  assert.equal(seen.length, 1);
+  // load with mode update is the same call; without a rev there is no check
+  assert.equal((await calls.load(edited, { mode: "update" })).mode, "update");
+  // a template set is not an edit of the draft, and an unknown mode no longer replaces it
+  assert.equal((await calls.update(SET)).code, "update_needs_form");
+  assert.equal((await calls.load(QUIZ, { mode: "edit", force: true })).code, "bad_mode");
+  assert.equal(seen.filter(x => x[0] === "replace").length, 0);
+
+  // replace: another survey in place of the draft, which is no longer the saved copy; the answer says so
+  const r = await calls.load(QUIZ, { force: true });
+  assert.deepEqual([r.ok, r.mode, r.unlinked.id, r.unlinked.title], [true, "replace", "7e7bdm", "下書き"]);
+  assert.match(r.unlinked.message, /sve\.agent\.unlinked/);
+  const plain = await initAgent(fakeHost().host).calls.load(QUIZ);
+  assert.equal(plain.unlinked, undefined, "a draft that was never saved has nothing to leave");
 });
 
 test("page calls: the rest go to the editor; makeLink gives an address that reads back", async () => {
@@ -150,7 +192,7 @@ test("WebMCP: the calls are registered as tools where the browser offers documen
   } finally {
     delete globalThis.document;
   }
-  assert.deepEqual(tools.map(t => t.name), ["get_survey_format", "get_draft", "check_survey", "load_survey", "make_import_link",
+  assert.deepEqual(tools.map(t => t.name), ["get_survey_format", "get_draft", "check_survey", "update_draft", "load_survey", "make_import_link",
     "distribute_survey", "list_saved_surveys", "save_to_browser", "open_saved_survey", "save_keep_file", "show_tab"]);
   for (const t of tools) {
     assert.match(t.name, /^[a-z_]+$/);
@@ -164,6 +206,11 @@ test("WebMCP: the calls are registered as tools where the browser offers documen
   assert.equal(checked.ok, true);
   const loaded = JSON.parse(await byName.load_survey.execute({ text: JSON.stringify(QUIZ) }));
   assert.equal(loaded.code, "unsaved_changes");
+  // update_draft: no force needed (Undo in the page), but a rev that is not the draft's stops it
+  const draft = JSON.parse(await byName.get_draft.execute({}));
+  assert.equal(JSON.parse(await byName.update_draft.execute({ survey: draft.form, rev: "r0-0" })).code, "draft_changed");
+  assert.equal(JSON.parse(await byName.update_draft.execute({ survey: { ...draft.form, items: [{ id: "q1", type: "short", title: "何の音？" }] }, rev: draft.rev })).ok, true);
+  assert.ok(byName.load_survey.inputSchema.properties.mode.enum.includes("update"));
   assert.match(await byName.get_survey_format.execute({ kind: "set" }), /templates/);
 });
 

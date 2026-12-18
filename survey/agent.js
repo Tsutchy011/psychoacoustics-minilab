@@ -16,16 +16,32 @@
 // one. It returns the management link (teacherUrl), which is for the teacher only.
 // What stays the teacher's: deleting, and replacing a draft that has unsaved changes (force: true only after the
 // teacher agreed; Undo in the page brings the draft back too).
+// Editing the draft itself (getDraft → change the form → update) keeps it the copy of what it was saved as, with
+// its settings for handing out; load replaces it with another survey, which is no longer that saved copy. getDraft
+// gives a rev (a fingerprint of the form): update with that rev stops (draft_changed) when the draft has changed
+// since it was read, in this tab or another (survey/edit.js takes in a draft changed in another tab of the site).
 // The link format (encodeImport / decodeImport / importHints) has no DOM code (the tests run it in Node).
 
 export const API_NAME = "psychoacousticsSurvey";
-export const API_VERSION = 2;
+export const API_VERSION = 3;
 export const LINK_MAX = 400_000;        // characters after #import=
 export const TEXT_MAX = 2_000_000;      // bytes of a survey once unpacked (a form is at most 64 KB; sets are larger)
 export const SAME_MS = 120_000;         // the same handing out again within this long: the same session
 export const COMBINE = Object.freeze(["set", "section", "single"]);
+export const MODES = Object.freeze(["replace", "append", "update"]);
 
 const fail = code => Object.assign(new Error(code), { code });
+
+/** A fingerprint of a form (FNV-1a over its JSON): the same form gives the same text, any change another. */
+export function formRev(form) {
+  const s = JSON.stringify(form === undefined ? null : form);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return "r" + s.length.toString(36) + "-" + h.toString(36);
+}
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 
 // ---------------------------------------------------------------- the link format: #import=z.… | j.… | text
@@ -128,7 +144,9 @@ export function hintsPrefix({ combine = null, select = null } = {}) {
  *   lang(), words(key, vars) → plain text, guideUrl, editorUrl(), siteRoot, demo
  *   draft(), dirty(), problems() → [{ item, code, message }], bytes(), maxBytes, itemsMax, itemsLeft()
  *   savedInfo() → { id, title, subject } | null
- *   replaceForm(form, msg), appendItems(items, { quiz, title, msg }) → n, addSet(name, templates) → { ok, msg }
+ *   replaceForm(form, msg): another survey in place of the draft (no longer the copy of a saved one)
+ *   updateForm(form, msg): the draft edited in place (still the copy of what it was saved as; Undo brings it back)
+ *   appendItems(items, { quiz, title, msg }) → n, addSet(name, templates) → { ok, msg }
  *   library() → { subjects: […] }, saveToBrowser({ subject, asNew }) → { ok, … }, openSaved(id, { force }) → { ok, … }
  *   saveFile() → file name, showTab("questions" | "settings" | "preview"), openAi(text, hints), notify(msg, o)
  *   distSettings() → { days, classTitle, lang }: the draft's settings for handing out
@@ -195,9 +213,10 @@ export function initAgent(host) {
         api: API_NAME, version: API_VERSION, guide: host.guideUrl, editor: host.editorUrl(),
         methods: {
           format: "format({ kind: 'form' | 'set', lang: 'ja' | 'en' }) → { prompt }: how to write a survey (the same text as the prompt the teacher copies)",
-          getDraft: "getDraft() → the survey being edited now, its problems and whether it has unsaved changes",
+          getDraft: "getDraft() → the survey being edited now (form), its rev, its problems, whether it has unsaved changes and the saved copy it belongs to (saved)",
           validate: "validate(survey) → what would be imported, or the problem found (nothing changes)",
-          load: "load(survey, { mode: 'replace' | 'append', force, combine: 'set' | 'section' | 'single', select: [0, 2], title }) → put a survey into the editor. A template set is saved among the template sets; with combine 'section' (a page for each template) or 'single' (one page, a heading for each) the templates picked by select (0 = the first; all when left out) become one survey",
+          update: "update(form, { rev }) → the draft edited in place: pass the form from getDraft with your changes and its rev. It stays the copy of what it was saved as (save it with saveToBrowser), keeps its settings, and Undo in the page brings back what was there. Stops with draft_changed when the draft changed after getDraft",
+          load: "load(survey, { mode: 'replace' | 'append' | 'update', force, combine: 'set' | 'section' | 'single', select: [0, 2], title }) → put a survey into the editor. replace: another survey in place of the draft (no longer the saved copy it was; to edit the draft, use update). A template set is saved among the template sets; with combine 'section' (a page for each template) or 'single' (one page, a heading for each) the templates picked by select (0 = the first; all when left out) become one survey",
           check: "check() → the problems that keep the draft from being handed out",
           listSaved: "listSaved() → the surveys saved in this browser, by subject",
           saveToBrowser: "saveToBrowser({ subject, asNew }) → save the draft in this browser under a subject (up to 20 in each)",
@@ -208,6 +227,7 @@ export function initAgent(host) {
           distribute: "distribute({ survey, combine, select, title, days, classTitle, lang, confirm: true }) → { sid, studentUrl, teacherUrl, teacherUrlHere, importUrl, expiresAt, shareText }: hand out the survey (or the draft when survey is left out; a set is combined first, 'section' when combine is left out)",
         },
         rules: [
+          "to change the survey being edited, read it with getDraft and write it back with update (and its rev); load replaces it with another survey",
           "distribute only when the teacher has explicitly asked you to make the distribution link, and pass confirm: true",
           "teacherUrl is the management link (it holds the key): give it to the teacher only, never to students or anywhere public",
           "the same distribute call again within 2 minutes gives back the same session",
@@ -223,7 +243,7 @@ export function initAgent(host) {
       const form = JSON.parse(JSON.stringify(host.draft()));
       const problems = host.problems();
       return {
-        form, questions: questionsIn(form), problems, ready: !problems.length,
+        form, rev: formRev(host.draft()), questions: questionsIn(form), problems, ready: !problems.length,
         unsaved: host.dirty(), saved: host.savedInfo(), bytes: host.bytes(), maxBytes: host.maxBytes,
         itemsLeft: host.itemsLeft(), itemsMax: host.itemsMax,
       };
@@ -232,8 +252,12 @@ export function initAgent(host) {
       const r = await read(survey);
       return r.ok ? { ok: true, ...summary(r), notes: r.notes } : r;
     },
-    async load(survey, { mode = "replace", force = false, combine = null, select = null, title = "" } = {}) {
+    async load(survey, { mode = "replace", force = false, combine = null, select = null, title = "", rev = null } = {}) {
+      if (mode == null) mode = "replace";
+      if (!MODES.includes(mode)) return failure("bad_mode");
       if (badCombine(combine)) return failure("bad_combine");
+      const stale = () => mode === "update" && rev != null && rev !== formRev(host.draft());
+      if (stale()) return failure("draft_changed");
       let r = await read(survey);
       if (!r.ok) return r;
       let made = null;
@@ -243,6 +267,7 @@ export function initAgent(host) {
         made = { mode: combine, picked: c.picked };
         r = { ok: true, kind: "form", form: c.form, notes: [...r.notes, ...c.notes] };
       } else if (r.kind === "set") {
+        if (mode === "update") return failure("update_needs_form");
         const res = host.addSet(r.set.name, r.set.templates);
         return res && res.ok ? { ok: true, ...summary(r), savedAs: "template set", notes: r.notes } : { ok: false, code: "set_not_saved", message: String(res && res.msg || "") };
       }
@@ -251,9 +276,29 @@ export function initAgent(host) {
         const n = host.appendItems(f.items, { quiz: !!(f.quiz && f.quiz.on), title: f.title, msg: w("sve.agent.added", { n: questionsIn(f) }) });
         return n ? { ok: true, mode, added: n, ...(made ? { combined: made } : {}), notes: r.notes, problems: host.problems() } : { ok: false, code: "no_room", message: w("sve.list.full", { n: host.itemsMax }) };
       }
+      if (mode === "update") {
+        // The draft's own survey, edited: no force (nothing is lost; Undo brings it back), and the link to its
+        // saved copy stays, so saving goes over that copy. The rev again: the draft may have changed while reading.
+        if (stale()) return failure("draft_changed");
+        host.updateForm(f, w("sve.agent.updated"));
+        return {
+          ok: true, mode, ...summary(r), rev: formRev(host.draft()), saved: host.savedInfo(), unsaved: host.dirty(),
+          notes: r.notes, problems: host.problems(),
+        };
+      }
       if (host.dirty() && !force) return { ok: false, code: "unsaved_changes", message: w("sve.agent.unsaved") };
+      const was = host.savedInfo();
       host.replaceForm(f, made ? w("sve.agent.combined", { n: made.picked.length }) : w("sve.agent.replaced"));
-      return { ok: true, mode: "replace", ...summary(r), ...(made ? { combined: made } : {}), notes: r.notes, problems: host.problems() };
+      return {
+        ok: true, mode: "replace", ...summary(r), ...(made ? { combined: made } : {}),
+        // The draft is another survey now: saving it makes a new copy, and the one it was stays as it was.
+        ...(was ? { unlinked: { ...was, message: w("sve.agent.unlinked", { title: was.title }) } } : {}),
+        notes: r.notes, problems: host.problems(),
+      };
+    },
+    /** The draft edited in place: load(form, { mode: "update", rev }). */
+    async update(survey, { rev = null } = {}) {
+      return calls.load(survey, { mode: "update", rev });
     },
     async check() {
       const problems = host.problems();
@@ -391,7 +436,7 @@ function registerTools(calls) {
     },
     {
       name: "get_draft",
-      description: "The survey being edited now (the editor's own format), the problems that keep it from being handed out, and whether it has unsaved changes.",
+      description: "The survey being edited now (the editor's own format) with its rev (pass it to update_draft), the problems that keep it from being handed out, whether it has unsaved changes, and the copy saved in this browser that it belongs to.",
       inputSchema: { type: "object", properties: {} },
       annotations: { readOnlyHint: true, untrustedContentHint: true },
       execute: async () => json(await calls.getDraft()),
@@ -404,17 +449,30 @@ function registerTools(calls) {
       execute: async a => json(await calls.validate(surveyOf(a))),
     },
     {
+      name: "update_draft",
+      description: "Edit the survey being edited, in place: pass the form from get_draft with your changes, and its rev. The draft stays the copy of the survey it was saved as (save_to_browser then saves over that copy) and keeps its settings; the teacher can undo it in the page. Fails with draft_changed when the draft changed after get_draft (read it again first).",
+      inputSchema: {
+        type: "object",
+        properties: { ...SURVEY_ARGS, rev: { type: "string", description: "The rev that get_draft gave with the form." } },
+      },
+      execute: async a => json(await calls.update(surveyOf(a), { rev: a && typeof a.rev === "string" ? a.rev : null })),
+    },
+    {
       name: "load_survey",
-      description: "Put a survey into the editor for the teacher to review: mode replace (default) or append. A template set is saved among the template sets, or with combine section / single made into one survey from the templates picked by select. Fails with unsaved_changes when the draft has unsaved changes, unless force is true; pass force only after the teacher agreed.",
+      description: "Put a survey into the editor for the teacher to review: mode replace (default: another survey in place of the draft, which is then no longer the copy saved in this browser) or append (its questions after the draft's). To edit the survey being edited, use update_draft instead. A template set is saved among the template sets, or with combine section / single made into one survey from the templates picked by select. Fails with unsaved_changes when the draft has unsaved changes, unless force is true; pass force only after the teacher agreed.",
       inputSchema: {
         type: "object",
         properties: {
-          ...SURVEY_ARGS, mode: { type: "string", enum: ["replace", "append"] }, force: { type: "boolean" },
+          ...SURVEY_ARGS, mode: { type: "string", enum: ["replace", "append", "update"] }, force: { type: "boolean" },
+          rev: { type: "string", description: "With mode update: the rev that get_draft gave." },
           combine: combineArg(["set", "section", "single"], "For a template set: set (keep it as a template set, the default), section (one survey, a new page for each template) or single (one survey, the templates one after another on a page, a heading for each)."),
           ...SET_ARGS,
         },
       },
-      execute: async a => json(await calls.load(surveyOf(a), { mode: a && a.mode, force: !!(a && a.force), combine: a && a.combine, select: a && a.select, title: a && a.title })),
+      execute: async a => json(await calls.load(surveyOf(a), {
+        mode: a && a.mode, force: !!(a && a.force), combine: a && a.combine, select: a && a.select, title: a && a.title,
+        rev: a && typeof a.rev === "string" ? a.rev : null,
+      })),
     },
     {
       name: "make_import_link",
