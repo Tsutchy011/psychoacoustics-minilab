@@ -1,6 +1,7 @@
 // The teacher's results for a survey, on the "share & collect" page (share.html#open=<code>, js/share.js):
 //   - one card per question in form order (sections as small headings), counted over the responses that
-//     are not excluded (js/survey/aggregate.js, drawn by js/survey/charts.js);
+//     are not excluded (js/survey/aggregate.js, drawn by js/survey/charts.js). A survey of several pages can
+//     show one section at a time (表示するセクション), so that in class the next questions stay out of sight;
 //   - for free-text answers and the "Other" texts of choices, tools that work inside this browser
 //     (js/survey/text-tools.js): the answer list with a search box, the same and the similar answers,
 //     frequent words, the teacher's own categories, answers picked for students; and, only when the
@@ -241,6 +242,8 @@ export function createPanel(root, ctx) {
     st: loadState(sid),        // kept in this browser
     view: new Map(),           // this page only, per question: search, filter, "show all", AI messages
     cards: new Map(), quiz: null, head: null, list: null, hiddenMsg: null,
+    pages: [],                 // the survey's pages: { node, sec, n (questions), label }
+    secPick: null,             // 表示するセクション (null for a survey of one page of questions)
     adopted: null, touched: new Set(),
     aiOff: false,
     people: new Set(),         // responses opened in the response list
@@ -409,21 +412,82 @@ export function createPanel(root, ctx) {
     P.quiz = hasKeys() ? quizCard() : null;
     P.hiddenMsg = el("div", { class: "chart-hidden", text: t("share.hiddenMsg") });
     P.list = el("div", { class: "sv-qs" });
+    // One block per page: the first page, then each section with its heading.
+    P.pages = [];
+    const newPage = (sec, label) => {
+      const node = el("div", { class: "sv-page" });
+      if (sec) node.append(el("h3", { class: "sv-sec ugc", text: sec.title || t("sv.type.section") }));
+      const pg = { node, sec: !!sec, n: 0, label };
+      P.pages.push(pg);
+      return pg;
+    };
+    let page = newPage(null, firstPageLabel());
     let no = 0;
     for (const it of P.form.items) {
       if (it.type === "section") {
-        P.list.append(el("h3", { class: "sv-sec ugc", text: it.title || t("sv.type.section") }));
+        page = newPage(it, String(it.title || "").trim() || t("svp.sec.untitled", { n: P.pages.length + 1 }));
         continue;
       }
       if (!isQuestion(it)) continue;
       const c = questionCard(it, ++no);
       P.cards.set(it.id, c);
-      P.list.append(c.node);
+      page.node.append(c.node);
+      page.n++;
     }
+    P.list.append(...P.pages.map(pg => pg.node));
+    P.secPick = pagePicker();
+    if (P.secPick) P.head.node.insertBefore(P.secPick.node, P.head.empty);
     root.replaceChildren(...keep([P.head.node, P.quiz && P.quiz.node, P.hiddenMsg, P.list]));
     applyHidden();
+    applyPage();
     P.built = true;
     P.sig = "";
+  }
+
+  /** The first page's name in 表示するセクション: its first heading (a title block), else 最初のページ. */
+  function firstPageLabel() {
+    for (const it of P.form.items) {
+      if (it.type === "section") break;
+      if (it.type === "text" && String(it.title || "").trim()) return String(it.title).trim();
+    }
+    return t("svp.sec.first");
+  }
+
+  /** 表示するセクション: すべて, or one page of questions (pages without questions are not offered). */
+  function pagePicker() {
+    const offered = P.pages.map((pg, k) => ({ pg, k })).filter(x => x.pg.n > 0);
+    if (offered.length < 2) return null;
+    const btn = (value, text, title = "") => el("button", { type: "button", "data-page": value, title: title || null, onclick: () => setPage(value) }, text);
+    const buttons = [
+      btn("all", t("svp.sec.all")),
+      ...offered.map(({ pg, k }, i) => btn(String(k), t("svp.sec.item", { n: i + 1, title: pg.label }), pg.label)),
+    ];
+    const note = el("p", { class: "hint sv-secnote", "aria-live": "polite" });
+    const node = el("div", { class: "sv-secpick", "data-testid": "results-sections" },
+      el("span", { id: "svSecL", class: "sv-seclabel" }, t("svp.sec.label")),
+      el("div", { class: "seg sv-secseg", role: "group", "aria-labelledby": "svSecL" }, buttons),
+      note);
+    return { node, buttons, note, offered: offered.map(x => String(x.k)) };
+  }
+
+  function setPage(value) {
+    P.st.page = value;
+    saveSoon();
+    applyPage();
+  }
+
+  /** Show every page, or only the one chosen (kept in this browser, so a reload shows the same). */
+  function applyPage() {
+    const sp = P.secPick;
+    const sel = sp && sp.offered.includes(String(P.st.page)) ? String(P.st.page) : "all";
+    P.pages.forEach((pg, k) => {
+      // A first page without questions has nothing to show; a section without them still shows its heading.
+      pg.node.hidden = sel === "all" ? (!pg.n && !pg.sec) : String(k) !== sel;
+    });
+    if (!sp) return;
+    for (const b of sp.buttons) b.setAttribute("aria-pressed", String(b.dataset.page === sel));
+    sp.note.hidden = sel === "all";
+    sp.note.textContent = sel === "all" ? "" : t("svp.sec.only", { n: sp.offered.length - 1 });
   }
 
   function headCard() {

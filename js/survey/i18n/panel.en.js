@@ -138,4 +138,12 @@ export default {
   "csv.title": "Display title",
   "csv.at": "Answered at",
   "csv.score": "Score (out of {max})",
+
+  // Sections shown (the results of a survey in sections, one section at a time)
+  "sec.label": "Sections shown",
+  "sec.all": "All",
+  "sec.first": "First page",
+  "sec.untitled": "Section {n}",
+  "sec.item": "{n}. {title}",
+  "sec.only": ({ n }) => `Only this section's results are shown (${n} other ${plural(n, "section is", "sections are")} not).`,
 };

@@ -10,6 +10,14 @@
 /* A section of the survey: a small heading between the cards */
 .sv-sec { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.5rem; font-size: var(--step-1); font-weight: 700; color: var(--ink); line-height: 1.45; }
 .sv-sec::before { content: ""; flex: none; width: 4px; height: 1.15em; border-radius: 2px; background: var(--navy); }
+/* A page of the survey (its heading and its cards); 表示するセクション shows one at a time, so that in class the
+   next questions stay out of sight */
+.sv-page { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.sv-secpick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; padding-top: 0.7rem; border-top: 1px solid var(--hair); }
+.sv-seclabel { font-size: var(--step--1); font-weight: 700; color: var(--muted); }
+.sv-secseg { flex-wrap: wrap; border-radius: 1.1rem; }
+.sv-secseg button { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-secnote { flex-basis: 100%; margin: 0; }
 
 /* ---------- one question ---------- */
 .sv-q { gap: 0.85rem; }
