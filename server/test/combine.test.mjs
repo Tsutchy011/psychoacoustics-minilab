@@ -124,7 +124,7 @@ test("marking: on when any template marks; answers at once only when every marke
   assert.deepEqual(combineTemplates([l10, l11]).form.quiz, { on: false, show: "teacher" });
 });
 
-test("limits: items over 60 or a form over 32 KB do not fit", () => {
+test("limits: items over 60 or a form over the size limit (64 KB) do not fit", () => {
   const many = n => form("多い", Array.from({ length: n }, (_, i) => para("p" + i, "質問 " + i)));
   const r = combineTemplates([tpl("a", many(30)), tpl("b", many(30))]);
   assert.equal(r.stats.items, 61);                          // the section before the second counts too
@@ -132,7 +132,7 @@ test("limits: items over 60 or a form over 32 KB do not fit", () => {
   assert.equal(r.stats.maxItems, LIMITS.items);
   const big = s => form("大", [para("p1", "長い"), { id: "t1", type: "text", title: "本文", desc: s }]);
   const long = "あ".repeat(LIMITS.desc);
-  const r2 = combineTemplates(Array.from({ length: 8 }, (_, i) => tpl("t" + i, big(long))));
+  const r2 = combineTemplates(Array.from({ length: 16 }, (_, i) => tpl("t" + i, big(long))));
   assert.ok(r2.stats.bytes > LIMITS.formBytes);
   assert.deepEqual(r2.stats.over, ["bytes"]);
   assert.equal(formStats(l10.form).fits, true);

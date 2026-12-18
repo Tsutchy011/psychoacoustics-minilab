@@ -152,7 +152,7 @@ html.sve-modal-open { overflow: hidden; }
 .sve-subj-edit input { flex: 1 1 12em; width: auto; min-height: 2.4rem; }
 .sve-subj-edit .btn, .sve-subj .confirm .btn { min-height: 2.2rem; padding: 0.2rem 0.7rem; font-size: var(--step--1); }
 
-/* The tabs: a pill segment in the middle, the state of the check at the right */
+/* The tabs: a pill segment in the middle; at the right the preview (an eye, always at hand) and the state of the check */
 .sve-tabbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.5rem; }
 .sve-tabs { grid-column: 2; display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--pill); }
 .sve-tabs [role="tab"] {
@@ -162,8 +162,12 @@ html.sve-modal-open { overflow: hidden; }
 .sve-tabs [role="tab"]:hover { color: var(--ink); }
 .sve-tabs [role="tab"][aria-selected="true"] { background: var(--paper); color: var(--navy); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14); }
 /* The state of the check: always a symbol and a word */
+.sve-tabend { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 0.45rem; }
+.sve-pvtop { width: 2.1rem; height: 2.1rem; background: var(--navy-soft); color: var(--navy); }
+.sve-pvtop:hover { background: var(--pill-hover); color: var(--navy); }
+.sve-pvtop svg { width: 1.25rem; height: 1.25rem; stroke-width: 1.7; }
 .sve-chip {
-  grid-column: 3; justify-self: end; appearance: none; display: inline-flex; align-items: center; gap: 0.3rem; min-height: 2rem; padding: 0.15rem 0.75rem;
+  appearance: none; display: inline-flex; align-items: center; gap: 0.3rem; min-height: 2rem; padding: 0.15rem 0.75rem;
   border: 1px solid currentColor; border-radius: var(--sve-br); background: var(--paper); font: inherit; font-size: var(--step--1); font-weight: 700;
   white-space: nowrap; cursor: pointer;
 }
@@ -653,7 +657,8 @@ html.sve-modal-open { overflow: hidden; }
   }
   .sve-tabs { grid-column: 1; display: flex; width: 100%; }
   .sve-tabs [role="tab"] { flex: 1 1 0; padding-inline: 0.4rem; font-size: var(--step--1); }
-  .sve-chip { grid-column: 2; padding-inline: 0.6rem; }
+  .sve-tabend { grid-column: 2; gap: 0.35rem; }
+  .sve-chip { padding-inline: 0.6rem; }
   .sve-chip-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .sve-chip-short { display: inline; }
   .sve-panel { width: calc(100vw - 32px); }

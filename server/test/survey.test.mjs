@@ -279,6 +279,30 @@ test("server: a survey of 20 KB is accepted (bodies above 2 KB)", async () => {
   assert.equal(r.status, 200, JSON.stringify(r.json));
 });
 
+test("server: a quiz of about 60 KB is accepted (40 questions with explanations); over 64 KB is refused", async () => {
+  const env = await makeEnv();
+  const words = "音の大きさと高さ、マスキング、臨界帯域、残響時間、両耳聴、音源定位、ラウドネス".split("、");
+  const text = n => Array.from({ length: n }, (_, i) => words[(i * 3) % words.length]).join("").slice(0, n);
+  const quiz = n => ({
+    title: "期末の復習小テスト", quiz: { on: true, show: "teacher" },
+    items: Array.from({ length: n }, (_, i) => ({
+      id: "q" + i, type: "radio", title: text(80), vis: "after",
+      options: Array.from({ length: 4 }, (_, k) => ({ id: "o" + k, label: text(20) })),
+      key: { points: 1, answer: "o0", explain: text(280) },
+    })),
+  });
+  const bytes = new TextEncoder().encode(JSON.stringify(cleanForm(quiz(40)))).length;
+  assert.ok(bytes > 56_000 && bytes <= LIMITS.formBytes, String(bytes));
+  const s = await newSurvey(env, quiz(40));
+  assert.equal(s.form.items.length, 40);
+  assert.equal(s.form.items[39].key.explain.length, 280);
+  // Over the limit but within the request size: the form's own check says so.
+  const over = quiz(44);
+  assert.ok(new TextEncoder().encode(JSON.stringify(over)).length > LIMITS.formBytes);
+  const r = await post(env, "/v1/sessions", { exp: "survey", form: over });
+  assert.deepEqual([r.status, r.json.error, r.json.why], [400, "bad_form", "too_large"]);
+});
+
 test("server: answers are checked against the questions", async () => {
   const env = await makeEnv();
   const s = await newSurvey(env);

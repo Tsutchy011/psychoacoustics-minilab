@@ -155,7 +155,7 @@
 
 ## 上限
 
-- 質問と項目は、合わせて60個まで。アンケート全体（取り込み後の形）で約32 KB（UTF-8）まで。
+- 質問と項目は、合わせて60個まで。アンケート全体（取り込み後の形）で約64 KB（UTF-8）まで。
 - 選択肢は40個まで、グリッドは行20個・列10個まで、純音は6音まで、short の正答は20個まで。
 - 文字数：title 200字、description 1500字、選択肢・行・列 200字、explain 1000字、minLabel・maxLabel 60字、純音の label 20字。長すぎる文字列は切り詰められます。
 
@@ -361,7 +361,7 @@ const out = await api.distribute({ survey, days: 7, classTitle: "1年A組", conf
 - `select`：使うテンプレートの番号の配列（0 始まり。セットの順に並びます）。省略するとすべて。
 - `title`：まとめたアンケートの題（省略するとセット名）。1件だけ選んだときは、そのテンプレートがそのままの題で使われます。
 - 質問の ID が重なるときは自動で振り直し、分岐の行き先もそれに合わせます。正答・配点・解説、結果の公開（`visibility`）、グリッドの結果の並べ方（`resultOrder`・`resultLabels`）はそのままです。1件でも採点ありなら、まとめたアンケートも採点ありになります。
-- 上限（項目 60・32 KB）を超えると、`too_many_items` か `too_large` で止まります。`select` で減らしてください。
+- 上限（項目 60・64 KB）を超えると、`too_many_items` か `too_large` で止まります。`select` で減らしてください。
 
 **配布**（`distribute`）
 
@@ -585,7 +585,7 @@ Marked types: radio, dropdown, checkbox, short, grid, checkgrid. Write `answer` 
 
 ### Limits
 
-At most 60 questions and items and about 32 KB (UTF-8) for the whole survey; 40 options; 20 rows and 10 columns in a grid; 6 tones; 20 accepted answers. Longer text is shortened: title 200, description 1500, options 200, explain 1000, minLabel / maxLabel 60, tone label 20 characters.
+At most 60 questions and items and about 64 KB (UTF-8) for the whole survey; 40 options; 20 rows and 10 columns in a grid; 6 tones; 20 accepted answers. Longer text is shortened: title 200, description 1500, options 200, explain 1000, minLabel / maxLabel 60, tone label 20 characters.
 
 ### A template set
 
@@ -777,7 +777,7 @@ const out = await api.distribute({ survey, days: 7, classTitle: "Year 1 A", conf
 - `select`: the templates to use, by index (0 = the first; they keep the set's order). All when left out.
 - `title`: the title of the survey made (the set's name when left out). With one template chosen, that template is used as it is.
 - Question ids that clash get new ones, and jumps follow them. Answers, points and explanations, `visibility`, and the order and names of a grid's results (`resultOrder`, `resultLabels`) stay as they are. If any template is marked, the survey made is marked.
-- Over the limits (60 items, 32 KB) it stops with `too_many_items` or `too_large`: choose fewer with `select`.
+- Over the limits (60 items, 64 KB) it stops with `too_many_items` or `too_large`: choose fewer with `select`.
 
 **Handing out** (`distribute`)
 

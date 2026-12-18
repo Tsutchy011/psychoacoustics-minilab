@@ -75,7 +75,10 @@ const LIST_MAX = { options: LIMITS.options, rows: LIMITS.rows, cols: LIMITS.cols
 const LIST_WORD = { options: "opt", rows: "row", cols: "col" };   // sve.opt.n, sve.row.n, sve.col.n …
 const DEFAULT_LABEL = /^(?:選択肢|行|列|Option|Row|Column) ?\d+$/; // labels that new options get: typing replaces them
 const VALID_KINDS = { short: ["number", "length", "email", "url", "contains", "not_contains", "regex"], paragraph: ["length", "regex"] };
-const MEDIA_KINDS = ["tone", "image", "video", "audio"];       // pure tones first: this site's strength
+const MEDIA_KINDS = ["tone", "image", "video", "audio"];       // what a question may carry
+// What ＋ buttons add. Pure tones are not offered (2026-12-18): a class answers together, and sounds come from the
+// teacher's speaker. A question that has tones keeps them (files, AI answers, templates), and they can be changed.
+const ADD_MEDIA = ["image", "video", "audio"];
 const NEW_TONE = { f: 1000, ms: 500, db: -20 };
 const UNTITLED = { section: "sve.untitledSec", text: "sve.untitledBlock", image: "sve.untitledBlock", video: "sve.untitledBlock" };
 const TABS = ["q", "s", "d"];
@@ -485,7 +488,7 @@ function renderCheckList() {
   $("#checkSize").classList.toggle("over", over);
   $("#sizeState").textContent = t("sve.sizeNow", { kb, max });
   $("#sizeState").classList.toggle("over", over);
-  $("#sizeState").title = p("sve.sizeTip");
+  $("#sizeState").title = p("sve.sizeTip", { max: LIMITS.formBytes / 1000 });
 }
 
 /** Go to a problem: the item on the Questions tab (or the add button / the check list for the whole form). */
@@ -893,7 +896,7 @@ function addRow(it) {
   const btns = [];
   if (!descShown(it)) btns.push(pill("sve.addDesc", p("sve.addDescOf", { what }), "sve-adddesc", "add-desc", () => { S.descOpen.add(it.id); refreshCard(it.id, ".sve-desc"); }));
   if (isQ(it) && !isObj(it.media)) {
-    for (const kind of MEDIA_KINDS) btns.push(pill("sve.media.add." + kind, p("sve.media.addOf." + kind, { what }), "sve-addmedia m-" + kind, "add-media-" + kind, () => addMedia(it, kind)));
+    for (const kind of ADD_MEDIA) btns.push(pill("sve.media.add." + kind, p("sve.media.addOf." + kind, { what }), "sve-addmedia m-" + kind, "add-media-" + kind, () => addMedia(it, kind)));
   }
   return btns.length ? el("div", { class: "sve-addrow" }, btns) : null;
 }
@@ -2730,7 +2733,7 @@ const keys = initKeys({
       case "open": closePanels(); closeMenus(); $("#fileInput").click(); return true;
       case "settings": closePanels(); closeMenus(); setTab("s", { focus: true }); return true;
       case "distribute": goDistribute(); return true;
-      case "preview": closePanels(); closeMenus(); $("#previewBtn").click(); return true;
+      case "preview": closePanels(); closeMenus(); $("#pvTop").click(); return true;
       case "next": stepItem(1); return true;
       case "prev": stepItem(-1); return true;
       case "moveUp": moveByKey(-1); return true;
@@ -2751,6 +2754,7 @@ function markStaticKeys() {
   markKeys($("#fileOpenBtn"), p("sve.file.open"), "open");
   markKeys($("#tabS"), p("sve.tab.s"), "settings");
   markKeys($("#previewBtn"), p("sve.preview"), "preview");
+  markKeys($("#pvTop"), p("sve.preview"), "preview");
   markKeys($("#addQ"), p("sve.add.question").replace(/^[＋+]\s*/, ""), "add");
   for (const b of $$(".sve-addblock[data-add]")) markKeys(b, p("sve.add." + b.dataset.add).replace(/^[＋+]\s*/, ""), "add:" + b.dataset.add);
   for (const [id, action] of [["fileOpenKeys", "open"], ["distGoKeys", "distribute"], ["previewKeys", "preview"]]) {

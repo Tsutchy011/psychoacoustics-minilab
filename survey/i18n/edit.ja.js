@@ -222,7 +222,6 @@ export default {
   "valid.msgPh": "エラー時に表示する文（任意。空欄の場合は標準の文）",
 
   // 画像・音・動画
-  "media.add.tone": "＋ 純音",
   "media.add.image": "＋ 画像",
   "media.add.video": "＋ 動画",
   "media.add.audio": "＋ 音声ファイル",
@@ -369,7 +368,7 @@ export default {
   "tb.open": "開く・取り込む",
   "tb.distribute": "配布する",
   "sizeNow": "{kb} / {max} KB",
-  "sizeTip": "アンケートの大きさ（配布できるのは 32 KB まで）",
+  "sizeTip": "アンケートの大きさ（配布できるのは {max} KB まで）",
   "status.blank": "… 入力前",
   "status.blankTip": "タイトルの欄へ移動します",
   "sum.label": "設定の概要",
@@ -419,7 +418,6 @@ export default {
   "titleOfB": "{what}のタイトル",
   "descOf": "{what}の説明",
   "addDescOf": "{what}に説明を追加",
-  "media.addOf.tone": "{what}に純音を追加",
   "media.addOf.image": "{what}に画像を追加",
   "media.addOf.video": "{what}に動画を追加",
   "media.addOf.audio": "{what}に音声ファイルを追加",

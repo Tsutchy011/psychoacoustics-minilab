@@ -21,7 +21,7 @@
 export const API_NAME = "psychoacousticsSurvey";
 export const API_VERSION = 2;
 export const LINK_MAX = 400_000;        // characters after #import=
-export const TEXT_MAX = 2_000_000;      // bytes of a survey once unpacked (a form is at most 32 KB; sets are larger)
+export const TEXT_MAX = 2_000_000;      // bytes of a survey once unpacked (a form is at most 64 KB; sets are larger)
 export const SAME_MS = 120_000;         // the same handing out again within this long: the same session
 export const COMBINE = Object.freeze(["set", "section", "single"]);
 

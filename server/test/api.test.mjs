@@ -396,12 +396,12 @@ test("CORS: allowed origin, localhost, others; preflight", async () => {
 test("bodies: over the size limit is 413; not JSON or not an object is 400", async () => {
   const env = await makeEnv();
   const s = await newSession(env);
-  // submit takes up to 32 KB (survey answers), create up to 40 KB (survey questions), the others 2 KB
+  // submit takes up to 32 KB (survey answers), create up to 80 KB (survey questions), the others 2 KB
   const big = JSON.stringify({ device: dev(1), value: "1".repeat(32_100) });
   let r = await post(env, `/v1/sessions/${s.sid}/submit`, big);
   assert.equal(r.status, 413);
   assert.equal(r.json.error, "too_large");
-  const huge = JSON.stringify({ exp: "magnitude", pad: "x".repeat(40_100) });
+  const huge = JSON.stringify({ exp: "magnitude", pad: "x".repeat(80_100) });
   r = await post(env, "/v1/sessions", huge, { "Content-Length": String(huge.length) });
   assert.equal(r.status, 413);
   r = await post(env, `/v1/sessions/${s.sid}/update`, JSON.stringify({ key: s.key, pad: "x".repeat(2100) }));

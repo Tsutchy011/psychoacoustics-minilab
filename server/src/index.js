@@ -17,11 +17,11 @@ import { COLLECT_IDS, isResult } from "../../js/formats.js";
 import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, LIMITS, itemById } from "../../js/survey/form.js";
 import { PUB_MAX } from "../../js/survey/aggregate.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.1";
 
 const MAX_BODY = 2048;                                  // bytes (most requests)
 const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character)
-  create: 40_000,                                       // a survey's questions (≤ 32,000 bytes as JSON)
+  create: 80_000,                                       // a survey's questions (≤ 64,000 bytes as JSON) and settings
   submit: LIMITS.submitBytes,                           // a survey's answers (≤ 8,000 characters)
   publish: 160_000,                                     // class results for students (≤ 48,000 characters)
   summarize: 64_000,                                    // free-text answers for the AI summary (≤ 12,000 characters)

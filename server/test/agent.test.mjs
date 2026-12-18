@@ -58,7 +58,7 @@ function fakeHost(over = {}) {
     draft: () => ({ v: 1, title: "下書き", quiz: { on: false }, items: [] }),
     dirty: () => false,
     problems: () => [],
-    bytes: () => 10, maxBytes: 32000, itemsMax: 100, itemsLeft: () => 100,
+    bytes: () => 10, maxBytes: 64000, itemsMax: 100, itemsLeft: () => 100,
     savedInfo: () => null,
     replaceForm: (form, msg) => log.push(["replace", form.title, msg]),
     appendItems: (items, o) => { log.push(["append", items.length, o.quiz]); return items.length; },
@@ -125,7 +125,7 @@ test("page calls: the rest go to the editor; makeLink gives an address that read
   assert.deepEqual(await calls.saveFile(), { ok: true, fileName: "下書き_2026-12-12.html" });
   assert.equal((await calls.showTab("nope")).ok, false);
   const g = await calls.getDraft();
-  assert.deepEqual([g.ready, g.unsaved, g.maxBytes], [true, false, 32000]);
+  assert.deepEqual([g.ready, g.unsaved, g.maxBytes], [true, false, 64000]);
   const link = await calls.makeLink(QUIZ);
   assert.ok(link.url.startsWith("https://example.org/survey/edit.html#import=z."));
   assert.deepEqual(JSON.parse(await decodeImport(importPayload(link.url.slice(link.url.indexOf("#"))))), QUIZ);

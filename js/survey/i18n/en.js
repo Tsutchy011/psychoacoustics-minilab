@@ -62,7 +62,7 @@ export default {
   "formErr.bad_pick": "The minimum number of choices is above the maximum.",
   "formErr.bad_media": "Image, audio and video addresses must start with https:// (videos: YouTube only).",
   "formErr.too_many_items": "A survey can have up to 60 items.",
-  "formErr.too_large": "The survey is larger than the limit (32 KB). Please shorten descriptions or options.",
+  "formErr.too_large": "The survey is larger than the limit (64 KB). Please shorten descriptions or options.",
 
   "res.respondents": "{n} answered",
   "res.people": "{n}",

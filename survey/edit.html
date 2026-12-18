@@ -70,7 +70,11 @@
         <button id="tabS" role="tab" type="button" aria-selected="false" aria-controls="panelS" tabindex="-1" data-tab="s" data-testid="tab-settings" data-i18n="sve.tab.s"></button>
         <button id="tabD" role="tab" type="button" aria-selected="false" aria-controls="panelD" tabindex="-1" data-tab="d" data-testid="tab-distribute" data-i18n="sve.tab.d"></button>
       </div>
-      <button id="statusChip" class="sve-chip" type="button" data-testid="status-chip"><span id="statusLong" class="sve-chip-long" aria-live="polite"></span><span id="statusShort" class="sve-chip-short" aria-hidden="true"></span></button>
+      <div class="sve-tabend">
+        <!-- The preview (the student page, ?preview=1) from wherever the page is: the same as プレビューを開く -->
+        <a id="pvTop" class="icon-btn sve-preview sve-pvtop" href="./?preview=1" target="pc-survey-preview" data-testid="preview-top" data-i18n-attr="aria-label:sve.preview"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M1.8 10S4.8 4.6 10 4.6 18.2 10 18.2 10 15.2 15.4 10 15.4 1.8 10 1.8 10z"/><circle cx="10" cy="10" r="2.5"/></svg></a>
+        <button id="statusChip" class="sve-chip" type="button" data-testid="status-chip"><span id="statusLong" class="sve-chip-long" aria-live="polite"></span><span id="statusShort" class="sve-chip-short" aria-hidden="true"></span></button>
+      </div>
     </div>
   </div>
 

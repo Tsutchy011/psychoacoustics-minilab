@@ -30,7 +30,7 @@ export const GRADABLE = ["short", "radio", "checkbox", "dropdown", "grid", "chec
 export const ICONS = ["star", "heart", "thumb"];
 
 export const LIMITS = {
-  formBytes: 32000,      // the whole form as JSON (UTF-8)
+  formBytes: 64000,      // the whole form as JSON (UTF-8): about 40 quiz questions with explanations
   answerChars: 8000,     // one student's answers as JSON
   submitBytes: 32000,    // the whole "send" request in UTF-8 bytes (Japanese takes 3 bytes a character)
   items: 60,

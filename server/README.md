@@ -127,7 +127,7 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 ### Surveys
 
 - `POST /v1/sessions` with `exp: "survey"` also takes `form`: the questions, checked and tidied by `cleanForm`
-  in `js/survey/form.js` (at most 32 KB as JSON). A bad form answers 400 `bad_form` with `why` and `at` (the item id).
+  in `js/survey/form.js` (at most 64 KB as JSON). A bad form answers 400 `bad_form` with `why` and `at` (the item id).
   The reply carries the tidied `form`.
 - `GET /v1/sessions/{sid}` adds `form` without quiz answers, and `pub_at`.
 - `submit`: `value` is the answers as the JSON string that `checkAnswers(form, answers).value` makes
@@ -146,4 +146,4 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
   Models are tried in order: `AI_MODEL` (if set), `@cf/mistralai/mistral-small-3.1-24b-instruct`, `@cf/openai/gpt-oss-20b`,
   `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `@cf/meta/llama-3.1-8b-instruct-fast` (a model the account cannot use,
   or a retired one, is skipped). Workers AI retires models from time to time; check the catalog if summaries stop.
-- Body limits (bytes): `create` 40,000, `submit` 32,000, `publish` 160,000, `summarize` 64,000, others 2,048.
+- Body limits (bytes): `create` 80,000, `submit` 32,000, `publish` 160,000, `summarize` 64,000, others 2,048.

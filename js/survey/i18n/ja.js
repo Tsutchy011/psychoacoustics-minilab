@@ -68,7 +68,7 @@ export default {
   "formErr.bad_pick": "選択数の下限が上限を超えています。",
   "formErr.bad_media": "画像・音声・動画の URL は https:// で始まるものを指定してください（動画は YouTube のみ）。",
   "formErr.too_many_items": "項目は60個までです。",
-  "formErr.too_large": "アンケート全体の容量が上限（32 KB）を超えています。説明文や選択肢を短くしてください。",
+  "formErr.too_large": "アンケート全体の容量が上限（64 KB）を超えています。説明文や選択肢を短くしてください。",
 
   // class results
   "res.respondents": "回答 {n}",

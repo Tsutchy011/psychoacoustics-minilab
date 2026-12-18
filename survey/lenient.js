@@ -56,6 +56,7 @@ const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const str = v => (typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "");
 const ID_RE = /^[a-z0-9]{1,8}$/;
+const FORM_KB = Math.round(LIMITS.formBytes / 1000);   // the size limit of a survey, in the messages
 const RESERVED = new Set(["next", "submit", "form"]);   // jump targets and FormError's "whole form": never item ids
 const ALL_TYPES = AI_FORMAT.types;
 
@@ -1085,7 +1086,7 @@ const MSG = {
     bad_pick: e => `選択できる数（${e.field}）の値 ${e.value} は使えません（${e.allowed}）。`,
     bad_validation: e => `validation の指定が正しくありません${VALID_DETAIL.ja[e.detail] ? `（${VALID_DETAIL.ja[e.detail]}）` : ""}。`,
     bad_value: e => `${e.field ? `${e.field} の値` : "値"} ${e.value} は使えません（${e.allowed}）。`,
-    too_large: () => "アンケート全体の容量が上限（32 KB）を超えています。説明や選択肢を短くしてください。",
+    too_large: () => `アンケート全体の容量が上限（${FORM_KB} KB）を超えています。説明や選択肢を短くしてください。`,
     form_error: e => `${FORM_ERR.ja[e.detail] || "アンケートの形式に問題があります"}（${e.detail}）。`,
     unknown: e => `取り込めませんでした（${e.detail || e.code}）。`,
   },
@@ -1111,7 +1112,7 @@ const MSG = {
     bad_pick: e => `The number of picks "${e.field}" cannot be ${e.value} (allowed: ${e.allowed}).`,
     bad_validation: e => `"validation" is not written correctly${VALID_DETAIL.en[e.detail] ? ` (${VALID_DETAIL.en[e.detail]})` : ""}.`,
     bad_value: e => `${e.field ? `"${e.field}"` : "This entry"} cannot be ${e.value} (allowed: ${e.allowed}).`,
-    too_large: () => "The survey is larger than the limit (32 KB). Shorten descriptions or options.",
+    too_large: () => `The survey is larger than the limit (${FORM_KB} KB). Shorten descriptions or options.`,
     form_error: e => `${FORM_ERR.en[e.detail] || "The survey has a problem"} (${e.detail}).`,
     unknown: e => `The import failed (${e.detail || e.code}).`,
   },
@@ -1140,7 +1141,7 @@ const ALLOWED = {
     bad_answer: e => ANSWER_SHAPE.ja[e.detail] || "",
     bad_validation: () => VALID_ALLOWED + "（number・email・url は short のみ）。任意で message",
     too_many: e => `${e.max} 個まで`,
-    too_large: () => "UTF-8 で 32 KB まで",
+    too_large: () => `UTF-8 で ${FORM_KB} KB まで`,
     not_https: () => "https:// で始まる、実在する公開 URL",
     not_youtube: () => "YouTube の URL（https://www.youtube.com/watch?v=…、https://youtu.be/…、shorts）",
   },
@@ -1153,7 +1154,7 @@ const ALLOWED = {
     bad_answer: e => ANSWER_SHAPE.en[e.detail] || "",
     bad_validation: () => VALID_ALLOWED + ` (number, email and url for "short" only), optionally "message"`,
     too_many: e => `at most ${e.max}`,
-    too_large: () => "at most 32 KB in UTF-8",
+    too_large: () => `at most ${FORM_KB} KB in UTF-8`,
     not_https: () => "a real, public address starting with https://",
     not_youtube: () => "a YouTube address (https://www.youtube.com/watch?v=…, https://youtu.be/…, shorts)",
   },
