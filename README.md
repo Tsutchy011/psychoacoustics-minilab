@@ -1,5 +1,7 @@
 # psychoacoustics-minilab
 
+[![tests](https://github.com/Tsutchy011/psychoacoustics-minilab/actions/workflows/test.yml/badge.svg)](https://github.com/Tsutchy011/psychoacoustics-minilab/actions/workflows/test.yml)
+
 Short hearing experiments for class. Students use their own phones; the class results appear on the teacher's screen as they arrive.
 
 **Site:** https://tsutchy011.github.io/psychoacoustics-minilab/ (Japanese and English)
@@ -15,14 +17,18 @@ Status (2026-11-29): server done and tested; the share & collect screens work, a
 
 ## Try it on your computer
 
-Needs Node.js 18+ and Python 3. Nothing to install.
+Needs Node.js 18+ and Python 3. Nothing to install (only the browser tests need Playwright, below).
 
 ```
 node tools/dev-server.mjs      # pages + server at http://127.0.0.1:8790/
-npm test                       # server tests
+npm test                       # unit tests: server, survey format, agent API, words
 node tools/dev-server.mjs 8790 --fake-ai   # try the AI summary buttons with stand-in replies
 node scripts/survey-cli.mjs survey.json     # check a survey; --combine, --link, --publish --confirm (survey/ai-guide.md)
+npm ci && npx playwright install chromium webkit   # once, for the browser tests (Playwright)
+npm run test:e2e               # browser tests in Chromium and WebKit (PW_CHANNEL=chrome: your Google Chrome)
 ```
+
+GitHub runs the tests for every push (the badge above). AI agents that change this code: see [AGENTS.md](AGENTS.md).
 
 ## Layout
 
@@ -42,5 +48,7 @@ node scripts/survey-cli.mjs survey.json     # check a survey; --combine, --link,
 | `server/` | Cloudflare Worker, D1 schema, tests, deploy guide |
 | `tools/` | Local server and a D1 stand-in (Python SQLite) |
 | `scripts/` | `survey-cli.mjs`: check, combine, link and hand out surveys from the command line (for AI agents and teachers) |
+| `tests/e2e/` | Browser tests (Playwright): the survey editor with AI agents, and open in two tabs |
+| `AGENTS.md` | For AI agents that change the code: how to test, conventions, what needs the maintainer |
 
 Licences: code MIT ([LICENSE](LICENSE)), text CC BY 4.0. Most sounds are made in the page as it runs; the files in `assets/` carry their own licence in their folder: `assets/speech/` (word recordings, CC BY 4.0) and `assets/hrir/` (SADIE II, © University of York, Apache-2.0).

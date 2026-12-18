@@ -1,5 +1,7 @@
 # psychoacoustics-minilab（聴覚心理学ミニ実験）
 
+[![tests](https://github.com/Tsutchy011/psychoacoustics-minilab/actions/workflows/test.yml/badge.svg)](https://github.com/Tsutchy011/psychoacoustics-minilab/actions/workflows/test.yml)
+
 授業用の短い聴覚の実験です。学生が自分のスマホで実験をして、クラスの結果がその場で先生の画面に出ます。
 
 **サイト：** https://tsutchy011.github.io/psychoacoustics-minilab/ （日本語・英語）
@@ -15,13 +17,17 @@
 
 ## 手元で試す
 
-Node.js 18 以上と Python 3 があれば、何も入れずに動きます。
+Node.js 18 以上と Python 3 があれば、何も入れずに動きます（ブラウザの自動テストだけは Playwright を入れます。下を参照）。
 
 ```
 node tools/dev-server.mjs      # ページとサーバー：http://127.0.0.1:8790/
-npm test                       # サーバーのテスト
+npm test                       # 自動テスト：サーバー・アンケートの形式・エージェント用 API・日英の文言
 node tools/dev-server.mjs 8790 --fake-ai   # AI 要約のボタンを試験用の返事で試す
 node scripts/survey-cli.mjs survey.json     # アンケートの検証。--combine・--link・--publish --confirm も（survey/ai-guide.md）
+npm ci && npx playwright install chromium webkit   # 初回だけ：ブラウザの自動テストの道具（Playwright）
+npm run test:e2e               # ブラウザの自動テスト（Chromium と WebKit。PW_CHANNEL=chrome で手元の Google Chrome）
 ```
+
+テストは push のたびに GitHub でも自動で走ります（上のバッジ）。このコードを直す AI エージェント向けの説明は [AGENTS.md](AGENTS.md) にあります。
 
 ライセンス：プログラムは MIT（[LICENSE](LICENSE)）、説明文は CC BY 4.0。音の多くはページの中でその場で合成します。`assets/` の中の音とデータは、フォルダごとにライセンスを置いています：`assets/speech/`（単語の音声、CC BY 4.0）と `assets/hrir/`（SADIE II の水平面24方向、© University of York、Apache 2.0）。データの扱いは privacy.html に書いています。

@@ -6,6 +6,10 @@
   "license": "MIT",
   "scripts": {
     "test": "node --test server/test/*.test.mjs",
+    "test:e2e": "playwright test",
     "dev": "node tools/dev-server.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
   }
 }
