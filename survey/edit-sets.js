@@ -1,7 +1,8 @@
 // テンプレートセット (survey/edit.html: 開く・取り込む → テンプレートセット): the sets kept in this browser
-// (survey/sets.js) and this site's ready-made templates (survey/presets.js). A template opens as the draft; a set
-// is renamed, deleted, written to a file (survey/keepfile.js) or read from one. A set that comes from a file or an
-// AI answer waits at the top of the dialog until it is added (or one of its templates is opened).
+// (survey/sets.js) and this site's ready-made templates (survey/presets.js). A template opens as the draft, or
+// templates ticked in one set become one survey (survey/edit-pick.js, survey/combine.js); a set is renamed, deleted,
+// written to a file (survey/keepfile.js) or read from one. A set that comes from a file or an AI answer waits at the
+// top of the dialog, all its templates ticked, until it is added or made into a survey (or one template opened).
 // The other dialogs save into sets with saveBox() (a small form: a new set or one that exists).
 
 import { el } from "../js/util.js";
@@ -10,6 +11,7 @@ import { TYPES } from "../js/survey/form.js";
 import { PRESETS, presetForm } from "./presets.js";
 import { SETS_MAX, TEMPLATES_MAX, NAME_MAX, readSets, writeSets, makeSet, addTemplates, portableSet, freeName, cleanName } from "./sets.js";
 import { frame, openDialog, closeDialog, wireDialog } from "./dialogs.js";
+import { newPick, pickResult, pickRow, openOneButton, pickAll, pickSummary, pickButton } from "./edit-pick.js";
 
 const p = (k, v) => plain(t(k, v));
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
@@ -20,7 +22,8 @@ export const questionsIn = form => (isObj(form) && Array.isArray(form.items) ? f
 export function initSets(ctx) {
   const dlg = document.getElementById("dlgSets");
   const T = {
-    pending: null,     // { set: { name, templates }, from: "file" | "ai", notes } waiting to be added
+    pending: null,     // { set: { name, templates }, from: "file" | "ai", notes, pick } waiting to be added
+    pick: null,        // { setId, pick }: templates ticked in one set of the list (survey/edit-pick.js)
     renaming: "",      // the set whose name is being edited
     deleting: "",      // the set waiting for "delete?"
     tplDel: "",        // "<set id>/<template id>" waiting for "delete?"
@@ -29,7 +32,7 @@ export function initSets(ctx) {
     msg: null,         // { text, error } in the dialog's message line
     focus: null,       // what gets the focus after drawing (a selector)
   };
-  wireDialog(dlg, () => Object.assign(T, { pending: null, renaming: "", deleting: "", tplDel: "", naming: false, msg: null }));
+  wireDialog(dlg, () => Object.assign(T, { pending: null, pick: null, renaming: "", deleting: "", tplDel: "", naming: false, msg: null }));
 
   const draftName = () => cleanName(ctx.draft().title) || p("sve.untitled");
   const draftTemplate = () => ({ name: draftName(), form: clone(ctx.draft()), prov: ctx.draftProv() });
@@ -77,6 +80,13 @@ export function initSets(ctx) {
   function openTemplate(tpl) {
     closeDialog(dlg, { restore: false });
     ctx.startForm(tpl.form, tpl.prov || [], t("sve.sets.opened", { name: tpl.name || p("sve.untitled") }));
+  }
+
+  /** The ticked templates as one survey in place of the draft (one ticked: that template, as it is). */
+  function makeSurvey(set, res) {
+    if (res.n === 1) { openTemplate(set.templates[res.idx[0]]); return; }
+    closeDialog(dlg, { restore: false });
+    ctx.startForm(res.form, [], t("sve.pick.made", { title: res.form.title || p("sve.untitled"), n: res.n }));
   }
 
   function exportSet(set) {
@@ -135,26 +145,36 @@ export function initSets(ctx) {
 
   // ---- drawing
 
-  function templateRow(set, tpl, k) {
+  /** The choice in this set (a new, empty one when another set has the ticks); ticking makes it the dialog's. */
+  const choiceOf = set => (T.pick && T.pick.setId === set.id ? T.pick.pick : newPick(set.templates.length));
+  const adopt = (set, choice) => focus => {
+    T.pick = choice.sel.size ? { setId: set.id, pick: choice } : null;
+    T.focus = `[data-set="${set.id}"] ${focus}`;
+    render();
+  };
+
+  function templateRow(set, tpl, k, choice) {
     const name = tpl.name || p("sve.untitled");
     const key = set.id + "/" + tpl.id;
-    const li = el("li", { class: "sve-tpl", "data-testid": `tpl-${k + 1}` },
-      el("span", { class: "sve-tplname ugc" }, name),
-      el("span", { class: "hint num" }, t("sve.sets.tplMeta", { n: questionsIn(tpl.form) })));
     if (T.tplDel === key) {
-      li.append(el("span", { class: "sve-confirm" },
-        el("span", {}, t("sve.sets.askTplDelete", { name })),
-        el("button", { type: "button", class: "btn danger solid", onclick: () => removeTemplate(set, tpl) }, t("sve.saved.delete")),
-        el("button", { type: "button", class: "btn sve-tplcancel", onclick: () => { T.tplDel = ""; T.focus = `[data-set="${set.id}"] [data-testid=tpl-${k + 1}] .sve-tpldel`; render(); } }, t("share.cancel"))));
-      return li;
+      return el("li", { class: "sve-tpl", "data-testid": `tpl-${k + 1}` },
+        el("span", { class: "sve-tplname ugc" }, name),
+        el("span", { class: "hint num" }, t("sve.sets.tplMeta", { n: questionsIn(tpl.form) })),
+        el("span", { class: "sve-confirm" },
+          el("span", {}, t("sve.sets.askTplDelete", { name })),
+          el("button", { type: "button", class: "btn danger solid", onclick: () => removeTemplate(set, tpl) }, t("sve.saved.delete")),
+          el("button", { type: "button", class: "btn sve-tplcancel", onclick: () => { T.tplDel = ""; T.focus = `[data-set="${set.id}"] [data-testid=tpl-${k + 1}] .sve-tpldel`; render(); } }, t("share.cancel"))));
     }
-    li.append(el("span", { class: "row sve-tplacts" },
-      el("button", { type: "button", class: "btn sve-tplopen", "aria-label": p("sve.sets.openTplOf", { name }), "data-testid": "tpl-open", onclick: () => openTemplate(tpl) }, t("sve.sets.openTpl")),
-      set.builtin ? null : el("button", {
-        type: "button", class: "btn danger sve-tpldel", "aria-label": p("sve.sets.tplDeleteOf", { name }), "data-testid": "tpl-delete",
-        onclick: () => { T.tplDel = key; T.focus = `[data-set="${set.id}"] [data-testid=tpl-${k + 1}] .sve-tplcancel`; render(); },
-      }, t("sve.saved.delete"))));
-    return li;
+    return pickRow(choice, tpl, k, {
+      onChange: adopt(set, choice), testid: `tpl-${k + 1}`,
+      actions: [
+        openOneButton(tpl, openTemplate),
+        set.builtin ? null : el("button", {
+          type: "button", class: "btn danger sve-tpldel", "aria-label": p("sve.sets.tplDeleteOf", { name }), "data-testid": "tpl-delete",
+          onclick: () => { T.tplDel = key; T.focus = `[data-set="${set.id}"] [data-testid=tpl-${k + 1}] .sve-tplcancel`; render(); },
+        }, t("sve.saved.delete")),
+      ].filter(Boolean),
+    });
   }
 
   function setRow(set, k) {
@@ -191,9 +211,19 @@ export function initSets(ctx) {
         }, t("sve.saved.delete"))));
     }
     li.append(head);
-    li.append(set.templates.length
-      ? el("ol", { class: "sve-tpls", "aria-label": p("sve.sets.tplsOf", { name: set.name || p("sve.sets.untitled") }) }, set.templates.map((tpl, i) => templateRow(set, tpl, i)))
-      : el("p", { class: "hint" }, t("sve.sets.noTpl")));
+    const choice = choiceOf(set);
+    if (set.templates.length) {
+      const all = pickAll(choice, set.templates.length, adopt(set, choice));
+      if (all) li.append(all);
+      li.append(el("ol", { class: "sve-tpls", "aria-label": p("sve.sets.tplsOf", { name: set.name || p("sve.sets.untitled") }) }, set.templates.map((tpl, i) => templateRow(set, tpl, i, choice))));
+      // Ticked templates: how to put them together, the total, and the button.
+      if (choice.sel.size) {
+        const res = pickResult(choice, set.templates, set.name);
+        li.append(el("div", { class: "sve-pickbar", "data-testid": "set-pick" },
+          pickSummary(choice, res, adopt(set, choice), "set-" + set.id),
+          el("div", { class: "row" }, pickButton(res, out => makeSurvey(set, out)))));
+      }
+    } else li.append(el("p", { class: "hint" }, t("sve.sets.noTpl")));
     if (!set.builtin) {
       li.append(el("div", { class: "row" }, el("button", {
         type: "button", class: "btn quiet sve-adddraft", "data-testid": "set-add-draft", disabled: set.templates.length >= TEMPLATES_MAX,
@@ -203,23 +233,26 @@ export function initSets(ctx) {
     return li;
   }
 
-  /** A set from a file or an AI answer: what is in it, and add it or open one template. */
+  /** A set from a file or an AI answer: what is in it; make a survey of it, add it, or open one template. */
   function pendingBox() {
     const ps = T.pending.set;
     const name = cleanName(ps.name) || p("sve.sets.untitled");
     const notes = Array.isArray(T.pending.notes) ? T.pending.notes.map(noteText).filter(Boolean) : [];
+    if (!T.pending.pick) T.pending.pick = newPick(ps.templates.length, { all: true });
+    const choice = T.pending.pick;
+    const changed = focus => { T.focus = `[data-testid=set-pending] ${focus}`; render(); };
+    const res = pickResult(choice, ps.templates, ps.name);
     return el("section", { class: "sve-pending", "aria-labelledby": "setPendingH", "data-testid": "set-pending" },
       el("h3", { id: "setPendingH", class: "sve-dlg-h3" }, t(T.pending.from === "ai" ? "sve.sets.pendingAi" : "sve.sets.pendingFile", { name, n: ps.templates.length })),
-      el("ol", { class: "sve-tpls" }, ps.templates.map((tpl, k) => el("li", { class: "sve-tpl", "data-testid": `pending-tpl-${k + 1}` },
-        el("span", { class: "sve-tplname ugc" }, tpl.name || t("sve.untitled")),
-        el("span", { class: "hint num" }, t("sve.sets.tplMeta", { n: questionsIn(tpl.form) })),
-        el("span", { class: "row sve-tplacts" }, el("button", {
-          type: "button", class: "btn sve-tplopen", "aria-label": p("sve.sets.openTplOf", { name: tpl.name || p("sve.untitled") }),
-          onclick: () => openTemplate(tpl),
-        }, t("sve.sets.openTpl")))))),
+      pickAll(choice, ps.templates.length, changed),
+      el("ol", { class: "sve-tpls" }, ps.templates.map((tpl, k) => pickRow(choice, tpl, k, {
+        onChange: changed, testid: `pending-tpl-${k + 1}`, actions: [openOneButton(tpl, openTemplate)],
+      }))),
+      pickSummary(choice, res, changed, "pending"),
       notes.length ? el("ul", { class: "sve-notes" }, notes.map(n => el("li", {}, n))) : null,
       el("div", { class: "row" },
-        el("button", { type: "button", class: "btn primary", "data-testid": "set-pending-add", "data-autofocus": "", onclick: addPending }, t("sve.sets.addPending")),
+        pickButton(res, out => makeSurvey(ps, out)),
+        el("button", { type: "button", class: "btn", "data-testid": "set-pending-add", onclick: addPending }, t("sve.sets.addPending")),
         el("button", { type: "button", class: "btn", onclick: () => { T.pending = null; say(""); render(); } }, t("sve.sets.dropPending"))));
   }
 
@@ -276,7 +309,7 @@ export function initSets(ctx) {
     const wasOpen = dlg.open || dlg.hasAttribute("open");
     if (!wasOpen) openDialog(dlg, { from });   // first, so that drawing knows it is open
     render();
-    if (!wasOpen || pending) openDialog(dlg, { focus: pending ? "[data-testid=set-pending-add]" : null });
+    if (!wasOpen || pending) openDialog(dlg, { focus: pending ? "[data-testid=set-pending] [data-testid=pick-make]" : null });
   }
 
   /**

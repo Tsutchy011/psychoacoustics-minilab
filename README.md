@@ -9,7 +9,7 @@ Short hearing experiments for class. Students use their own phones; the class re
 - **Japanese and English** throughout.
 - **Static site** (GitHub Pages) plus a **small Cloudflare Worker + D1** that holds class results ([server/README.md](server/README.md)).
 - Works without the server too: students hand in their result text through your own form, and you paste what you collect to get the same chart.
-- **Surveys and quizzes** (`survey/`): write questions in the same formats as Google Forms (short answer, paragraph, multiple choice, checkboxes, dropdown, linear scale, rating, grids, date, time, sections with jumps, quizzes), hand them out the same way and see the results counted live. For each question you choose "teacher only" or "students too"; written answers can be sorted with groups, frequent words, picked answers and an optional AI summary (Cloudflare Workers AI). Questions may carry synthesized tones, audio files, images or YouTube videos.
+- **Surveys and quizzes** (`survey/`): write questions in the same formats as Google Forms (short answer, paragraph, multiple choice, checkboxes, dropdown, linear scale, rating, grids, date, time, sections with jumps, quizzes), hand them out the same way and see the results counted live. For each question you choose "teacher only" or "students too"; written answers can be sorted with groups, frequent words, picked answers and an optional AI summary (Cloudflare Workers AI). Questions may carry synthesized tones, audio files, images or YouTube videos. AI agents can write a survey (or make one from templates of a set) and, when the teacher explicitly asks, hand it out: the editor's page API and WebMCP tools, or `scripts/survey-cli.mjs` without a browser ([survey/ai-guide.md](survey/ai-guide.md)).
 
 Status (2026-11-29): server done and tested; the share & collect screens work, and the class summaries match the class version (exp_class.html) number for number. All 12 experiment pages are moved (sound localization uses SADIE II HRIRs; SRM and the reverberation experiment have Japanese and English words).
 
@@ -21,6 +21,7 @@ Needs Node.js 18+ and Python 3. Nothing to install.
 node tools/dev-server.mjs      # pages + server at http://127.0.0.1:8790/
 npm test                       # server tests
 node tools/dev-server.mjs 8790 --fake-ai   # try the AI summary buttons with stand-in replies
+node scripts/survey-cli.mjs survey.json     # check a survey; --combine, --link, --publish --confirm (survey/ai-guide.md)
 ```
 
 ## Layout
@@ -40,5 +41,6 @@ node tools/dev-server.mjs 8790 --fake-ai   # try the AI summary buttons with sta
 | `config.js` | The results server address (`API_BASE`) |
 | `server/` | Cloudflare Worker, D1 schema, tests, deploy guide |
 | `tools/` | Local server and a D1 stand-in (Python SQLite) |
+| `scripts/` | `survey-cli.mjs`: check, combine, link and hand out surveys from the command line (for AI agents and teachers) |
 
 Licences: code MIT ([LICENSE](LICENSE)), text CC BY 4.0. Most sounds are made in the page as it runs; the files in `assets/` carry their own licence in their folder: `assets/speech/` (word recordings, CC BY 4.0) and `assets/hrir/` (SADIE II, © University of York, Apache-2.0).

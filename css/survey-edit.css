@@ -569,6 +569,19 @@ html.sve-modal-open { overflow: hidden; }
 .sve-pending { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.8rem 0.9rem; border-radius: 12px; border: 1px solid var(--navy); background: var(--navy-soft); }
 .sve-pending .sve-tpl { border-top-color: color-mix(in srgb, var(--navy) 18%, transparent); }
 
+/* セットから選んでアンケートを作る (survey/edit-pick.js): a checkbox on each template, then how to put them together */
+.sve-pickrow .sve-pickname { flex: 1 1 14rem; min-width: 0; align-items: center; gap: 0.6rem; }
+.sve-pickrow .sve-pickname input { margin-top: 0; }
+.sve-pickrow .sve-tplname { flex: 1 1 auto; min-width: 0; }
+.sve-pickall { gap: 0.35rem; }
+.sve-pickall .btn { min-height: 2rem; padding-block: 0; font-size: var(--step--1); }
+.sve-picksum { display: flex; flex-direction: column; gap: 0.45rem; }
+.sve-pickmode { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; }
+.sve-pickmode legend { flex-basis: 100%; }
+.sve-pickmode .choice { align-items: center; }
+.sve-pickmode .choice input { margin-top: 0; }
+.sve-pickbar { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.7rem 0.85rem; margin-top: 0.2rem; border-radius: 10px; border: 1px solid var(--navy); background: var(--navy-soft); }
+
 /* CSV: what stays private, then a table per file */
 .sve-privacy {
   padding: 0.6rem 0.85rem 0.6rem 2.2rem; position: relative; border-radius: 10px; font-size: var(--step--1); font-weight: 700; line-height: 1.6;
@@ -612,6 +625,12 @@ html.sve-modal-open { overflow: hidden; }
 .sve-aiprev .hint .sv-tag { margin-left: 0.5rem; }
 .sve-ai-items { padding-left: 1.4em; gap: 0.15rem; font-size: var(--step--1); }
 .sve-ai-k { color: var(--muted); }
+/* opened from a link (#import=…): what came first, the data itself folded away under it */
+.sve-lead { font-weight: 600; color: var(--ink); }
+.sve-lead:focus { outline: none; }
+.sve-raw .sve-pre { max-height: 18rem; overflow: auto; }
+/* for AI agents (Claude Code and the like): what to ask them, with the guide */
+.sve-agentbox { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.7rem 0.85rem; border-radius: 10px; background: var(--sve-field); border: 1px solid var(--sve-field-line); }
 
 /* ---- narrower screens: the four block buttons become one menu ---- */
 @media (max-width: 48rem) {

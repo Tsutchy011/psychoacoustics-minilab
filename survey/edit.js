@@ -36,7 +36,7 @@
 // Keyboard shortcuts (the same keys as Google Forms, and ? for their list): survey/keys.js and survey/edit-keys.js.
 // Words: "sv." (js/survey/i18n/) and "sve." (survey/i18n/edit.*.js).
 
-import { t, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i18n.js";
+import { t, tIn, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i18n.js";
 import { $, $$, el, param, store, saveBlob } from "../js/util.js";
 import { api, DEMO, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks } from "../js/api.js";
 import { initThemeButton } from "../js/theme.js";
@@ -52,7 +52,7 @@ import { initBuild } from "./edit-build.js";
 import { initSets } from "./edit-sets.js";
 import { initCsv } from "./edit-csv.js";
 import { initAi } from "./edit-ai.js";
-import { initAgent, importPayload } from "./agent.js";
+import { initAgent, importPayload, importHints } from "./agent.js";
 import { initKeys, chips, markKeys, keysLine, menuKeys } from "./edit-keys.js";
 import { closeDialog, setFocusFallback } from "./dialogs.js";
 import {
@@ -323,18 +323,19 @@ const snapshot = () => ({ form: clone(S.form), savedId: S.savedId, base: S.base,
 // ---------------------------------------------------------------- messages and undo (in the dock at the bottom)
 
 /** A short message in the dock (never over the page): with `undo`, a button that brings back the snapshot. */
-function notify(msg, { undo = null, focusId = "", error = false } = {}) {
+function notify(msg, { undo = null, focusId = "", error = false, link = null } = {}) {
   clearTimeout(S.msgTimer);
   const box = $("#dockMsg");
   S.undo = undo ? { snap: undo, focusId } : null;
   box.className = "sve-msg" + (error ? " err" : "");
   box.replaceChildren(el("span", { class: "sve-msg-text" }, msg));
   if (undo) box.append(el("button", { type: "button", class: "btn sve-undo", "aria-keyshortcuts": "Control+Z Meta+Z", onclick: doUndo }, el("span", {}, t("sve.undo")), chips("undo")));
+  if (link) box.append(el("a", { class: "btn sve-undo", href: link.href, target: "_blank", rel: "noopener", "data-testid": "msg-link" }, link.text));
   box.hidden = false;
   renderDock();
   say(msg);
   const later = () => {
-    S.msgTimer = setTimeout(() => (box.contains(document.activeElement) ? later() : clearMsg()), undo || error ? 9000 : 4500);
+    S.msgTimer = setTimeout(() => (box.contains(document.activeElement) ? later() : clearMsg()), link ? 20000 : undo || error ? 9000 : 4500);
   };
   later();
 }
@@ -2411,8 +2412,9 @@ function readHash() {
   // A survey in the address (#import=…, survey/agent.js): into the AI dialog, where the teacher checks it.
   const payload = importPayload(location.hash);
   if (payload) {
+    const hints = importHints(location.hash);                              // for a set: templates and how to combine
     history.replaceState(null, "", location.pathname + location.search);   // once only; the address lets it go
-    agent.fromLink(payload);
+    agent.fromLink(payload, hints);
     return;
   }
   const from = param("from");
@@ -2586,6 +2588,26 @@ function openForAgent(id, { force = false } = {}) {
   setDraft(form, { savedId: id, msg: t("sve.saved.opened", { title }) });
   return { ok: true, id, title };
 }
+/** Hand out for an AI agent (agent.js distribute, which has checked the form and the teacher's confirm): as the
+ *  配布する button does, kept in this browser's list, but the page stays (it says so, with a link to the results). */
+async function publishForAgent(form, s) {
+  if (!CONFIGURED) throw Object.assign(new Error("no_server"), { code: "no_server" });
+  const config = { title: s.classTitle, lang: s.lang, link: { mode: "none" } };
+  const r = await api.create(SURVEY, config, s.days, form);
+  rememberSession({ sid: r.sid, key: r.key, exp: SURVEY, title: config.title || form.title, expires_at: r.expires_at, created_at: Date.now() });
+  notify(t("sve.agent.distributed", { title: form.title || p("sve.untitled"), code: r.sid }), { link: { href: "../share.html#open=" + r.sid, text: t("sve.agent.openShare") } });
+  return r;
+}
+/** The words of the notice for the class (survey/publish.js surveyNotice): the share page's ("svp." is not in this page). */
+let noticeReady = null;
+async function noticeWords(l) {
+  if (!noticeReady) {
+    noticeReady = Promise.all([import("../js/survey/i18n/panel.ja.js"), import("../js/survey/i18n/panel.en.js")])
+      .then(([ja, en]) => addPageWords("svp.", ja.default, en.default));
+  }
+  await noticeReady;
+  return (k, v) => plain(tIn(l, k, v));
+}
 const TAB_OF = { questions: "q", settings: "s", preview: "d" };
 const agent = initAgent({
   lang: () => lang(),
@@ -2616,8 +2638,14 @@ const agent = initAgent({
     setTab(k);
     return true;
   },
-  openAi: text => { closePanels(); closeMenus(); closeDialogs($("#dlgAi")); ai.open({ text, note: t("sve.ai.fromLink") }); },
+  openAi: (text, hints) => { closePanels(); closeMenus(); closeDialogs($("#dlgAi")); ai.open({ text, link: true, hints }); },
   notify,
+  siteRoot: SITE_ROOT,
+  demo: DEMO,
+  distSettings: () => ({ days: S.days, classTitle: S.optTitle, lang: S.optLang }),
+  publish: publishForAgent,
+  errorText: e => plain(errorText(e)),
+  noticeWords,
 });
 setFocusFallback(() => $("#openBtn"));                   // a dialog opened from the panel gives the focus back here
 

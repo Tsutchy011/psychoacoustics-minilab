@@ -314,7 +314,13 @@
 
 ## AI エージェントから直接操作する
 
-ブラウザを操作できる AI エージェントは、上の JSON を作成ページに直接取り込めます。どの方法でも、配布（リンクと QR コードの作成）と削除は教員がボタンで行います。保存していない変更がある下書きは、教員の了承を得て `force: true` を指定したときだけ置き換わります（置き換えた後も、ページの［元に戻す］で戻せます）。
+ブラウザを操作できる AI エージェントは、上の JSON を作成ページに直接取り込み、教員から頼まれた場合は配布リンクまで作れます。ブラウザを使わないエージェントは、次の節の CLI か、サーバーへの送信で同じことができます。
+
+守ること：
+
+- **配布（学生用のリンクと QR コードの作成）は、教員から「配布リンクまで作って」のように明示的に頼まれたときだけ**行います。呼ぶときは `confirm: true` を付けます。
+- **教員用の管理リンク（`teacherUrl`）は鍵を含みます。教員にだけ伝え**、学生向けの投稿・公開の場所・リポジトリのファイルには書きません。学生に渡すのは `studentUrl` と参加コード（`shareText`）だけです。
+- 削除は教員が行います。保存していない変更がある下書きは、教員の了承を得て `force: true` を指定したときだけ置き換わります（置き換えた後も、ページの［元に戻す］で戻せます）。
 
 ### 1. ページの API（`window.psychoacousticsSurvey`）
 
@@ -322,18 +328,19 @@
 
 | 関数 | 内容 |
 |---|---|
-| `help()` | 関数の一覧とガイドの URL |
+| `help()` | 関数の一覧、守ること、ガイドの URL |
 | `format({ kind, lang })` | 書き方の説明（［AI用プロンプトをコピー］と同じ文）。`kind`: `"form"` または `"set"` |
 | `getDraft()` | 編集中のアンケート（作成ページの形式）、配布できない理由（`problems`）、未保存の変更があるか（`unsaved`） |
 | `validate(survey)` | 取り込んだ場合の内容、または問題の箇所（下書きは変わりません） |
-| `load(survey, { mode, force })` | 下書きに取り込みます。`mode`: `"replace"`（既定）または `"append"`。テンプレートセットはテンプレートセットとして保存されます |
+| `load(survey, { mode, force, combine, select, title })` | 下書きに取り込みます。`mode`: `"replace"`（既定）または `"append"`。テンプレートセットはテンプレートセットとして保存されます。`combine` に `"section"` か `"single"` を付けると、選んだテンプレートを1つのアンケートにまとめて取り込みます（下の「テンプレートセットを1つにまとめる」） |
 | `check()` | 配布の前のチェック |
 | `listSaved()` | このブラウザに保存したアンケート（科目ごと） |
 | `saveToBrowser({ subject, asNew })` | 下書きをこのブラウザの科目に保存します（科目がなければ作られます。1科目20件まで） |
 | `openSaved(id, { force })` | 保存したアンケートを下書きとして開きます |
 | `saveFile()` | 控えのファイル（HTML）をダウンロードします |
 | `showTab(tab)` | `"questions"`・`"settings"`・`"preview"` のタブを表示します |
-| `makeLink(survey)` | 下の 3. のリンクを作ります |
+| `makeLink(survey, { combine, select })` | 下の 3. のリンクを作ります |
+| `distribute({ survey, combine, select, title, days, classTitle, lang, confirm: true })` | 配布します（下の「配布」）。教員から明示的に頼まれたときだけ |
 
 `survey` は JSON のオブジェクトか、JSON を含む文字列です。失敗すると `{ ok: false, code, message }` が返り、形式の問題では `report`（AI に修正を依頼するための文）も付きます。
 
@@ -342,15 +349,48 @@ const api = window.psychoacousticsSurvey;
 const check = await api.validate(survey);      // 問題があれば check.message と check.report
 if (check.ok) await api.load(survey);           // 未保存の変更があると code: "unsaved_changes"
 await api.saveToBrowser({ subject: "聴覚心理学" });
+// 教員から「配布リンクまで作って」と頼まれたときだけ：
+const out = await api.distribute({ survey, days: 7, classTitle: "1年A組", confirm: true });
+// out.studentUrl と out.shareText は学生向け。out.teacherUrl は教員にだけ伝える
 ```
+
+**テンプレートセットを1つにまとめる**（`load`・`makeLink`・`distribute` の `combine`・`select`・`title`）
+
+- `combine: "section"`：2件目以降の前にセクション（改ページ）を入れ、各テンプレートの題と説明をその見出しにします（おすすめ）。
+- `combine: "single"`：改ページは入れず、見出し（タイトルと説明のブロック）だけを入れて、1ページに続けます。
+- `select`：使うテンプレートの番号の配列（0 始まり。セットの順に並びます）。省略するとすべて。
+- `title`：まとめたアンケートの題（省略するとセット名）。1件だけ選んだときは、そのテンプレートがそのままの題で使われます。
+- 質問の ID が重なるときは自動で振り直し、分岐の行き先もそれに合わせます。正答・配点・解説、結果の公開（`visibility`）、グリッドの結果の並べ方（`resultOrder`・`resultLabels`）はそのままです。1件でも採点ありなら、まとめたアンケートも採点ありになります。
+- 上限（項目 60・32 KB）を超えると、`too_many_items` か `too_large` で止まります。`select` で減らしてください。
+
+**配布**（`distribute`）
+
+1. `confirm: true` がなければ、何もせず `code: "confirm_required"` を返します。
+2. `survey` を渡すと、それを検証して配布します（下書きは変わりません）。テンプレートセットは `combine`（省略すると `"section"`）でまとめてから配布します。`survey` を省略すると、編集中の下書きを、［配布する］と同じチェックの後に配布します。
+3. 問題があれば配布せず、`{ ok: false, code, message }` に `problems`（下書きの問題）か `report`（形式の問題）を付けて返します。
+4. `days`（回答できる日数、1〜90。省略すると下書きの設定）、`classTitle`（授業名、80 字まで）、`lang`（学生ページの言語、`"ja"` か `"en"`）を指定できます。
+5. 同じ内容・同じ設定で2分以内にもう一度呼ぶと、新しく発行せず、前の結果を `repeated: true` を付けて返します。
+6. 配布はこのブラウザの配布履歴（トップページの「このブラウザで発行した配布リンク」）に記録され、作成ページにも表示されます。
+
+戻り値：
+
+| 項目 | 内容 |
+|---|---|
+| `sid` | 参加コード |
+| `studentUrl` | 学生用の URL（Classroom・Moodle・QR コード） |
+| `teacherUrl` | 教員用の管理リンク（鍵を含みます）。どの端末でも集計画面が開き、開いたブラウザの配布履歴に入ります。教員にだけ伝えます |
+| `teacherUrlHere` | このブラウザで集計画面を開く URL |
+| `importUrl` | 配布した内容を作成ページで開くリンク（再編集・再利用） |
+| `expiresAt` | 回答できる期限（ISO 8601） |
+| `shareText` | 学生向けの案内文（そのまま Classroom・Moodle に貼れます。管理リンクは含みません） |
 
 ### 2. WebMCP のツール
 
-ブラウザが WebMCP（`document.modelContext`）に対応している場合、同じ操作がツールとして登録されます：`get_survey_format`・`get_draft`・`check_survey`・`load_survey`・`list_saved_surveys`・`save_to_browser`・`open_saved_survey`・`save_keep_file`・`show_tab`。2026年12月の時点では、Chrome の試験提供（オリジントライアル、またはフラグ）の機能です。
+ブラウザが WebMCP（`document.modelContext`）に対応している場合、同じ操作がツールとして登録されます：`get_survey_format`・`get_draft`・`check_survey`・`load_survey`・`make_import_link`・`distribute_survey`・`list_saved_surveys`・`save_to_browser`・`open_saved_survey`・`save_keep_file`・`show_tab`。`distribute_survey` は `confirm: true` が必須です。2026年12月の時点では、Chrome の試験提供（オリジントライアル、またはフラグ）の機能です。
 
 ### 3. リンク（`#import=`）
 
-作成ページの URL の後ろに `#import=` とアンケートを付けたリンクを開くと、［AI・テキストから一括取り込み］の画面に内容が表示され、教員が確認してから取り込みます（URL のこの部分はサーバーに送信されません）。`#import=` の後ろは次のいずれかです。
+作成ページの URL の後ろに `#import=` とアンケートを付けたリンクを開くと、「リンクで届いたアンケート」の画面に内容が表示され、教員が確認してから取り込みます（URL のこの部分はサーバーに送信されません）。`#import=` の後ろは次のいずれかです。
 
 - `z.` ＋ JSON（UTF-8）を raw DEFLATE（RFC 1951）で圧縮し、base64url（末尾の `=` なし）にしたもの
 - `j.` ＋ JSON（UTF-8）を base64url にしたもの
@@ -364,9 +404,82 @@ data = z.compress(raw) + z.flush()
 url = "https://tsutchy011.github.io/psychoacoustics-minilab/survey/edit.html#import=z." + base64.urlsafe_b64encode(data).decode().rstrip("=")
 ```
 
+テンプレートセットのリンクでは、`#import=` の前に `combine` と `select` を付けると、画面でそのテンプレートとまとめ方が選ばれた状態になります（作るボタンは教員が押します）。`#import=` は最後に置きます。
+
+```text
+https://tsutchy011.github.io/psychoacoustics-minilab/survey/edit.html#combine=section&select=0,2&import=z.…
+```
+
 ### 4. 画面の操作
 
-ボタンや入力欄には役割の分かる名前（例：「Q2を削除」）と `data-testid` が付いています。主なもの：`tb-build`・`tb-open`・`open-ai`・`ai-paste`・`ai-read`・`ai-replace`・`ai-add`・`tab-questions`・`tab-settings`・`tab-distribute`・`saved-save`・`subject-select`・`q-card-<番号>`。
+ボタンや入力欄には役割の分かる名前（例：「Q2を削除」）と `data-testid` が付いています。主なもの：`tb-build`・`tb-open`・`open-ai`・`ai-paste`・`ai-read`・`ai-replace`・`ai-add`・`ai-copy-brief`・`pick-<番号>`（セットのテンプレートの選択）・`pick-make`（選んだテンプレートでアンケートを作る）・`tab-questions`・`tab-settings`・`tab-distribute`・`saved-save`・`subject-select`・`q-card-<番号>`。
+
+## ブラウザを使わないエージェント（Claude Code・Codex・Python など）
+
+### CLI（おすすめ）
+
+リポジトリ（https://github.com/Tsutchy011/psychoacoustics-minilab）を取得し、Node.js 18 以上で実行します。読み取り・検証・まとめ方・リンク・配布を作成ページと同じプログラムで行うので、変換を自分で書く必要はありません。
+
+```text
+node scripts/survey-cli.mjs survey.json                          # 検証だけ（問題があれば理由と、AI に返す修正の依頼）
+node scripts/survey-cli.mjs set.json --combine section --select 0,2 --out form.json
+node scripts/survey-cli.mjs set.json --link --combine section     # 作成ページで開くリンク
+node scripts/survey-cli.mjs survey.json --publish --confirm --days 7 --class-title "1年A組" --json
+```
+
+- `--publish` は、教員から明示的に頼まれたときだけ `--confirm` を付けて実行します。`--confirm` がなければ何も発行せず、発行する内容だけを表示して終了コード 3 で止まります。
+- `--json` の結果は `distribute` と同じ項目（`sid`・`studentUrl`・`teacherUrl`・`importUrl`・`expiresAt`・`shareText`）です。`teacherUrl` は教員にだけ伝えます。
+- そのほかのオプション：`--title`（まとめたアンケートの題）、`--lang ja|en`（学生ページの言語）、`--api`・`--site`（送り先。省略すると公開中のサーバーとサイト）、`--ui en`（表示を英語に）。
+- 終了コード：0 成功、1 アンケートの問題またはサーバーのエラー、2 オプションの誤り、3 `--confirm` のない `--publish`。
+
+### サーバーに直接送る
+
+CLI を使えない場合は、次の手順で送ります。
+
+1. アンケートを作成ページの形（`js/survey/form.js` の `cleanForm` を通る形：`{ v, title, desc, quiz, items }`、項目ごとに `id`）にします。上の AI 向けの形からの変換は、CLI の `--out` か、`survey/lenient.js` の `normalizeImport` を使ってください。
+2. `POST https://psychoacoustics-minilab.tsutchy011.workers.dev/v1/sessions` に、次の JSON を `Content-Type: text/plain;charset=UTF-8` で送ります。`days` は 1〜90 の整数（省略すると 30）、`config.title` は授業名（80 字まで）、`config.lang` は学生ページの言語です。サーバーは `form` を `cleanForm` で検証し、問題があれば 400 と `{ "error": "bad_form", "why", "at" }` を返します。
+
+   ```text
+   { "exp": "survey", "days": 7, "config": { "title": "1年A組", "lang": "ja", "link": { "mode": "none" } }, "form": { … } }
+   ```
+
+3. 成功すると 201 と `{ "sid", "key", "expires_at", … }` が返ります。管理用の鍵（`key`）はサーバーが作ります（クライアントが鍵を作る決まりはなく、サーバーには鍵のハッシュだけが残ります）。
+4. URL を組み立てます（サイトは `https://tsutchy011.github.io/psychoacoustics-minilab/`）。
+   - 学生用：`<サイト>?s=<sid>`
+   - 教員用の管理リンク：`<サイト>share.html#s=<sid>&k=<key>`（教員にだけ伝える）
+   - 再編集用：`<サイト>survey/edit.html#import=z.…`（上の 3. の形）
+
+```python
+import base64, json, urllib.request, zlib
+SITE = "https://tsutchy011.github.io/psychoacoustics-minilab/"
+API = "https://psychoacoustics-minilab.tsutchy011.workers.dev"
+form = json.load(open("form.json", encoding="utf-8"))   # 作成ページの形（CLI の --out など）
+body = {"exp": "survey", "days": 7, "config": {"title": "1年A組", "lang": "ja", "link": {"mode": "none"}}, "form": form}
+req = urllib.request.Request(API + "/v1/sessions", data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                             headers={"Content-Type": "text/plain;charset=UTF-8"}, method="POST")
+r = json.load(urllib.request.urlopen(req))
+z = zlib.compressobj(9, zlib.DEFLATED, -15)
+packed = z.compress(json.dumps(form, ensure_ascii=False).encode("utf-8")) + z.flush()
+print("学生用：", SITE + "?s=" + r["sid"])
+print("教員用（教員にだけ伝える）：", SITE + "share.html#s=" + r["sid"] + "&k=" + r["key"])
+print("再編集用：", SITE + "survey/edit.html#import=z." + base64.urlsafe_b64encode(packed).decode().rstrip("="))
+```
+
+```js
+// Node.js 18 以上（.mjs として実行）
+import { readFile } from "node:fs/promises";
+const SITE = "https://tsutchy011.github.io/psychoacoustics-minilab/";
+const API = "https://psychoacoustics-minilab.tsutchy011.workers.dev";
+const form = JSON.parse(await readFile("form.json", "utf8"));
+const res = await fetch(API + "/v1/sessions", {
+  method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
+  body: JSON.stringify({ exp: "survey", days: 7, config: { title: "1年A組", lang: "ja", link: { mode: "none" } }, form }),
+});
+const r = await res.json();
+if (!res.ok) throw new Error(`${r.error} ${r.why || ""}`);
+console.log("学生用：", SITE + "?s=" + r.sid);
+console.log("教員用（教員にだけ伝える）：", SITE + "share.html#s=" + r.sid + "&k=" + r.key);
+```
 
 ---
 
@@ -619,24 +732,31 @@ Text around the JSON, the ```json fence, a comma before a closing bracket and �
 
 ### Driving the editor directly (AI agents)
 
-AI agents that can drive a browser can bring the JSON above into the editor directly. In every way, handing out (making the link and QR code) and deleting stay with the teacher's buttons. A draft with unsaved changes is replaced only with `force: true`, which an agent passes after the teacher agreed (Undo in the page still brings the draft back).
+AI agents that can drive a browser can bring the JSON above into the editor directly and, when the teacher asks for it, go as far as the distribution link. Agents without a browser can do the same with the command line or by sending to the server (next section).
+
+Rules:
+
+- **Hand out (make the student link and QR code) only when the teacher has explicitly asked for the distribution link** ("make the survey and its distribution link"). Pass `confirm: true`.
+- **The teacher's management link (`teacherUrl`) holds the key: give it to the teacher only.** Never post it where students can see it, anywhere public, or in a repository's files. Students get `studentUrl` and the code (`shareText`) only.
+- Deleting stays with the teacher. A draft with unsaved changes is replaced only with `force: true`, which an agent passes after the teacher agreed (Undo in the page still brings the draft back).
 
 **1. The page API (`window.psychoacousticsSurvey`).** Agents that run scripts in the editor's page (browser extensions, Playwright, the developer console) can call these functions; each returns a Promise.
 
 | Function | What it does |
 |---|---|
-| `help()` | The list of functions and the guide's address |
+| `help()` | The list of functions, the rules, and the guide's address |
 | `format({ kind, lang })` | How to write a survey (the same text as the copied prompt). `kind`: `"form"` or `"set"` |
 | `getDraft()` | The survey being edited (the editor's format), what keeps it from being handed out (`problems`), unsaved changes (`unsaved`) |
 | `validate(survey)` | What would be imported, or where the problem is (the draft does not change) |
-| `load(survey, { mode, force })` | Into the draft: `mode` `"replace"` (default) or `"append"`. A template set is saved as a template set |
+| `load(survey, { mode, force, combine, select, title })` | Into the draft: `mode` `"replace"` (default) or `"append"`. A template set is saved as a template set; with `combine` `"section"` or `"single"` the templates chosen become one survey (see "Putting a set's templates together" below) |
 | `check()` | The check before handing out |
 | `listSaved()` | The surveys saved in this browser, by subject |
 | `saveToBrowser({ subject, asNew })` | Save the draft in this browser under a subject (made when missing; up to 20 per subject) |
 | `openSaved(id, { force })` | Open a saved survey as the draft |
 | `saveFile()` | Download the keep-copy file (HTML) |
 | `showTab(tab)` | Show `"questions"`, `"settings"` or `"preview"` |
-| `makeLink(survey)` | Make a link as in 3. below |
+| `makeLink(survey, { combine, select })` | Make a link as in 3. below |
+| `distribute({ survey, combine, select, title, days, classTitle, lang, confirm: true })` | Hand out (see "Handing out" below), only when the teacher has explicitly asked for it |
 
 `survey` is a JSON object, or text that holds the JSON. A failure returns `{ ok: false, code, message }`; problems with the format add `report`, a text to send back to the AI.
 
@@ -645,11 +765,44 @@ const api = window.psychoacousticsSurvey;
 const check = await api.validate(survey);      // check.message and check.report on a problem
 if (check.ok) await api.load(survey);           // code "unsaved_changes" when the draft has unsaved changes
 await api.saveToBrowser({ subject: "Hearing Science" });
+// Only when the teacher asked for the distribution link:
+const out = await api.distribute({ survey, days: 7, classTitle: "Year 1 A", confirm: true });
+// out.studentUrl and out.shareText are for students; out.teacherUrl is for the teacher only
 ```
 
-**2. WebMCP tools.** Where the browser offers WebMCP (`document.modelContext`), the same actions are registered as tools: `get_survey_format`, `get_draft`, `check_survey`, `load_survey`, `list_saved_surveys`, `save_to_browser`, `open_saved_survey`, `save_keep_file`, `show_tab`. As of December 2026 this is a Chrome trial feature (origin trial, or a flag).
+**Putting a set's templates together** (`combine`, `select` and `title` of `load`, `makeLink` and `distribute`)
 
-**3. Links (`#import=`).** Opening the editor's address followed by `#import=` and a survey shows the survey in the AI import dialog, where the teacher checks it before importing (this part of an address is not sent to the server). After `#import=` comes one of:
+- `combine: "section"`: a section (a new page) before each template after the first, headed by that template's title and description (recommended).
+- `combine: "single"`: no new pages; a heading (a title-and-description block) before each, all on one page.
+- `select`: the templates to use, by index (0 = the first; they keep the set's order). All when left out.
+- `title`: the title of the survey made (the set's name when left out). With one template chosen, that template is used as it is.
+- Question ids that clash get new ones, and jumps follow them. Answers, points and explanations, `visibility`, and the order and names of a grid's results (`resultOrder`, `resultLabels`) stay as they are. If any template is marked, the survey made is marked.
+- Over the limits (60 items, 32 KB) it stops with `too_many_items` or `too_large`: choose fewer with `select`.
+
+**Handing out** (`distribute`)
+
+1. Without `confirm: true` nothing happens; it returns `code: "confirm_required"`.
+2. With `survey`, that survey is checked and handed out (the draft does not change). A template set is put together first (`combine`, `"section"` when left out). Without `survey`, the draft is handed out after the same check as the Hand out button.
+3. On a problem nothing is handed out: `{ ok: false, code, message }` with `problems` (the draft's) or `report` (the format's).
+4. `days` (how many days students can answer, 1–90; the draft's setting when left out), `classTitle` (the class name, up to 80 characters) and `lang` (the student page's language, `"ja"` or `"en"`) may be given.
+5. The same survey with the same settings again within 2 minutes gives back the earlier result, with `repeated: true`, instead of a second session.
+6. The session goes into this browser's list (the home page's "Links handed out from this browser") and the editor says so.
+
+It returns:
+
+| Field | What it is |
+|---|---|
+| `sid` | The code students enter |
+| `studentUrl` | The link for students (Classroom, Moodle, the QR code) |
+| `teacherUrl` | The teacher's management link (it holds the key): opens the results in any browser, which then keeps it in its list. For the teacher only |
+| `teacherUrlHere` | Opens the results in this browser |
+| `importUrl` | Opens what was handed out in the editor (to edit or reuse it) |
+| `expiresAt` | When answering ends (ISO 8601) |
+| `shareText` | A notice for students, ready for Classroom or Moodle (without the management link) |
+
+**2. WebMCP tools.** Where the browser offers WebMCP (`document.modelContext`), the same actions are registered as tools: `get_survey_format`, `get_draft`, `check_survey`, `load_survey`, `make_import_link`, `distribute_survey`, `list_saved_surveys`, `save_to_browser`, `open_saved_survey`, `save_keep_file`, `show_tab`. `distribute_survey` needs `confirm: true`. As of December 2026 this is a Chrome trial feature (origin trial, or a flag).
+
+**3. Links (`#import=`).** Opening the editor's address followed by `#import=` and a survey shows the survey in the "Survey from a link" dialog, where the teacher checks it before taking it in (this part of an address is not sent to the server). After `#import=` comes one of:
 
 - `z.` + the JSON (UTF-8) compressed with raw DEFLATE (RFC 1951), in base64url without trailing `=`
 - `j.` + the JSON (UTF-8) in base64url
@@ -663,4 +816,73 @@ data = z.compress(raw) + z.flush()
 url = "https://tsutchy011.github.io/psychoacoustics-minilab/survey/edit.html#import=z." + base64.urlsafe_b64encode(data).decode().rstrip("=")
 ```
 
-**4. The page itself.** Buttons and boxes carry names that say what they act on ("Delete Q2") and `data-testid`s, among them: `tb-build`, `tb-open`, `open-ai`, `ai-paste`, `ai-read`, `ai-replace`, `ai-add`, `tab-questions`, `tab-settings`, `tab-distribute`, `saved-save`, `subject-select`, `q-card-<n>`.
+For a template set, `combine` and `select` before `#import=` choose the templates and the way to put them together in the dialog (the teacher still presses the button). `#import=` comes last.
+
+```text
+https://tsutchy011.github.io/psychoacoustics-minilab/survey/edit.html#combine=section&select=0,2&import=z.…
+```
+
+**4. The page itself.** Buttons and boxes carry names that say what they act on ("Delete Q2") and `data-testid`s, among them: `tb-build`, `tb-open`, `open-ai`, `ai-paste`, `ai-read`, `ai-replace`, `ai-add`, `ai-copy-brief`, `pick-<n>` (choosing a set's template), `pick-make` (making a survey of those chosen), `tab-questions`, `tab-settings`, `tab-distribute`, `saved-save`, `subject-select`, `q-card-<n>`.
+
+### Agents without a browser (Claude Code, Codex, Python …)
+
+**The command line (recommended).** Get the repository (https://github.com/Tsutchy011/psychoacoustics-minilab) and run it with Node.js 18 or later. Reading, checking, putting sets together, links and handing out use the editor's own code, so nothing has to be converted by hand.
+
+```text
+node scripts/survey-cli.mjs survey.json                          # check only (on a problem: why, and a report for the AI)
+node scripts/survey-cli.mjs set.json --combine section --select 0,2 --out form.json
+node scripts/survey-cli.mjs set.json --link --combine section     # the link that opens it in the editor
+node scripts/survey-cli.mjs survey.json --publish --confirm --days 7 --class-title "Year 1 A" --json --ui en
+```
+
+- Run `--publish` with `--confirm` only when the teacher has explicitly asked for it. Without `--confirm` nothing is handed out: it shows what would be and stops with exit code 3.
+- With `--json` the result has the fields of `distribute` (`sid`, `studentUrl`, `teacherUrl`, `importUrl`, `expiresAt`, `shareText`). Give `teacherUrl` to the teacher only.
+- Other options: `--title` (the title of the survey made from a set), `--lang ja|en` (the student page's language), `--api`, `--site` (where to send; the public server and site when left out), `--ui en` (messages in English).
+- Exit codes: 0 done, 1 a problem in the survey or from the server, 2 a wrong option, 3 `--publish` without `--confirm`.
+
+**Sending to the server yourself.** Without the command line:
+
+1. Make the survey the editor's format (what `cleanForm` in `js/survey/form.js` takes: `{ v, title, desc, quiz, items }`, each item with an `id`). To get it from the AI format above, use the command line's `--out` or `normalizeImport` in `survey/lenient.js`.
+2. Send this JSON as `Content-Type: text/plain;charset=UTF-8` to `POST https://psychoacoustics-minilab.tsutchy011.workers.dev/v1/sessions`. `days` is a whole number from 1 to 90 (30 when left out), `config.title` the class name (up to 80 characters), `config.lang` the student page's language. The server checks `form` with `cleanForm`; on a problem it answers 400 with `{ "error": "bad_form", "why", "at" }`.
+
+   ```text
+   { "exp": "survey", "days": 7, "config": { "title": "Year 1 A", "lang": "en", "link": { "mode": "none" } }, "form": { … } }
+   ```
+
+3. It answers 201 with `{ "sid", "key", "expires_at", … }`. The server makes the management key (`key`); there is no rule for a client to make one, and the server keeps only its hash.
+4. Make the links (the site is `https://tsutchy011.github.io/psychoacoustics-minilab/`):
+   - for students: `<site>?s=<sid>`
+   - the teacher's management link: `<site>share.html#s=<sid>&k=<key>` (for the teacher only)
+   - to edit it again: `<site>survey/edit.html#import=z.…` (as in 3. above)
+
+```python
+import base64, json, urllib.request, zlib
+SITE = "https://tsutchy011.github.io/psychoacoustics-minilab/"
+API = "https://psychoacoustics-minilab.tsutchy011.workers.dev"
+form = json.load(open("form.json", encoding="utf-8"))   # the editor's format (from --out, for example)
+body = {"exp": "survey", "days": 7, "config": {"title": "Year 1 A", "lang": "en", "link": {"mode": "none"}}, "form": form}
+req = urllib.request.Request(API + "/v1/sessions", data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                             headers={"Content-Type": "text/plain;charset=UTF-8"}, method="POST")
+r = json.load(urllib.request.urlopen(req))
+z = zlib.compressobj(9, zlib.DEFLATED, -15)
+packed = z.compress(json.dumps(form, ensure_ascii=False).encode("utf-8")) + z.flush()
+print("For students:", SITE + "?s=" + r["sid"])
+print("For the teacher only:", SITE + "share.html#s=" + r["sid"] + "&k=" + r["key"])
+print("To edit again:", SITE + "survey/edit.html#import=z." + base64.urlsafe_b64encode(packed).decode().rstrip("="))
+```
+
+```js
+// Node.js 18 or later (run as .mjs)
+import { readFile } from "node:fs/promises";
+const SITE = "https://tsutchy011.github.io/psychoacoustics-minilab/";
+const API = "https://psychoacoustics-minilab.tsutchy011.workers.dev";
+const form = JSON.parse(await readFile("form.json", "utf8"));
+const res = await fetch(API + "/v1/sessions", {
+  method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
+  body: JSON.stringify({ exp: "survey", days: 7, config: { title: "Year 1 A", lang: "en", link: { mode: "none" } }, form }),
+});
+const r = await res.json();
+if (!res.ok) throw new Error(`${r.error} ${r.why || ""}`);
+console.log("For students:", SITE + "?s=" + r.sid);
+console.log("For the teacher only:", SITE + "share.html#s=" + r.sid + "&k=" + r.key);
+```

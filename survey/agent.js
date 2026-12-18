@@ -5,17 +5,25 @@
 //                                 (Chrome, 2026: an origin trial, or behind a flag; older previews used
 //                                 navigator.modelContext)
 //   edit.html#import=…            a survey in the page's address. It opens in the AI dialog
-//                                 (AI・テキストから一括取り込み), where the teacher checks it and chooses what to do
+//                                 (AI・テキストから一括取り込み), where the teacher checks it and chooses what to do.
+//                                 For a template set, #combine=section&select=0,2&import=… chooses templates and
+//                                 the way to combine them there already (the teacher still presses the button)
 // The calls take the format of survey/ai-guide.md (what the copied prompt asks for, survey/ai-prompt.js) as well
 // as the editor's own form (js/survey/form.js), and return plain objects (WebMCP tools: the same as JSON text).
-// What stays the teacher's: handing out (the link and QR code), deleting, and replacing a draft that has unsaved
-// changes (force: true only after the teacher agreed; Undo in the page brings the draft back too).
-// The link format (encodeImport / decodeImport) has no DOM code (the tests run it in Node).
+// Templates of a set become one survey with survey/combine.js (combine: "section" | "single", select: indexes).
+// Handing out (distribute: the link and QR code) is for when the teacher has explicitly asked the agent for it: it
+// needs confirm: true, and the same call again within 2 minutes gives back the same session instead of a second
+// one. It returns the management link (teacherUrl), which is for the teacher only.
+// What stays the teacher's: deleting, and replacing a draft that has unsaved changes (force: true only after the
+// teacher agreed; Undo in the page brings the draft back too).
+// The link format (encodeImport / decodeImport / importHints) has no DOM code (the tests run it in Node).
 
 export const API_NAME = "psychoacousticsSurvey";
-export const API_VERSION = 1;
+export const API_VERSION = 2;
 export const LINK_MAX = 400_000;        // characters after #import=
 export const TEXT_MAX = 2_000_000;      // bytes of a survey once unpacked (a form is at most 32 KB; sets are larger)
+export const SAME_MS = 120_000;         // the same handing out again within this long: the same session
+export const COMBINE = Object.freeze(["set", "section", "single"]);
 
 const fail = code => Object.assign(new Error(code), { code });
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
@@ -89,28 +97,61 @@ export function importPayload(hash) {
   return m ? h.slice(m[0].length) : "";
 }
 
+/** What comes before #import= for a template set: { combine?, select? } (what cannot be read is left out). */
+export function importHints(hash) {
+  const m = String(hash || "").match(/^#((?:[^#]*?&)?)import=/);
+  if (!m) return {};
+  const p = new URLSearchParams(m[1]);
+  const out = {};
+  const c = p.get("combine");
+  if (COMBINE.includes(c)) out.combine = c;
+  const s = p.get("select");
+  if (s != null) {
+    const list = s.split(",").map(x => x.trim()).filter(Boolean).map(Number);
+    if (list.length && list.every(n => Number.isInteger(n) && n >= 0)) out.select = [...new Set(list)].sort((a, b) => a - b);
+  }
+  return out;
+}
+
+/** "combine=…&select=…&" for the front of a link's hash ("" when there is nothing to say). */
+export function hintsPrefix({ combine = null, select = null } = {}) {
+  const parts = [];
+  if (COMBINE.includes(combine)) parts.push("combine=" + combine);
+  if (Array.isArray(select) && select.length) parts.push("select=" + select.join(","));
+  return parts.length ? parts.join("&") + "&" : "";
+}
+
 // ---------------------------------------------------------------- the calls
 
 /**
  * host: what the editor lets the calls do (survey/edit.js):
- *   lang(), words(key, vars) → plain text, guideUrl, editorUrl()
+ *   lang(), words(key, vars) → plain text, guideUrl, editorUrl(), siteRoot, demo
  *   draft(), dirty(), problems() → [{ item, code, message }], bytes(), maxBytes, itemsMax, itemsLeft()
  *   savedInfo() → { id, title, subject } | null
  *   replaceForm(form, msg), appendItems(items, { quiz, title, msg }) → n, addSet(name, templates) → { ok, msg }
  *   library() → { subjects: […] }, saveToBrowser({ subject, asNew }) → { ok, … }, openSaved(id, { force }) → { ok, … }
- *   saveFile() → file name, showTab("questions" | "settings" | "preview"), openAi(text)
+ *   saveFile() → file name, showTab("questions" | "settings" | "preview"), openAi(text, hints), notify(msg, o)
+ *   distSettings() → { days, classTitle, lang }: the draft's settings for handing out
+ *   publish(form, { days, classTitle, lang }) → Promise<{ sid, key, expires_at }>: POST /v1/sessions as the
+ *     配布する button does, kept in this browser's list of sessions and said in the page; throws { code, … }
+ *   errorText(error) → the words for a failed publish; noticeWords(lang) → Promise<words(key, vars)> for the notice
  */
 export function initAgent(host) {
   let mods = null;
   const load = async () => {
     if (!mods) {
-      const [lenient, prompt] = await Promise.all([import("./lenient.js"), import("./ai-prompt.js")]);
-      mods = { lenient, prompt };
+      const [lenient, prompt, form, combine, publish] = await Promise.all([
+        import("./lenient.js"), import("./ai-prompt.js"), import("../js/survey/form.js"), import("./combine.js"), import("./publish.js"),
+      ]);
+      mods = { lenient, prompt, form, combine, publish };
     }
     return mods;
   };
   const w = (k, v) => host.words(k, v);
   const questionsIn = f => (isObj(f) && Array.isArray(f.items) ? f.items.filter(it => isObj(it) && host.isQuestion(it)).length : 0);
+  const failure = (code, vars) => ({ ok: false, code, message: w("sve.agent.err." + code, vars) });
+  const noteWords = n => ({ ...n, message: w("sve.pick.note." + n.code, { name: n.name || "" }) });
+  let recent = null;            // the last handing out: { key, at, result }
 
   /** A survey given to a call → { ok, kind, form | set, notes } or { ok: false, code, message, report }. */
   async function read(survey) {
@@ -132,8 +173,23 @@ export function initAgent(host) {
     ? { kind: "set", name: r.set.name, templates: r.set.templates.map(t => ({ name: t.name, questions: questionsIn(t.form) })) }
     : { kind: "form", title: r.form.title, questions: questionsIn(r.form), items: r.form.items.length, quiz: !!(r.form.quiz && r.form.quiz.on) });
 
+  /** Templates of a set made into one survey (survey/combine.js): { ok, form, notes, stats, picked } or a failure. */
+  async function combined(set, { combine = "section", select = null, title = "" } = {}) {
+    const { combine: C } = await load();
+    let r;
+    try { r = C.combineSet(set, { mode: combine, select, title: typeof title === "string" ? title : "" }); } catch (e) {
+      return failure((e && e.code) || "bad_select", { n: set.templates.length });
+    }
+    if (!r.stats.fits) {
+      const items = r.stats.over[0] === "items";
+      return { ...failure(items ? "too_many_items" : "too_large", { max: r.stats.maxItems, kb: Math.round(r.stats.maxBytes / 1000) }), stats: r.stats };
+    }
+    return { ok: true, ...r, notes: r.notes.map(noteWords) };
+  }
+  const badCombine = c => c != null && !COMBINE.includes(c);
+
   const calls = {
-    /** What the calls are, and where the format is described. */
+    /** What the calls are, the rules, and where the format is described. */
     async help() {
       return {
         api: API_NAME, version: API_VERSION, guide: host.guideUrl, editor: host.editorUrl(),
@@ -141,16 +197,22 @@ export function initAgent(host) {
           format: "format({ kind: 'form' | 'set', lang: 'ja' | 'en' }) → { prompt }: how to write a survey (the same text as the prompt the teacher copies)",
           getDraft: "getDraft() → the survey being edited now, its problems and whether it has unsaved changes",
           validate: "validate(survey) → what would be imported, or the problem found (nothing changes)",
-          load: "load(survey, { mode: 'replace' | 'append', force }) → put a survey into the editor (a template set is saved among the template sets)",
+          load: "load(survey, { mode: 'replace' | 'append', force, combine: 'set' | 'section' | 'single', select: [0, 2], title }) → put a survey into the editor. A template set is saved among the template sets; with combine 'section' (a page for each template) or 'single' (one page, a heading for each) the templates picked by select (0 = the first; all when left out) become one survey",
           check: "check() → the problems that keep the draft from being handed out",
           listSaved: "listSaved() → the surveys saved in this browser, by subject",
           saveToBrowser: "saveToBrowser({ subject, asNew }) → save the draft in this browser under a subject (up to 20 in each)",
           openSaved: "openSaved(id, { force }) → open a saved survey as the draft",
           saveFile: "saveFile() → download the printable keep-copy file (HTML) of the draft",
           showTab: "showTab('questions' | 'settings' | 'preview')",
-          makeLink: "makeLink(survey) → { url }: an address that opens the survey in this editor for the teacher to check",
+          makeLink: "makeLink(survey, { combine, select }) → { url }: an address that opens the survey in this editor for the teacher to check (for a set, with the templates and the way to combine them chosen there)",
+          distribute: "distribute({ survey, combine, select, title, days, classTitle, lang, confirm: true }) → { sid, studentUrl, teacherUrl, teacherUrlHere, importUrl, expiresAt, shareText }: hand out the survey (or the draft when survey is left out; a set is combined first, 'section' when combine is left out)",
         },
-        teacherOnly: ["handing out (link and QR code)", "deleting", "replacing a draft with unsaved changes without force: true"],
+        rules: [
+          "distribute only when the teacher has explicitly asked you to make the distribution link, and pass confirm: true",
+          "teacherUrl is the management link (it holds the key): give it to the teacher only, never to students or anywhere public",
+          "the same distribute call again within 2 minutes gives back the same session",
+        ],
+        teacherOnly: ["deleting", "replacing a draft with unsaved changes without force: true"],
       };
     },
     async format({ kind = "form", lang = host.lang() } = {}) {
@@ -170,21 +232,28 @@ export function initAgent(host) {
       const r = await read(survey);
       return r.ok ? { ok: true, ...summary(r), notes: r.notes } : r;
     },
-    async load(survey, { mode = "replace", force = false } = {}) {
-      const r = await read(survey);
+    async load(survey, { mode = "replace", force = false, combine = null, select = null, title = "" } = {}) {
+      if (badCombine(combine)) return failure("bad_combine");
+      let r = await read(survey);
       if (!r.ok) return r;
-      if (r.kind === "set") {
+      let made = null;
+      if (r.kind === "set" && (combine === "section" || combine === "single")) {
+        const c = await combined(r.set, { combine, select, title });
+        if (!c.ok) return c;
+        made = { mode: combine, picked: c.picked };
+        r = { ok: true, kind: "form", form: c.form, notes: [...r.notes, ...c.notes] };
+      } else if (r.kind === "set") {
         const res = host.addSet(r.set.name, r.set.templates);
         return res && res.ok ? { ok: true, ...summary(r), savedAs: "template set", notes: r.notes } : { ok: false, code: "set_not_saved", message: String(res && res.msg || "") };
       }
       const f = r.form;
       if (mode === "append") {
         const n = host.appendItems(f.items, { quiz: !!(f.quiz && f.quiz.on), title: f.title, msg: w("sve.agent.added", { n: questionsIn(f) }) });
-        return n ? { ok: true, mode, added: n, notes: r.notes, problems: host.problems() } : { ok: false, code: "no_room", message: w("sve.list.full", { n: host.itemsMax }) };
+        return n ? { ok: true, mode, added: n, ...(made ? { combined: made } : {}), notes: r.notes, problems: host.problems() } : { ok: false, code: "no_room", message: w("sve.list.full", { n: host.itemsMax }) };
       }
       if (host.dirty() && !force) return { ok: false, code: "unsaved_changes", message: w("sve.agent.unsaved") };
-      host.replaceForm(f, w("sve.agent.replaced"));
-      return { ok: true, mode: "replace", ...summary(r), notes: r.notes, problems: host.problems() };
+      host.replaceForm(f, made ? w("sve.agent.combined", { n: made.picked.length }) : w("sve.agent.replaced"));
+      return { ok: true, mode: "replace", ...summary(r), ...(made ? { combined: made } : {}), notes: r.notes, problems: host.problems() };
     },
     async check() {
       const problems = host.problems();
@@ -198,10 +267,82 @@ export function initAgent(host) {
       const ok = host.showTab(String(tab));
       return ok ? { ok: true, tab } : { ok: false, code: "bad_tab", message: "questions | settings | preview" };
     },
-    async makeLink(survey, { compress = true } = {}) {
+    async makeLink(survey, { compress = true, combine = null, select = null } = {}) {
+      if (badCombine(combine)) return failure("bad_combine");
+      let prefix = "";
+      if (combine != null || select != null) {
+        const r = await read(survey);
+        if (!r.ok) return r;
+        if (r.kind === "set") {
+          let picked = null;
+          if (select != null) {
+            const { combine: C } = await load();
+            try { picked = C.pickIndexes(r.set.templates.length, select); } catch { return failure("bad_select", { n: r.set.templates.length }); }
+          }
+          prefix = hintsPrefix({ combine, select: picked });
+        }
+      }
       const payload = await encodeImport(survey, { compress });
       if (payload.length > LINK_MAX) return { ok: false, code: "too_long" };
-      return { ok: true, url: host.editorUrl() + "#import=" + payload };
+      return { ok: true, url: host.editorUrl() + "#" + prefix + "import=" + payload };
+    },
+    /** Hand out (the link and QR code): only when the teacher has explicitly asked for it (confirm: true). */
+    async distribute({ survey = null, combine = null, select = null, title = "", days = null, classTitle = null, lang = null, confirm = false } = {}) {
+      if (confirm !== true) return failure("confirm_required");
+      if (badCombine(combine)) return failure("bad_combine");
+      const M = await load();
+      let form, notes = [];
+      if (survey != null) {
+        const r = await read(survey);
+        if (!r.ok) return r;
+        if (r.kind === "set") {
+          if (combine === "set") return failure("combine_required");
+          const c = await combined(r.set, { combine: combine || "section", select, title });
+          if (!c.ok) return c;
+          form = c.form;
+          notes = [...r.notes, ...c.notes];
+        } else {
+          form = r.form;
+          notes = r.notes;
+        }
+      } else {
+        const problems = host.problems();
+        if (problems.length) return { ...failure("not_ready", { n: problems.length }), problems };
+        form = host.draft();
+      }
+      let clean;
+      try { clean = M.form.cleanForm(form); } catch (e) {
+        const code = (e && e.code) || "bad_form";
+        return { ...failure("not_ready", { n: 1 }), problems: [{ item: (e && e.at) || "form", code, message: w("sv.formErr." + code) }] };
+      }
+      let settings;
+      try { settings = M.publish.sessionSettings({ days, classTitle, lang }, host.distSettings()); } catch (e) { return failure((e && e.code) || "bad_days"); }
+      // The same call again: a survey given (whose new ids differ at every reading) is told by what was asked;
+      // the draft by its form.
+      const asked = survey != null ? [survey, combine || null, select == null ? null : select, title || ""] : clean;
+      const key = JSON.stringify([asked, settings]);
+      if (recent && recent.key === key && Date.now() - recent.at < SAME_MS) return { ...recent.result, repeated: true };
+      let r;
+      try { r = await host.publish(clean, settings); } catch (e) {
+        return { ok: false, code: (e && e.code) || "server", message: host.errorText(e) };
+      }
+      let payload = "";
+      try { payload = await encodeImport(clean); } catch { payload = ""; }
+      const urls = M.publish.sessionUrls({
+        site: host.siteRoot, sid: r.sid, key: r.key, importPayload: payload.length <= LINK_MAX ? payload : "", editor: host.editorUrl(), demo: !!host.demo,
+      });
+      let shareText = "";
+      try {
+        const words = await host.noticeWords(settings.lang);
+        shareText = M.publish.surveyNotice({ words, quiz: !!(clean.quiz && clean.quiz.on), title: clean.title, classTitle: settings.classTitle, url: urls.studentUrl, code: r.sid });
+      } catch { /* the rest is still of use */ }
+      const result = {
+        ok: true, sid: r.sid, ...urls, expiresAt: new Date(r.expires_at).toISOString(),
+        days: settings.days, classTitle: settings.classTitle, lang: settings.lang, title: clean.title, questions: questionsIn(clean),
+        shareText, notes, teacherUrlNote: w("sve.agent.teacherUrlNote"),
+      };
+      recent = { key, at: Date.now(), result };
+      return result;
     },
   };
 
@@ -210,14 +351,14 @@ export function initAgent(host) {
   } catch { /* the page works without it */ }
   registerTools(calls);
 
-  /** A survey from the address (#import=…): into the AI dialog, where the teacher checks it. */
-  async function fromLink(payload) {
+  /** A survey from the address (#import=…): into the AI dialog, where the teacher checks it. hints: importHints(). */
+  async function fromLink(payload, hints = {}) {
     let text;
     try { text = await decodeImport(payload); } catch (e) {
       host.notify(w(e && e.code === "too_long" ? "sve.agent.linkLong" : "sve.agent.linkBad"), { error: true });
       return;
     }
-    host.openAi(text);
+    host.openAi(text, hints);
   }
   return { calls, fromLink };
 }
@@ -229,6 +370,11 @@ const SURVEY_ARGS = {
   survey: { type: "object", description: "The survey (or template set) as a JSON object in the format of get_survey_format, or the editor's own form from get_draft." },
   text: { type: "string", description: "Instead of survey: text that holds the JSON (an AI answer with a ```json block is fine)." },
 };
+const SET_ARGS = {
+  select: { type: "array", items: { type: "integer", minimum: 0 }, description: "For a template set: the templates to use, by index (0 = the first), kept in the set's order. All when left out." },
+  title: { type: "string", description: "For a template set made into one survey: its title (the set's name when left out)." },
+};
+const combineArg = (list, what) => ({ type: "string", enum: list, description: what });
 const surveyOf = a => (a && a.survey != null ? a.survey : a && typeof a.text === "string" ? a.text : null);
 
 /** Register the calls as WebMCP tools where the browser offers them (nothing happens elsewhere). */
@@ -259,9 +405,48 @@ function registerTools(calls) {
     },
     {
       name: "load_survey",
-      description: "Put a survey into the editor for the teacher to review: mode replace (default) or append. A template set is saved among the template sets. Fails with unsaved_changes when the draft has unsaved changes, unless force is true; pass force only after the teacher agreed. Handing out stays with the teacher.",
-      inputSchema: { type: "object", properties: { ...SURVEY_ARGS, mode: { type: "string", enum: ["replace", "append"] }, force: { type: "boolean" } } },
-      execute: async a => json(await calls.load(surveyOf(a), { mode: a && a.mode, force: !!(a && a.force) })),
+      description: "Put a survey into the editor for the teacher to review: mode replace (default) or append. A template set is saved among the template sets, or with combine section / single made into one survey from the templates picked by select. Fails with unsaved_changes when the draft has unsaved changes, unless force is true; pass force only after the teacher agreed.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...SURVEY_ARGS, mode: { type: "string", enum: ["replace", "append"] }, force: { type: "boolean" },
+          combine: combineArg(["set", "section", "single"], "For a template set: set (keep it as a template set, the default), section (one survey, a new page for each template) or single (one survey, the templates one after another on a page, a heading for each)."),
+          ...SET_ARGS,
+        },
+      },
+      execute: async a => json(await calls.load(surveyOf(a), { mode: a && a.mode, force: !!(a && a.force), combine: a && a.combine, select: a && a.select, title: a && a.title })),
+    },
+    {
+      name: "make_import_link",
+      description: "An address that opens a survey or template set in this editor for the teacher to check and take in (nothing changes now). For a set, combine and select choose the templates and the way to combine them there.",
+      inputSchema: {
+        type: "object",
+        properties: { ...SURVEY_ARGS, combine: combineArg(["set", "section", "single"], "For a template set: how the dialog offers it (set: save as a set; section / single: make one survey)."), select: SET_ARGS.select },
+      },
+      annotations: { readOnlyHint: true },
+      execute: async a => json(await calls.makeLink(surveyOf(a), { combine: a && a.combine, select: a && a.select })),
+    },
+    {
+      name: "distribute_survey",
+      description: "Hand out a survey to students: makes the student link and QR code on the server. Call this ONLY when the teacher has explicitly asked you to make the distribution link (for example 「配布リンクまで作って」), and pass confirm: true. Without survey, the draft being edited is handed out after the same check as the 配布する button; a template set is made into one survey first (combine section when left out). Returns studentUrl (for students: Classroom, Moodle), teacherUrl (the management link, which holds the key: give it to the teacher only, never to students or anywhere public), importUrl (to edit it again), expiresAt and shareText (a notice to post for students). The same call again within 2 minutes gives back the same session.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...SURVEY_ARGS,
+          combine: combineArg(["section", "single"], "For a template set: section (a new page for each template, the default) or single (one page, a heading for each)."),
+          ...SET_ARGS,
+          days: { type: "integer", minimum: 1, maximum: 90, description: "How many days students can answer (the draft's setting when left out; 30 by default)." },
+          classTitle: { type: "string", description: "The class name shown with the survey (at most 80 characters)." },
+          lang: { type: "string", enum: ["ja", "en"], description: "The language of the student page." },
+          confirm: { type: "boolean", description: "Must be true: the teacher explicitly asked for the distribution link." },
+        },
+        required: ["confirm"],
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      execute: async a => json(await calls.distribute({
+        survey: surveyOf(a), combine: a && a.combine, select: a && a.select, title: a && a.title,
+        days: a && a.days, classTitle: a && a.classTitle, lang: a && a.lang, confirm: !!(a && a.confirm === true),
+      })),
     },
     {
       name: "list_saved_surveys",

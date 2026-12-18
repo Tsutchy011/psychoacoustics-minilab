@@ -4,7 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
-import { encodeImport, decodeImport, importPayload, initAgent, API_NAME, LINK_MAX } from "../../survey/agent.js";
+import {
+  encodeImport, decodeImport, importPayload, importHints, hintsPrefix, initAgent, API_NAME, API_VERSION, LINK_MAX, SAME_MS,
+} from "../../survey/agent.js";
 import { AI_EXAMPLES } from "../../survey/ai-prompt.js";
 import { GUIDE_URL } from "../../survey/lenient.js";
 
@@ -66,8 +68,13 @@ function fakeHost(over = {}) {
     openSaved: (id, o) => ({ ok: true, id, ...o }),
     saveFile: () => "下書き_2026-12-12.html",
     showTab: name => ["questions", "settings", "preview"].includes(name),
-    openAi: text => log.push(["ai", text]),
+    openAi: (text, hints) => log.push(["ai", text, hints]),
     notify: (msg, o) => log.push(["notify", msg, !!(o && o.error)]),
+    siteRoot: "https://example.org/", demo: false,
+    distSettings: () => ({ days: 14, classTitle: "", lang: "ja" }),
+    publish: async (form, s) => { log.push(["publish", form.title, s]); return { sid: "abc2def", key: "K".repeat(22), expires_at: Date.parse("2027-01-17T00:00:00Z") }; },
+    errorText: e => "err " + e.code,
+    noticeWords: async l => (k, v) => `${l}:${k}${v ? JSON.stringify(v) : ""}`,
     ...over,
   };
   return { host, log };
@@ -76,11 +83,12 @@ function fakeHost(over = {}) {
 test("page calls: validate, load (replace / append / a template set), and a draft with unsaved changes", async () => {
   const { host, log } = fakeHost();
   const { calls } = initAgent(host);
-  assert.equal(globalThis[API_NAME].version, 1);
+  assert.equal(globalThis[API_NAME].version, API_VERSION);
+  assert.equal(API_VERSION, 2);
   assert.ok(Object.isFrozen(globalThis[API_NAME]));
   const help = await calls.help();
   assert.equal(help.guide, GUIDE_URL);
-  assert.ok(help.methods.load && help.teacherOnly.length);
+  assert.ok(help.methods.load && help.methods.distribute && help.teacherOnly.length && help.rules.length);
   assert.match((await calls.format()).prompt, /schemaVersion/);
 
   const v = await calls.validate(QUIZ);
@@ -142,8 +150,8 @@ test("WebMCP: the calls are registered as tools where the browser offers documen
   } finally {
     delete globalThis.document;
   }
-  assert.deepEqual(tools.map(t => t.name), ["get_survey_format", "get_draft", "check_survey", "load_survey", "list_saved_surveys",
-    "save_to_browser", "open_saved_survey", "save_keep_file", "show_tab"]);
+  assert.deepEqual(tools.map(t => t.name), ["get_survey_format", "get_draft", "check_survey", "load_survey", "make_import_link",
+    "distribute_survey", "list_saved_surveys", "save_to_browser", "open_saved_survey", "save_keep_file", "show_tab"]);
   for (const t of tools) {
     assert.match(t.name, /^[a-z_]+$/);
     assert.equal(t.inputSchema.type, "object");
@@ -157,4 +165,137 @@ test("WebMCP: the calls are registered as tools where the browser offers documen
   const loaded = JSON.parse(await byName.load_survey.execute({ text: JSON.stringify(QUIZ) }));
   assert.equal(loaded.code, "unsaved_changes");
   assert.match(await byName.get_survey_format.execute({ kind: "set" }), /templates/);
+});
+
+// ---------------------------------------------------------------- template sets made into one survey, and handing out
+
+test("links for a set: the templates and the way to combine them before #import=", () => {
+  assert.deepEqual(importHints("#combine=section&select=2,0,2&import=z.abc"), { combine: "section", select: [0, 2] });
+  assert.deepEqual(importHints("#select=1&import=j.x"), { select: [1] });
+  assert.deepEqual(importHints("#import=z.abc"), {});
+  assert.deepEqual(importHints("#combine=pages&select=x,1&import=j.x"), {}, "what cannot be read is left out");
+  assert.deepEqual(importHints("#from=ab12"), {});
+  assert.equal(importPayload("#combine=single&select=0&import=z.abc"), "z.abc");
+  assert.equal(hintsPrefix({ combine: "single", select: [1, 3] }), "combine=single&select=1,3&");
+  assert.equal(hintsPrefix({}), "");
+});
+
+test("load: a set made into one survey (section / single, select, title); what cannot be is refused", async () => {
+  const { host, log } = fakeHost();
+  const { calls } = initAgent(host);
+  const r = await calls.load(SET, { combine: "section" });
+  assert.deepEqual([r.ok, r.kind, r.title, r.combined], [true, "form", SET.set, { mode: "section", picked: [0, 1] }]);
+  assert.deepEqual(log.at(-1), ["replace", SET.set, 'sve.agent.combined {"n":2}']);
+  const one = await calls.load(SET, { combine: "single", select: [1] });
+  assert.deepEqual([one.ok, one.title, one.combined.picked], [true, "第2回 小テスト", [1]], "one template keeps its title");
+  const named = await calls.load(SET, { combine: "single", title: "第1・2回" });
+  assert.equal(named.title, "第1・2回");
+  const added = await calls.load(SET, { combine: "section", mode: "append" });
+  assert.deepEqual([added.ok, added.mode, added.combined.picked], [true, "append", [0, 1]]);
+  assert.equal((await calls.load(SET, { combine: "section", select: [5] })).code, "bad_select");
+  assert.equal((await calls.load(SET, { combine: "pages" })).code, "bad_combine");
+  assert.equal((await calls.load(SET, { combine: "set" })).savedAs, "template set");
+  const dirty = initAgent(fakeHost({ dirty: () => true }).host).calls;
+  assert.equal((await dirty.load(SET, { combine: "section" })).code, "unsaved_changes");
+});
+
+test("makeLink: a set's link carries the choice; a form's does not; the dialog gets the hints", async () => {
+  const { host, log } = fakeHost();
+  const { calls, fromLink } = initAgent(host);
+  const l = await calls.makeLink(SET, { combine: "section", select: [1] });
+  const hash = l.url.slice(l.url.indexOf("#"));
+  assert.ok(l.url.startsWith("https://example.org/survey/edit.html#combine=section&select=1&import=z."));
+  assert.deepEqual(importHints(hash), { combine: "section", select: [1] });
+  assert.deepEqual(JSON.parse(await decodeImport(importPayload(hash))), SET);
+  assert.ok((await calls.makeLink(QUIZ, { combine: "section" })).url.includes("#import=z."), "a single survey has no templates to pick");
+  assert.equal((await calls.makeLink(SET, { select: [7] })).code, "bad_select");
+  await fromLink(importPayload(hash), importHints(hash));
+  assert.deepEqual(log.at(-1)[2], { combine: "section", select: [1] });
+});
+
+test("distribute: only with confirm: true; the survey is checked; addresses, notice, and the same call within 2 minutes", async () => {
+  const { host, log } = fakeHost();
+  const { calls } = initAgent(host);
+  const published = () => log.filter(x => x[0] === "publish").length;
+  for (const confirm of [undefined, false, "yes", 1]) {
+    const r = await calls.distribute({ survey: QUIZ, confirm });
+    assert.deepEqual([r.ok, r.code], [false, "confirm_required"], String(confirm));
+  }
+  const bad = structuredClone(QUIZ);
+  bad.questions[0].answer = "C";
+  const b = await calls.distribute({ survey: bad, confirm: true });
+  assert.equal(b.ok, false);
+  assert.ok(b.report.includes(GUIDE_URL));
+  assert.equal((await calls.distribute({ survey: QUIZ, confirm: true, days: 120 })).code, "bad_days");
+  assert.equal(published(), 0, "nothing is handed out before the checks pass");
+
+  const r = await calls.distribute({ survey: QUIZ, confirm: true, days: 7, classTitle: "1年A組" });
+  assert.equal(r.ok, true);
+  assert.deepEqual(log.at(-1), ["publish", QUIZ.title, { days: 7, lang: "ja", classTitle: "1年A組" }]);
+  assert.equal(r.sid, "abc2def");
+  assert.equal(r.studentUrl, "https://example.org/?s=abc2def");
+  assert.equal(r.teacherUrl, "https://example.org/share.html#s=abc2def&k=" + "K".repeat(22));
+  assert.equal(r.teacherUrlHere, "https://example.org/share.html#open=abc2def");
+  assert.ok(r.importUrl.startsWith("https://example.org/survey/edit.html#import=z."));
+  const back = JSON.parse(await decodeImport(importPayload(r.importUrl.slice(r.importUrl.indexOf("#")))));
+  assert.deepEqual([back.title, back.quiz.on, back.items.length], [QUIZ.title, true, QUIZ.questions.length]);
+  assert.equal(r.expiresAt, "2027-01-17T00:00:00.000Z");
+  assert.deepEqual([r.days, r.classTitle, r.lang, r.questions], [7, "1年A組", "ja", QUIZ.questions.length]);
+  assert.ok(r.shareText.includes("svp.notice.quiz") && r.shareText.includes(r.studentUrl) && !r.shareText.includes("share.html"));
+  assert.ok(r.teacherUrlNote);
+
+  const again = await calls.distribute({ survey: QUIZ, confirm: true, days: 7, classTitle: "1年A組" });
+  assert.deepEqual([again.repeated, again.sid, published()], [true, "abc2def", 1], "no second session for the same call");
+  await calls.distribute({ survey: QUIZ, confirm: true, days: 8, classTitle: "1年A組" });
+  assert.equal(published(), 2, "other settings: a new session");
+
+  // A set is made into one survey first (section unless asked otherwise); it cannot go out as a set.
+  const s = await calls.distribute({ survey: SET, confirm: true });
+  assert.deepEqual([s.ok, s.title, log.at(-1)[2].days], [true, SET.set, 14], "the draft's settings when none are given");
+  assert.equal((await calls.distribute({ survey: SET, confirm: true, combine: "set" })).code, "combine_required");
+  assert.equal(SAME_MS, 120000);
+});
+
+test("distribute: the draft when no survey is given, its problems, and a server that refuses", async () => {
+  const draft = { v: 1, title: "下書き", quiz: { on: false, show: "teacher" }, items: [{ id: "q1", type: "short", title: "名前", required: false, vis: "teacher" }] };
+  const ok = fakeHost({ draft: () => draft });
+  const r = await initAgent(ok.host).calls.distribute({ confirm: true });
+  assert.deepEqual([r.ok, r.title], [true, "下書き"]);
+  assert.deepEqual(ok.log.at(-1), ["publish", "下書き", { days: 14, lang: "ja", classTitle: "" }]);
+  const problems = [{ item: "q1", code: "no_options", message: "選択肢がありません" }];
+  const notReady = fakeHost({ draft: () => draft, problems: () => problems });
+  const n = await initAgent(notReady.host).calls.distribute({ confirm: true });
+  assert.deepEqual([n.ok, n.code, n.problems], [false, "not_ready", problems]);
+  assert.ok(!notReady.log.some(x => x[0] === "publish"));
+  const empty = await initAgent(fakeHost().host).calls.distribute({ confirm: true });
+  assert.deepEqual([empty.code, empty.problems[0].code], ["not_ready", "no_questions"]);
+  const busy = fakeHost({ publish: async () => { throw Object.assign(new Error("too_fast"), { code: "too_fast" }); } });
+  assert.deepEqual(await initAgent(busy.host).calls.distribute({ survey: QUIZ, confirm: true }), { ok: false, code: "too_fast", message: "err too_fast" });
+});
+
+test("WebMCP: make_import_link changes nothing; distribute_survey asks for confirm and hands out with it", async () => {
+  const tools = [];
+  globalThis.document = { modelContext: { registerTool: t => { tools.push(t); return Promise.resolve(); } } };
+  let log;
+  try {
+    const fake = fakeHost();
+    log = fake.log;
+    initAgent(fake.host);
+  } finally {
+    delete globalThis.document;
+  }
+  const byName = Object.fromEntries(tools.map(t => [t.name, t]));
+  assert.equal(byName.make_import_link.annotations.readOnlyHint, true);
+  assert.deepEqual(byName.distribute_survey.inputSchema.required, ["confirm"]);
+  assert.match(byName.distribute_survey.description, /explicitly asked/);
+  assert.match(byName.distribute_survey.description, /teacher only/);
+  const link = JSON.parse(await byName.make_import_link.execute({ survey: SET, combine: "single", select: [0] }));
+  assert.ok(link.url.includes("#combine=single&select=0&import="));
+  const no = JSON.parse(await byName.distribute_survey.execute({ survey: QUIZ }));
+  assert.equal(no.code, "confirm_required");
+  const yes = JSON.parse(await byName.distribute_survey.execute({ text: JSON.stringify(QUIZ), confirm: true, days: 3 }));
+  assert.deepEqual([yes.ok, yes.days], [true, 3]);
+  assert.equal(log.filter(x => x[0] === "publish").length, 1);
+  const loaded = JSON.parse(await byName.load_survey.execute({ survey: SET, combine: "section", select: [0, 1] }));
+  assert.deepEqual(loaded.combined, { mode: "section", picked: [0, 1] });
 });

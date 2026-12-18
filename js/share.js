@@ -16,6 +16,7 @@ import { summarize, collectTable, fmt } from "./stats.js";
 import { chartSvg, matrixOf, matrixSvg, palette, LIGHT, svgToPng } from "./charts.js";
 import { qrSvg } from "./qr.js";
 import { SITE_ROOT } from "../config.js";
+import { surveyNotice as noticeOf } from "../survey/publish.js";
 
 const S = {
   view: "", exp: null, meta: null, spec: null,
@@ -317,21 +318,17 @@ function closePanel() {
 /** The survey's name: its own title, or "Surveys and quizzes". */
 const surveyName = () => (S.form && S.form.title) || t("sv.name");
 
-/** The Moodle notice of a survey (no time or equipment lines), in the language of the student page. */
+/** The Moodle notice of a survey (no time or equipment lines), in the language of the student page
+ *  (survey/publish.js makes it, as for AI agents and the command line). */
 function surveyNotice(cfg, l) {
-  const quiz = !!(S.form && S.form.quiz && S.form.quiz.on);
-  const kind = tIn(l, quiz ? "svp.notice.quiz" : "svp.notice.survey");
-  const own = (S.form && S.form.title) || "";
-  const title = own || cfg.title || "";
-  const head = !title ? tIn(l, "svp.notice.headOnly", { kind })
-    : own && cfg.title ? tIn(l, "svp.notice.headClass", { kind, title: own, cls: cfg.title })
-      : tIn(l, "svp.notice.head", { kind, title });
-  return [
-    head,
-    tIn(l, "notice.url", { url: studentLink(S.sid) }),
-    tIn(l, "notice.code", { code: S.sid }),
-    tIn(l, quiz ? "svp.notice.sendQuiz" : "svp.notice.send"),
-  ].join("\n");
+  return noticeOf({
+    words: (k, v) => tIn(l, k, v),
+    quiz: !!(S.form && S.form.quiz && S.form.quiz.on),
+    title: (S.form && S.form.title) || "",
+    classTitle: cfg.title || "",
+    url: studentLink(S.sid),
+    code: S.sid,
+  });
 }
 
 /** A few lines for Moodle or another LMS, in the language of the student page. */

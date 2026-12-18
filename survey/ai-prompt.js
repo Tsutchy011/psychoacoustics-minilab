@@ -349,3 +349,22 @@ export function aiPrompt(lang = "ja", { kind = "form" } = {}) {
   const k = kind === "set" ? "set" : "form";
   return lang === "ja" ? promptJa(k) : promptEn(k);
 }
+
+/**
+ * What a teacher gives an AI agent (Claude Code, Codex, an agent that drives a browser): read the guide, make the
+ * survey, and go as far as the distribution link; the management link is for the teacher only. The teacher fills in
+ * the part in 〈 〉 (⟨ ⟩) before giving it.
+ */
+export function agentBrief(lang = "ja") {
+  return lang === "ja"
+    ? [
+      "次のガイドを読んで、〈作りたいアンケートの内容。例：第10回の授業のふりかえり〉のアンケートを作り、配布リンク（学生用の URL と、教員用の管理リンク）まで作ってください。",
+      "教員用の管理リンクは、わたしにだけ伝えてください。",
+      `ガイド：${GUIDE_URL}`,
+    ].join("\n")
+    : [
+      "Read the guide below, then make a survey about ⟨what the survey is about, e.g. a reflection on week 10⟩ and go as far as the distribution link (the link for students and the teacher's management link).",
+      "Tell the management link to me only.",
+      `Guide: ${GUIDE_URL}`,
+    ].join("\n");
+}
