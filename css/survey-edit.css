@@ -35,9 +35,9 @@
   --sve-tone-line: #383F7E;
   --sve-sec-bg: #172238;
   --sve-sec-line: #2B3A5B;
-  --sve-field: #141B25;
-  --sve-field-line: #2A3546;
-  --sve-card-line: #263142;
+  --sve-field: #121821;
+  --sve-field-line: #36435A;
+  --sve-card-line: #2C384A;
   --sve-ring: rgba(169, 190, 255, 0.26);
   --sve-glass: rgba(13, 18, 24, 0.8);
   --sve-dock: rgba(26, 34, 46, 0.9);
@@ -190,6 +190,9 @@ html.sve-modal-open { overflow: hidden; }
 .sve .sve-form textarea, .sve .sve-item textarea, .sve .sve-item input[type="text"], .sve .sve-item input[type="url"] { border-color: transparent; }
 .sve .sve-form textarea:hover, .sve .sve-item :is(textarea, input[type="text"], input[type="url"]):hover { border-color: var(--sve-field-line); }
 .sve .sve-form textarea:focus, .sve .sve-item :is(textarea, input[type="text"], input[type="url"]):focus { border-color: var(--navy); }
+/* Dark: the text boxes keep a faint edge at rest, since a darker well alone hardly shows on a dark card */
+:root[data-theme="dark"] .sve :is(.sve-form textarea, .sve-item textarea, .sve-item input[type="text"], .sve-item input[type="url"]):not(:focus) { border-color: var(--sve-field-line); }
+:root[data-theme="dark"] .sve :is(.sve-form textarea, .sve-item textarea, .sve-item input[type="text"], .sve-item input[type="url"]):not(:focus):hover { border-color: var(--line); }
 
 /* A line under the title block: the settings as chips (they lead to Settings), the count, fold all */
 .sve-listhead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; min-height: 2rem; margin-block: -0.3rem; }

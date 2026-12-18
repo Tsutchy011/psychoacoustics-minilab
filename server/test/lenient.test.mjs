@@ -206,7 +206,7 @@ test("normalizeImport: tones (frequency, length, level, labels, gap)", () => {
 test("normalizeImport: quiz switched on or off by the answers, and answers that cannot be marked", () => {
   const on = imp({ title: "t", questions: [{ type: "radio", title: "Q", options: ["a", "b"], answer: "a" }] });
   assert.equal(on.form.quiz.on, true);
-  assert.deepEqual(on.notes, ["answer があるため、クイズ（quiz: true）として読みました。"]);
+  assert.deepEqual(on.notes, ["answer があるため、採点あり（quiz: true）として読みました。"]);
   const off = imp({ title: "t", quiz: false, questions: [{ type: "radio", title: "Q", options: ["a", "b"], answer: "a" }] }, "en");
   assert.equal(off.form.quiz.on, false);
   assert.equal(off.form.items[0].key, undefined);

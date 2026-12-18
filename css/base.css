@@ -17,6 +17,8 @@ body {
   line-break: strict;
   overflow-wrap: break-word;        /* last resort for a single phrase longer than the line */
 }
+/* Dark: hints in empty boxes as light as the small notes (the browser's own grey is too dark there) */
+:root[data-theme="dark"] ::placeholder { color: var(--faint); opacity: 1; }
 /* Safari and iPhone browsers: a bracket or punctuation mark and its neighbour, kept on one line (js/wrap-ja.js) */
 .jg { white-space: nowrap; }
 body.student { font-size: 1.0625rem; }

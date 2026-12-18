@@ -1,6 +1,6 @@
 # アンケート・小テストの JSON 形式（AI 向けガイド）
 
-聴覚心理学の授業用サイト「Psychoacoustics Minilab」のアンケート作成ページに取り込む、アンケート・小テスト（クイズ）・テンプレートセットの JSON 形式です。AI（チャットまたはエージェント）がこのガイドを読んで JSON を作成し、教員がそれを作成ページに取り込みます。
+聴覚心理学の授業用サイト「Psychoacoustics Minilab」のアンケート作成ページに取り込む、アンケート・小テスト・テンプレートセットの JSON 形式です。AI（チャットまたはエージェント）がこのガイドを読んで JSON を作成し、教員がそれを作成ページに取り込みます。
 
 - 作成ページ：https://tsutchy011.github.io/psychoacoustics-minilab/survey/edit.html
 - このガイド：https://tsutchy011.github.io/psychoacoustics-minilab/survey/ai-guide.md
@@ -21,7 +21,7 @@
 - 返答は JSON のみとし、1つの ```json ブロックに入れてください。JSON の前後に説明を書かないでください。
 - 項目名（キー）は下の表のとおり英語で書き、質問文・選択肢などの本文は依頼と同じ言語で書いてください。
 - 下の表にない項目は使わないでください（取り込み時に無視されます）。既定値でよい項目は省略できます。
-- 選択肢・行・列は文字列の配列で書き、クイズの正答は、その文字列のとおりに書いてください（番号は使いません）。
+- 選択肢・行・列は文字列の配列で書き、採点する質問の正答は、その文字列のとおりに書いてください（番号は使いません）。
 - 画像・音声・動画の URL は、実在が確実な公開 URL だけを使ってください。URL を推測で作らないでください。
 
 ## アンケートの形
@@ -51,7 +51,7 @@
 | `image`・`alt` | https の URL・文字列 | なし | 質問に添える画像と、その代替テキスト（200字まで）。 |
 | `audio` | https の URL | なし | 質問に添える音声ファイル（mp3・m4a・wav など）。 |
 | `video` | YouTube の URL | なし | 質問に添える動画。 |
-| `answer`・`points`・`explain` | 下の「クイズ」 | なし | 正答・配点・解説（`quiz` が `true` のとき）。 |
+| `answer`・`points`・`explain` | 下の「採点」 | なし | 正答・配点・解説（`quiz` が `true` のとき）。 |
 
 1つの質問に添えられるのは、`tones`・`image`・`audio`・`video` のうち1つです。
 
@@ -75,7 +75,7 @@
 | `"image"` | 画像 | `image`（https の URL）、`alt`、`title`、`description` |
 | `"video"` | 動画 | `video`（YouTube の URL）、`title`、`description` |
 
-`section`・`text`・`image`・`video` は質問ではない項目で、`required`・`visibility`・クイズの項目は使いません。
+`section`・`text`・`image`・`video` は質問ではない項目で、`required`・`visibility`・採点の項目は使いません。
 
 ## 形式ごとの項目
 
@@ -110,7 +110,7 @@
 | `{"regex": "^[0-9]{7}$"}` | short・paragraph | 正規表現（JavaScript、200字まで）。 |
 | `"message"` | 上のどれにも追加可 | 条件に合わないときに表示する文（200字まで）。例：`{"length": {"max": 200}, "message": "200字以内で書いてください"}` |
 
-## クイズ（quiz が true のとき）
+## 採点（quiz が true のとき）
 
 採点できる形式は radio・dropdown・checkbox・short・grid・checkgrid です。paragraph・scale などに `answer` を書いても採点されません。
 
