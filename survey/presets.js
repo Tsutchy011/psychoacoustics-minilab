@@ -11,8 +11,10 @@ import { FORM_V, LIMITS, blankItem, newId, sampleForm } from "../js/survey/form.
 
 export const PRESETS = ["quiz", "lecture", "lab", "blank", "sample"];
 // Kinds of the builder: 選択式 (radio, marked in a quiz), チェックボックス, 記述式 (short), 自由リアクション
-// (paragraph, teacher only), 均等目盛 (1–5 scale) and 純音つき設問 (radio with two tones, A and B).
-export const PART_KINDS = ["choice", "short", "reaction", "scale", "tone", "checkbox"];
+// (paragraph, teacher only) and 均等目盛 (1–5 scale). Pure tones are not made here (2026-12-20), as the editor's
+// ＋ buttons do not offer them (survey/edit.js): a class answers together, and sounds come from the teacher's
+// speaker. Questions with tones still come from files, AI answers and templates.
+export const PART_KINDS = ["choice", "short", "reaction", "scale", "checkbox"];
 export const PART_MAX = 20;          // questions of one kind in one row of the builder
 export const PARTS_MAX = 12;         // rows of the builder
 export const GRADED_KINDS = ["choice", "checkbox", "short"];
@@ -29,9 +31,8 @@ const WORDS = {
     scale: k => `5段階で答える質問 ${k}`,
     scaleLo: "あてはまらない",
     scaleHi: "あてはまる",
-    tone: k => `A と B の音を聞いて答える問題 ${k}`,
     opt: i => `選択肢 ${i}`,
-    head: { choice: "選択式", checkbox: "チェックボックス", short: "記述式", reaction: "自由リアクション", scale: "5段階の質問", tone: "音を聞いて答える問題" },
+    head: { choice: "選択式", checkbox: "チェックボックス", short: "記述式", reaction: "自由リアクション", scale: "5段階の質問" },
   },
   en: {
     choice: k => `Multiple-choice question ${k}`,
@@ -42,9 +43,8 @@ const WORDS = {
     scale: k => `Rating question ${k} (1 to 5)`,
     scaleLo: "Disagree",
     scaleHi: "Agree",
-    tone: k => `Listen to A and B and answer (question ${k})`,
     opt: i => `Option ${i}`,
-    head: { choice: "Multiple choice", checkbox: "Checkboxes", short: "Short answer", reaction: "Free comments", scale: "Rating", tone: "Listening" },
+    head: { choice: "Multiple choice", checkbox: "Checkboxes", short: "Short answer", reaction: "Free comments", scale: "Rating" },
   },
 };
 const wordsOf = lang => (lang === "en" ? WORDS.en : WORDS.ja);
@@ -74,10 +74,6 @@ function maker(lang) {
   return { item, options };
 }
 
-const TWO_TONES = (f2 = 1100) => ({
-  kind: "tone", tones: [{ f: 1000, ms: 500, db: -20 }, { f: f2, ms: 500, db: -20 }], gap: 400, labels: ["A", "B"],
-});
-
 /** One question of a builder kind; `k` counts the questions of that kind (1, 2 …). */
 function question(kind, k, mk, w, quiz) {
   const opts4 = [1, 2, 3, 4].map(w.opt);
@@ -95,12 +91,9 @@ function question(kind, k, mk, w, quiz) {
     it.title = k === 1 ? w.reaction1 : w.reaction(k);
     prov = k !== 1;
     it.vis = "teacher";
-  } else if (kind === "scale") {
+  } else {   // scale (buildForm passes only PART_KINDS)
     it = mk.item("scale");
     Object.assign(it, { title: w.scale(k), lo: 1, hi: 5, loLabel: w.scaleLo, hiLabel: w.scaleHi, vis: "live" });
-  } else {
-    it = mk.options(mk.item("radio"), ["A", "B"]);
-    Object.assign(it, { title: w.tone(k), media: TWO_TONES(), vis: "live" });
   }
   if (quiz && GRADED_KINDS.includes(kind)) it.key = { points: 1 };
   return { it, prov };
@@ -201,7 +194,6 @@ export function presetForm(id, lang = "ja") {
           q("short", ja ? "あなたの測定結果（数値）を入力してください。" : "Enter your measured result (a number).", { vis: "after", valid: { kind: "number" } }),
           choice("radio", ja ? "結果は、教科書の値と比べてどうでしたか。" : "How did your result compare with the textbook value?",
             ja ? ["ほぼ同じ", "大きかった", "小さかった", "わからない"] : ["About the same", "Larger", "Smaller", "Not sure"], { vis: "after" }),
-          choice("radio", ja ? "A と B のどちらの音が高く聞こえましたか。" : "Which sounded higher, A or B?", ["A", "B"], { vis: "live", media: TWO_TONES(1050) }),
           q("scale", ja ? "実験の手順はわかりやすかったですか。" : "Was the procedure easy to follow?", {
             vis: "live", lo: 1, hi: 5, loLabel: ja ? "わかりにくかった" : "Hard to follow", hiLabel: ja ? "わかりやすかった" : "Easy to follow",
           }),

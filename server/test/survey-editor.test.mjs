@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanForm, questions } from "../../js/survey/form.js";
-import { PRESETS, DEFAULT_PARTS, buildForm, presetForm } from "../../survey/presets.js";
+import { PRESETS, PART_KINDS, DEFAULT_PARTS, buildForm, presetForm } from "../../survey/presets.js";
 import { buildKeepFile, buildSetFile, readSurveyFile, KEEP_ID } from "../../survey/keepfile.js";
 
 // A stand-in for DOMParser: finds the embedded data block by its id.
@@ -35,6 +35,22 @@ test("the default builder rows: 4 graded choices, 1 short answer, 1 reaction for
   assert.ok(qs.slice(0, 4).every(q => q.vis === "live"));
   assert.equal(qs[5].vis, "teacher");
   assert.ok(f.items.some(it => it.type === "section"), "the reaction starts a new page");
+});
+
+test("構成から作る makes no pure tones: not a kind of the builder, and in no ready-made survey", () => {
+  // 2026-12-20: a class answers together, and sounds come from the teacher's speaker (as the editor's ＋ buttons)
+  assert.ok(!PART_KINDS.includes("tone"));
+  const withTones = form => cleanForm(form).items.filter(it => it.media && it.media.kind === "tone").length;
+  for (const lang of ["ja", "en"]) {
+    for (const id of PRESETS) assert.equal(withTones(presetForm(id, lang).form), 0, `${id} (${lang})`);
+    assert.equal(withTones(buildForm(PART_KINDS.map(kind => ({ kind, n: 2 })), { lang }).form), 0, `every kind (${lang})`);
+    // a row of the old kind (from an older page) makes a multiple-choice question, without tones
+    const old = cleanForm(buildForm([{ kind: "tone", n: 1 }], { lang }).form);
+    assert.deepEqual(questions(old).map(q => q.type), ["radio"]);
+    assert.equal(withTones(old), 0);
+  }
+  const lab = cleanForm(presetForm("lab", "ja").form);
+  assert.deepEqual(lab.items.map(it => it.type), ["short", "radio", "scale", "paragraph"]);
 });
 
 test("a keep-copy file opens back to the same form; the embedded data is indented and safe", () => {
