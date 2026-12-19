@@ -116,6 +116,11 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 | `GET /v1/health` | anyone | – | `{version}` |
 
 - `exp` is one of the ids in `js/formats.js`; `value` must match that experiment's pattern (at most 600 characters).
+- `exp: "pack"` (a lesson pack, `js/lesson-pack.js`) also takes `pack: {steps: [{sid, title?}], riape?}`: the codes of
+  surveys and experiments that exist (the server writes each step's `exp`), and the reaction paper (`mode` `none`,
+  `gform` with `form` and `entries: [{entry, what: "all" | "exp" | "survey"}]`, or `page` with `url`; `includeSurvey`).
+  Its `config` holds `{title, lang, steps, riape}`; `update` takes `pack` too. A pack takes no results.
+  Errors: 400 `bad_pack` with `why` (`no_steps`, `bad_step`, `step_missing`, `step_pack`, `riape_*` …) and `at`.
 - `config` is cleaned by the server: `title` (≤ 80 characters), `lang` (`ja` or `en`),
   `link` `{mode: "none"}`, `{mode: "gform", form, entry}` or `{mode: "page", url (https only), label?}`.
 - `sid`: 7 characters from `23456789abcdefghjkmnpqrstuvwxyz`. `key`: 22 characters (128 random bits).

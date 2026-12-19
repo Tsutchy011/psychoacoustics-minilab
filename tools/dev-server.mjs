@@ -43,6 +43,8 @@ await mkdir(DB_DIR, { recursive: true });
 const DB = await openD1(path.join(DB_DIR, "minilab.sqlite"));
 await DB.exec(await readFile(path.join(ROOT, "server", "schema.sql"), "utf8"));
 const env = { DB, ALLOW_LOCALHOST: "1", ALLOWED_ORIGINS: "" };
+// New handouts a minute (the Worker's default is 60): the browser tests make many (playwright.config.mjs).
+if (/^\d+$/.test(process.env.CREATE_PER_MIN || "")) env.CREATE_PER_MIN = process.env.CREATE_PER_MIN;
 // --fake-ai (or FAKE_AI=1): a stand-in for Workers AI, so the survey's AI buttons can be tried offline.
 if (process.argv.includes("--fake-ai") || process.env.FAKE_AI === "1") env.AI = fakeAi();
 

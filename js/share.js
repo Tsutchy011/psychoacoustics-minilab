@@ -3,6 +3,7 @@
 //   #open=<code>         handing out: QR code (classroom screen) and link (Moodle etc.), responses, the class chart
 //   #s=<code>&k=<key>    the teacher URL for another computer or a bookmark (saved, then removed from the address bar)
 //   #paste=<id>          no server: paste results gathered in a form or spreadsheet
+//   #exp=pack, #open=<pack>, #open=<step>&pack=<pack>   授業パック (js/pack-admin.js, loaded only for packs)
 // Surveys (exp "survey", made in survey/edit.html) use the same live view: the chart card gives way to the
 // survey's own results (js/survey/panel.js, loaded only for surveys); #exp=survey opens the editor.
 
@@ -30,6 +31,11 @@ const SURVEY = "survey";
 const surveyEditor = (from = "") => new URL("survey/edit.html" + (from ? "#from=" + from : ""), SITE_ROOT).href;
 let panelModule = null;
 const loadPanel = () => (panelModule ||= import("./survey/panel.js"));
+// 授業パック: making one, its page, and its tabs over a step's results
+const PACK = "pack";
+let packModule = null;
+const loadPack = () => (packModule ||= import("./pack-admin.js"));
+const packCtx = () => ({ showOnly, message, errorText, copyFrom, openBig });
 
 // ---------------------------------------------------------------- routing
 async function route() {
@@ -45,6 +51,8 @@ async function route() {
       const r = await api.results(ls, lk, 0);
       const title = r.exp === SURVEY ? r.config.title || (r.form && r.form.title) || "" : r.config.title;
       rememberSession({ sid: ls, key: lk, exp: r.exp, title, expires_at: r.expires_at, created_at: known ? known.created_at : Date.now() });
+      // A pack's teacher URL carries its steps' keys too (after #, never sent anywhere)
+      if (r.exp === PACK) (await loadPack()).rememberStepKeys(ls, r.config, r.expires_at, param("sk"));
       history.replaceState(null, "", location.pathname + "#open=" + ls);
     } catch (e) {
       history.replaceState(null, "", location.pathname);
@@ -53,15 +61,17 @@ async function route() {
     }
   }
   const open = normalizeCode(param("open")), exp = param("exp"), paste = param("paste");
+  if (open && SID_RE.test(open) && findSession(open) && findSession(open).exp === PACK) return showPackPage(open);
   if (open && SID_RE.test(open)) return showLive(open);
   if (exp === SURVEY) return location.replace(surveyEditor());
+  if (exp === PACK) return showPackNew(normalizeCode(param("edit")));
   if (paste && byId(paste)) return showPaste(paste);
   if (exp && byId(exp)) return showStart(exp);
   location.replace(HOME);
 }
 
 function showOnly(id) {
-  for (const s of ["start", "live", "paste"]) $("#" + s).hidden = s !== id;
+  for (const s of ["start", "live", "paste", "pack"]) $("#" + s).hidden = s !== id;
   S.view = id;
   scrollTo(0, 0);
 }
@@ -231,6 +241,25 @@ function errorText(e) {
   }[e.code] || t("err.other", { code: e.code });
 }
 
+// ---------------------------------------------------------------- 授業パック (js/pack-admin.js)
+async function showPackPage(p) {
+  try { await (await loadPack()).renderPack($("#pack"), p, packCtx()); } catch { packModule = null; message(t("err.network")); showOnly(""); }
+}
+async function showPackNew(edit) {
+  try { await (await loadPack()).renderNew($("#pack"), packCtx(), SID_RE.test(edit) ? edit : ""); } catch { packModule = null; message(t("err.network")); showOnly(""); }
+}
+/** A step of a pack (#open=<step>&pack=<pack>): the pack's tabs above, and no handing out of the step itself. */
+async function packTabs(sid) {
+  const p = normalizeCode(param("pack"));
+  const nav = $("#packTabs");
+  let on = false;
+  if (SID_RE.test(p) && p !== sid) {
+    try { on = await (await loadPack()).mountTabs(nav, p, sid); } catch { on = false; }
+  }
+  if (!on) nav.hidden = true;
+  $("#live .share-grid").hidden = on;
+}
+
 // ---------------------------------------------------------------- 2. handing out
 async function showLive(sid) {
   const mine = findSession(sid);
@@ -278,6 +307,7 @@ async function showLive(sid) {
   $("#confirmBox").hidden = true;
   fillLive();
   draw();
+  packTabs(sid);
   await poll(true);
 }
 
@@ -702,7 +732,7 @@ async function showPaste(id) {
 
 /** The paste view reuses the results card of the live view, without the QR code and the count. */
 function pasteLayout(on) {
-  if (on) $("#live").hidden = false;
+  if (on) { $("#live").hidden = false; $("#packTabs").hidden = true; }
   for (const sel of ["#live .live-head", "#live .share-grid", "#peopleBox", "#aboutBox", "#countCard", "#hideChart"]) $(sel).hidden = on;
 }
 $("#pasteGo").addEventListener("click", () => {
@@ -730,7 +760,12 @@ initThemeButton($("#themeBtn"));
 fixHomeLinks();
 $("#demoBanner").hidden = !DEMO;
 addEventListener("hashchange", route);
-addEventListener("langchange", () => { refreshTexts(); draw(); });
+addEventListener("langchange", () => {
+  refreshTexts();
+  draw();
+  if (S.view === "pack" && packModule) packModule.then(m => m.onLang()).catch(() => {});
+  if (S.view === "live" && !$("#packTabs").hidden) packTabs(S.sid);
+});
 let rz = 0;
 addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(draw, 150); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", draw);

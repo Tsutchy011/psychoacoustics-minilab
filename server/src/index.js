@@ -10,14 +10,18 @@
 //   teacher  POST /v1/sessions/{sid}/publish    → the class results students may see (made on the teacher's page)
 //   student  GET  /v1/sessions/{sid}/view       → those results, if newer than ?since=
 //   teacher  POST /v1/sessions/{sid}/summarize  → an AI summary of free-text answers (Workers AI, optional)
+// 授業パック (exp = "pack", js/lesson-pack.js): the codes of several surveys and experiments behind one student
+// link, and the settings of the class's reaction paper. It takes no results (each step keeps its own); creating or
+// changing one checks that its steps exist.
 // POST bodies are JSON sent as text/plain (a "simple" CORS request: no preflight).
 // Nothing here logs bodies, keys, values or IP addresses. Uses Web APIs only.
 
 import { COLLECT_IDS, isResult } from "../../js/formats.js";
 import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, LIMITS, itemById } from "../../js/survey/form.js";
 import { PUB_MAX } from "../../js/survey/aggregate.js";
+import { PACK, PackError, cleanPack, packConfig } from "../../js/lesson-pack.js";
 
-export const VERSION = "0.2.1";
+export const VERSION = "0.3.0";
 
 const MAX_BODY = 2048;                                  // bytes (most requests)
 const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character)
@@ -267,13 +271,40 @@ function readConfig(text) {
   try { return cleanConfig(JSON.parse(text)); } catch { return cleanConfig({}); }
 }
 
+// A pack keeps its steps and reaction-paper settings in its config (nothing there is secret: students get it all).
+function readPack(text) {
+  try { return packConfig(JSON.parse(text)); } catch { return packConfig({}); }
+}
+const configOf = s => (s.exp === PACK ? readPack(s.config) : readConfig(s.config));
+
+/** A pack's steps as sent (cleanPack) → with each step's experiment, once every code is known and still open. */
+async function packSteps(env, steps, now) {
+  const r = await env.DB
+    .prepare(`SELECT sid, exp, expires_at FROM sessions WHERE sid IN (${steps.map(() => "?").join(", ")})`)
+    .bind(...steps.map(x => x.sid)).all();
+  const found = new Map(r.results.map(x => [x.sid, x]));
+  return steps.map((x, i) => {
+    const row = found.get(x.sid);
+    if (!row || row.expires_at <= now) fail(400, "bad_pack", { why: "step_missing", at: i });
+    if (row.exp === PACK) fail(400, "bad_pack", { why: "step_pack", at: i });
+    return { sid: x.sid, exp: row.exp, title: x.title };
+  });
+}
+
+function readPackBody(v) {
+  try { return cleanPack(v); } catch (e) {
+    if (e instanceof PackError) fail(400, "bad_pack", { why: e.code, at: e.at });
+    throw e;
+  }
+}
+
 function parseDays(v) {
   if (v === undefined || v === null) return null;
   if (!Number.isInteger(v) || v < 1 || v > MAX_DAYS) BAD();
   return v;
 }
 
-const view = s => ({ exp: s.exp, config: readConfig(s.config), open: !!s.open, expires_at: s.expires_at });
+const view = s => ({ exp: s.exp, config: configOf(s), open: !!s.open, expires_at: s.expires_at });
 
 async function loadSession(env, sid, now) {
   if (!SID_RE.test(sid)) fail(404, "not_found");
@@ -296,10 +327,10 @@ async function loadOwned(env, sid, body, now) {
 async function create(request, env) {
   const body = await readBody(request, BODY_LIMIT.create);
   const now = Date.now();
-  const isSurvey = body.exp === SURVEY;
-  if (typeof body.exp !== "string" || !(COLLECT_IDS.includes(body.exp) || isSurvey)) BAD();
+  const isSurvey = body.exp === SURVEY, isPack = body.exp === PACK;
+  if (typeof body.exp !== "string" || !(COLLECT_IDS.includes(body.exp) || isSurvey || isPack)) BAD();
   const days = parseDays(body.days) ?? DEFAULT_DAYS;
-  const config = cleanConfig(body.config);
+  let config = cleanConfig(body.config);
   let form = null;
   if (isSurvey) {
     try { form = cleanForm(body.form); } catch (e) {
@@ -307,6 +338,7 @@ async function create(request, env) {
       throw e;
     }
   }
+  const pack = isPack ? readPackBody(body.pack) : null;
 
   // How fast new sessions may be made.
   if (env.CREATE_LIMITER && typeof env.CREATE_LIMITER.limit === "function") {
@@ -333,6 +365,9 @@ async function create(request, env) {
       .bind(now, maxSessions).first("c");
     if (live >= maxSessions) fail(507, "full");
   }
+
+  // A pack: its steps must exist (read after the limits above, so that floods cost no lookups).
+  if (pack) config = packConfig({ title: config.title, lang: config.lang, steps: await packSteps(env, pack.steps, now), riape: pack.riape });
 
   const key = randomKey();
   const hash = await sha256hex(key);
@@ -451,10 +486,18 @@ async function results(sid, body, env) {
 async function update(sid, body, env) {
   const now = Date.now();
   const s = await loadOwned(env, sid, body, now);
-  let config = readConfig(s.config);
+  let config = configOf(s);
   let open = !!s.open;
   let expires = s.expires_at;
-  if (body.config !== undefined) config = cleanConfig(body.config);
+  if (body.config !== undefined) {
+    const c = cleanConfig(body.config);
+    config = s.exp === PACK ? { ...config, title: c.title, lang: c.lang } : c;
+  }
+  if (body.pack !== undefined) {
+    if (s.exp !== PACK) BAD();
+    const pack = readPackBody(body.pack);
+    config = packConfig({ ...config, steps: await packSteps(env, pack.steps, now), riape: pack.riape });
+  }
   if (body.open !== undefined) {
     if (typeof body.open !== "boolean") BAD();
     open = body.open;

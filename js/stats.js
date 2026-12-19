@@ -92,7 +92,8 @@ const ID_HEADERS = ["学籍番号", "端末ID", "Student ID", "student id", "ID"
 const HEAD_HINTS = [...ID_HEADERS, "タイムスタンプ", "Timestamp"];
 
 /**
- * Find result strings in a pasted table. Rows with the same student ID keep only the last one.
+ * Find result strings in a pasted table: a cell, or a line inside a cell. Rows with the same student ID keep only
+ * the last one.
  * Returns { recs, values, bad, skipped, other, dup, hasId, idName }.
  */
 export function collectTable(text, spec, re) {
@@ -109,7 +110,9 @@ export function collectTable(text, spec, re) {
     if (r === hdr) continue;
     const ex = expCol >= 0 ? (r[expCol] || "").trim() : "";
     if (ex && !names.includes(ex)) { other++; continue; }
-    const cands = [r.join(d === "," ? "," : "\t")].concat(r);
+    // The whole row, each cell, and each line of a cell (a lesson pack's reaction paper puts every result on a
+    // line of its own, under the step's name: js/lesson-pack.js).
+    const cands = [r.join(d === "," ? "," : "\t")].concat(r, r.flatMap(c => (/[\r\n]/.test(c) ? c.split(/\r?\n|\r/) : [])));
     const cell = cands.find(c => re.test(c));
     if (!cell) { if (r.some(c => /未実施|N\/A/.test(c))) skipped++; else bad++; continue; }
     const rec = spec.parse(cell.trim());

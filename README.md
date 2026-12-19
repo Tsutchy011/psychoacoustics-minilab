@@ -12,6 +12,7 @@ Short hearing experiments for class. Students use their own phones; the class re
 - **Static site** (GitHub Pages) plus a **small Cloudflare Worker + D1** that holds class results ([server/README.md](server/README.md)).
 - Works without the server too: students hand in their result text through your own form, and you paste what you collect to get the same chart.
 - **Surveys and quizzes** (`survey/`): write questions in the same formats as Google Forms (short answer, paragraph, multiple choice, checkboxes, dropdown, linear scale, rating, grids, date, time, sections with jumps, quizzes), hand them out the same way and see the results counted live. For each question you choose "teacher only" or "students too"; written answers can be sorted with groups, frequent words, picked answers and an optional AI summary (Cloudflare Workers AI). Questions may carry synthesized tones, audio files, images or YouTube videos. AI agents can write a survey (or make one from templates of a set) and, when the teacher explicitly asks, hand it out: the editor's page API and WebMCP tools, or `scripts/survey-cli.mjs` without a browser ([survey/ai-guide.md](survey/ai-guide.md)).
+- **Lesson packs** (`share.html#exp=pack`, `lesson.html`): one student link for a class's surveys and mini experiments. Students go through the steps under a stepper, each step's results reach its results page at once, and at the end everything goes to the class's reaction paper (a Google Form filled in in advance, or another page). Class links hide the link back to the list of experiments.
 
 Status (2026-11-29): server done and tested; the share & collect screens work, and the class summaries match the class version (exp_class.html) number for number. All 12 experiment pages are moved (sound localization uses SADIE II HRIRs; SRM and the reverberation experiment have Japanese and English words).
 
@@ -35,7 +36,8 @@ GitHub runs the tests for every push (the badge above). AI agents that change th
 | Path | What |
 |---|---|
 | `index.html` | Experiment list; `?s=<code>` sends a student to the class experiment |
-| `share.html` | Share & collect: QR code and link, responses, class chart, paste results; the results of surveys too |
+| `share.html` | Share & collect: QR code and link, responses, class chart, paste results; the results of surveys too; lesson packs (`js/pack-admin.js`) |
+| `lesson.html` | A lesson pack for students: its steps, and the summary for the reaction paper (`js/lesson.js`, `js/lesson-bar.js`, `js/lesson-pack.js`) |
 | `survey/` | Surveys and quizzes: `edit.html` (write and hand out), `index.html` (students answer; `?preview=1` shows a draft) |
 | `js/survey/` | Survey format and checks (`form.js`), counting (`aggregate.js`), result drawing (`charts.js`), the teacher's panel and text tools |
 | `privacy.html` | How data is handled (operator from `config.js`) |
@@ -48,7 +50,7 @@ GitHub runs the tests for every push (the badge above). AI agents that change th
 | `server/` | Cloudflare Worker, D1 schema, tests, deploy guide |
 | `tools/` | Local server and a D1 stand-in (Python SQLite) |
 | `scripts/` | `survey-cli.mjs`: check, combine, link and hand out surveys from the command line (for AI agents and teachers) |
-| `tests/e2e/` | Browser tests (Playwright): the survey editor with AI agents, and open in two tabs |
+| `tests/e2e/` | Browser tests (Playwright): the survey editor with AI agents, and open in two tabs; students' pages; lesson packs |
 | `AGENTS.md` | For AI agents that change the code: how to test, conventions, what needs the maintainer |
 
 Licences: code MIT ([LICENSE](LICENSE)), text CC BY 4.0. Most sounds are made in the page as it runs; the files in `assets/` carry their own licence in their folder: `assets/speech/` (word recordings, CC BY 4.0) and `assets/hrir/` (SADIE II, © University of York, Apache-2.0).

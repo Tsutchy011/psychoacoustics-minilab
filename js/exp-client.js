@@ -1,6 +1,9 @@
 // Student side of a class: reads the class settings, shows a short notice at the top,
 // and gives the result page a "Send to my teacher" box that keeps trying until the result arrives.
 // Without a class code the box only offers to copy the result.
+// Opened from a class link (?s=, or a 授業パック's ?p=), the page hides 「← 実験一覧」: students stay in the class.
+// Inside a pack (?p=), the stepper of js/lesson-bar.js takes the place of the notice, and a "next" link follows
+// the send box once the result has arrived.
 
 import { t, lang, chosen, setLang, fmtTime } from "./i18n.js";
 import { $, el, param, store, randomId, copyText, selectText, sleep } from "./util.js";
@@ -8,8 +11,29 @@ import { api, DEMO, SID_RE, retryable, normalizeCode } from "./api.js";
 
 const PENDING = "pc.pending";
 
+/** On a class link (?s= or ?p=; not the teacher's preview): no 「← 実験一覧」, so that students stay in the class. */
+export function hideHomeLink() {
+  if (param("preview") === "1" || !(param("s") || param("p"))) return false;
+  document.documentElement.classList.add("class-link");
+  for (const a of document.querySelectorAll("header.bar .crumb")) a.hidden = true;
+  return true;
+}
+
+/** The 授業パック this step page was opened in (?p=), with its stepper shown; null when there is none. */
+async function lessonOf(sid) {
+  const p = normalizeCode(param("p"));
+  if (!SID_RE.test(p)) return null;
+  try {
+    const m = await import("./lesson-bar.js");
+    return await m.openLesson(p, sid);
+  } catch {
+    return null;
+  }
+}
+
 /** The class this page was opened for, or null. Never throws. */
 export async function joinClass() {
+  hideHomeLink();
   const sid = normalizeCode(param("s"));
   if (!SID_RE.test(sid)) return null;
   let s = null, problem = "";
@@ -21,7 +45,7 @@ export async function joinClass() {
     try { s = await api.get(sid); } catch (e) { problem = e.code === "not_found" ? "gone" : "offline"; }
   }
   if (s && s.config && s.config.lang && !chosen() && s.config.lang !== lang()) setLang(s.config.lang, { remember: false });
-  return { sid, info: s, problem };
+  return { sid, info: s, problem, lesson: await lessonOf(sid) };
 }
 
 function deviceFor(sid) {
@@ -35,7 +59,8 @@ function deviceFor(sid) {
 export function classBanner(node, cls) {
   if (!node) return;
   const paint = () => {
-    if (!cls) { node.hidden = true; return; }
+    // Inside a 授業パック the stepper under the header says which class this is.
+    if (!cls || cls.lesson) { node.hidden = true; return; }
     node.hidden = false;
     const title = cls.info && cls.info.config && cls.info.config.title;
     node.textContent = cls.problem === "gone" ? t("cls.gone")
@@ -53,6 +78,10 @@ export function classBanner(node, cls) {
 export function sendBox(container, cls, getValue, { expId = "" } = {}) {
   const sid = cls && !cls.problem ? cls.sid : cls && cls.problem === "offline" ? cls.sid : "";
   const link = (cls && cls.info && cls.info.config && cls.info.config.link) || { mode: "none" };
+  // Inside a 授業パック: no form of its own here (everything goes to the reaction paper at the end), and a link to
+  // the next step once the result has arrived (or when this step can no longer take it).
+  const lesson = (cls && cls.lesson && cls.lesson.index >= 0 && cls.lesson) || null;
+  const nextBox = lesson ? el("div", { class: "lesson-nextbox", hidden: true }) : null;
   const sentKey = sid ? "pc.sent." + sid : "";
   let state = "idle";          // idle | sending | sent | waiting | closed | gone | bad
   let tries = 0;
@@ -66,7 +95,7 @@ export function sendBox(container, cls, getValue, { expId = "" } = {}) {
   const teacher = el("p", { class: "hint" });
   const title = el("h3", { style: "font-size: var(--step-1);" });
   container.replaceChildren(el("div", { class: "sendbox" }, title, valueEl,
-    sid ? sendBtn : null, status, el("div", { class: "row" }, retryBtn, formLink, copyBtn), sid ? null : teacher));
+    sid ? sendBtn : null, status, el("div", { class: "row" }, retryBtn, formLink, copyBtn), sid ? null : teacher), nextBox);
 
   function paint() {
     const v = getValue();
@@ -92,8 +121,13 @@ export function sendBox(container, cls, getValue, { expId = "" } = {}) {
       gone: t("send.gone"),
       bad: t("send.bad"),
     }[state] || "";
-    // After sending: the class form, if the teacher asked for it too
-    formLink.hidden = !(state === "sent" && v && (link.mode === "gform" || link.mode === "page"));
+    // After sending: the class form, if the teacher asked for it too (not inside a pack: that is at its end)
+    formLink.hidden = !!lesson || !(state === "sent" && v && (link.mode === "gform" || link.mode === "page"));
+    if (nextBox) {
+      const on = state === "sent" || state === "closed" || state === "gone";
+      nextBox.hidden = !on;
+      if (on) nextBox.replaceChildren(lesson.next());
+    }
     if (link.mode === "gform") {
       formLink.href = `https://docs.google.com/forms/d/e/${encodeURIComponent(link.form)}/viewform?usp=pp_url&entry.${link.entry}=${encodeURIComponent(v || "")}`;
       formLink.textContent = t("send.gform");
@@ -112,7 +146,9 @@ export function sendBox(container, cls, getValue, { expId = "" } = {}) {
       try {
         await api.submit(sid, device, value, { keepalive: true, timeout: 8000 });
         unqueue(sid, value);
-        store.set(sentKey, { value, at: Date.now() });
+        const rec = { value, at: Date.now() };
+        store.set(sentKey, rec);
+        if (lesson) lesson.sent(value, rec.at);
         state = "sent";
         paint();
         return;
@@ -151,6 +187,8 @@ export function sendBox(container, cls, getValue, { expId = "" } = {}) {
     const last = store.get(sentKey);
     if (last && last.value === getValue()) state = "sent";
     if (cls.problem === "gone") state = "gone";
+    // Sent before (perhaps outside the pack): the pack's record says so too.
+    if (lesson && last && typeof last.value === "string" && Number.isFinite(last.at)) lesson.sent(last.value, last.at);
   }
   paint();
   setTimeout(flush, 800);

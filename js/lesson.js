@@ -1,0 +1,199 @@
+// lesson.html: a 授業パック for students.
+//   lesson.html?p=<pack>        how the class goes: its steps (sent or not on this device) and where to go on
+//   lesson.html?p=<pack>&v=end  the summary: every step's result, and the class's reaction paper with all of it
+//                               (also shown when every step is done). #p=…&v=end in the trial version.
+// The steps themselves are the survey and experiment pages (js/lesson-bar.js puts the same stepper on them).
+
+import { t, tIn, plain, initLangButtons, fmtTime } from "./i18n.js";
+import { $, el, param, copyText, selectText } from "./util.js";
+import { api, DEMO, HOME, normalizeCode } from "./api.js";
+import { byId, pageUrl } from "./experiments.js";
+import { SITE_ROOT } from "../config.js";
+import { SURVEY, cleanForm, parseValue } from "./survey/form.js";
+import { stepKind, riapeLink, surveySummary } from "./lesson-pack.js";
+import { fetchPack, mountBar, doneOf, markDone, stepUrl, lessonUrl, stepName, endName, markOf } from "./lesson-bar.js";
+import { startUgc } from "./survey/ugc.js";
+
+const app = $("#app");
+const P = normalizeCode(param("p"));
+const S = { pack: null, stale: false, done: {}, reading: false, note: "" };
+
+const allDone = () => S.pack.steps.every(s => S.done[s.sid]);
+const wantEnd = () => param("v") === "end";
+const hasRiape = () => S.pack.riape.mode !== "none";
+
+function setTitle() {
+  const name = (S.pack && S.pack.title) || plain(t("lesson.pageTitle"));
+  document.title = plain(`${name} | ${t("site.name")}`);
+}
+
+/** Pages without a pack: loading, a wrong code, an ended pack, no connection. */
+function drawMessage(kind) {
+  const acts = [];
+  if (kind === "offline") acts.push(el("button", { class: "btn primary", type: "button", text: t("lesson.reload"), onclick: () => location.reload() }));
+  if (kind === "bad" || kind === "gone") acts.push(el("a", { class: "btn", href: HOME + "#join", text: t("lesson.joinCode") }));
+  app.replaceChildren(el("section", { class: "card lesson-msg", "data-testid": "lesson-message" },
+    el("p", { class: kind === "loading" ? "status" : null, text: t("lesson." + kind) }),
+    acts.length ? el("div", { class: "row" }, acts) : null));
+}
+
+const staleNote = () => (S.stale ? el("p", { class: "banner", role: "status", text: t("lesson.stale") }) : null);
+
+/** A step's line: its mark, name, what it is, and whether it was sent from this device. */
+function stepMeta(s) {
+  const bits = [t(stepKind(s) === "survey" ? "lesson.kind.survey" : "lesson.kind.exp")];
+  const meta = stepKind(s) === "exp" ? byId(s.exp) : null;
+  if (meta && meta.minutes) bits.push(t("home.minutes", { n: meta.minutes }));
+  if (meta && meta.needs === "earphones") bits.push(t("lesson.needs.earphones"));
+  return bits.join(" · ");
+}
+
+function stateNode(s) {
+  const d = S.done[s.sid];
+  return el("span", { class: "lesson-state " + (d ? "ok-text" : "muted"), text: d ? t("lesson.state.sent", { time: fmtTime(d.at) }) : t("lesson.state.todo") });
+}
+
+// ---------------------------------------------------------------- how the class goes
+
+function drawIntro() {
+  mountBar(P, S.pack, null);
+  const steps = S.pack.steps;
+  const first = steps.findIndex(s => !S.done[s.sid]);
+  const any = steps.some(s => S.done[s.sid]);
+  const rows = steps.map((s, i) => el("li", {},
+    el("a", { class: "lesson-step" + (S.done[s.sid] ? " done" : ""), href: stepUrl(P, S.pack, i), "data-testid": `lesson-step-${i + 1}` },
+      el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
+      el("span", { class: "stack tight lesson-step-text" },
+        el("span", { class: "lesson-step-name ugc", text: stepName(S.pack, i) }),
+        el("span", { class: "lesson-step-meta muted", text: stepMeta(s) })),
+      stateNode(s))));
+  rows.push(el("li", {},
+    el("a", { class: "lesson-step end", href: lessonUrl(P, { end: true }), "data-testid": `lesson-step-${steps.length + 1}` },
+      el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(steps.length) }),
+      el("span", { class: "stack tight lesson-step-text" }, el("span", { class: "lesson-step-name", text: endName(S.pack) })))));
+  const go = first < 0
+    ? el("a", { class: "btn primary big wide", href: lessonUrl(P, { end: true }), "data-testid": "lesson-go" }, t(hasRiape() ? "lesson.intro.toRiape" : "lesson.intro.toEnd"), el("span", { "aria-hidden": "true", text: " →" }))
+    : el("a", { class: "btn primary big wide", href: stepUrl(P, S.pack, first), "data-testid": "lesson-go" },
+      t(any ? "lesson.intro.resume" : "lesson.intro.start", { mark: markOf(first), name: stepName(S.pack, first) }), el("span", { "aria-hidden": "true", text: " →" }));
+  app.replaceChildren(staleNote() || "", el("section", { class: "card lesson-intro", "aria-labelledby": "introTitle" },
+    el("h1", { id: "introTitle", text: t("lesson.intro.title") }),
+    el("p", { text: first < 0 ? t("lesson.intro.allDone") : t("lesson.intro.lead", { n: steps.length + 1 }) }),
+    el("ol", { class: "lesson-steps", "data-testid": "lesson-steps" }, rows),
+    go));
+}
+
+// ---------------------------------------------------------------- the summary and the reaction paper
+
+/** Surveys sent outside the pack have no short text yet: read their questions and make it (once). */
+async function fillSurveys() {
+  const missing = S.pack.steps.filter(s => S.done[s.sid] && S.done[s.sid].text == null);
+  if (!missing.length || S.reading) return;
+  S.reading = true;
+  for (const s of missing) {
+    const d = S.done[s.sid];
+    let text = "";
+    try {
+      const info = await api.get(s.sid);
+      if (info.exp === SURVEY) text = surveySummary(cleanForm(info.form), parseValue(d.value) || {}, { lang: S.pack.lang, keys: d.key || null });
+    } catch { text = ""; }
+    markDone(P, s.sid, text, d.at);
+  }
+  S.reading = false;
+  S.done = doneOf(P, S.pack);
+  draw();
+}
+
+/** The steps as the reaction paper's text needs them: names in the pack's language. */
+function riapeRows() {
+  const l = S.pack.lang;
+  return S.pack.steps.map((s, i) => {
+    const title = s.title || (stepKind(s) === "exp" && s.exp ? plain(tIn(l, `exp.${s.exp}.title`)) : plain(tIn(l, "lesson.untitled", { n: i + 1 })));
+    const d = S.done[s.sid];
+    return { step: { ...s, title }, done: d && d.text != null ? { at: d.at, text: d.text } : d ? { at: d.at, text: "" } : null };
+  });
+}
+
+function drawEnd() {
+  mountBar(P, S.pack, "end");
+  const steps = S.pack.steps, riape = S.pack.riape;
+  const missing = steps.map((s, i) => [s, i]).filter(([s]) => !S.done[s.sid]);
+  const link = riapeLink(S.pack, riapeRows());
+  const status = el("p", { class: "hint", role: "status", "aria-live": "polite", "data-testid": "lesson-copy-status" });
+  const textBox = el("pre", { class: "lesson-text", "data-testid": "lesson-text", tabindex: "0" }, link.text);
+  const copy = async () => {
+    if (await copyText(link.text)) { status.textContent = t("lesson.end.copied"); return true; }
+    selectText(textBox);
+    status.textContent = t("lesson.end.copyHand");
+    return false;
+  };
+  const acts = [];
+  if (riape.mode === "gform") {
+    const a = el("a", { class: "btn primary big wide", href: link.url, target: "_blank", rel: "noopener", "data-testid": "lesson-riape" },
+      t("lesson.end.gform"), el("span", { "aria-hidden": "true", text: " ↗" }));
+    if (link.over) a.addEventListener("click", copy);
+    acts.push(a);
+  } else if (riape.mode === "page") {
+    const a = el("a", { class: "btn primary big wide", href: riape.url, target: "_blank", rel: "noopener", "data-testid": "lesson-riape" },
+      t("lesson.end.page"), el("span", { "aria-hidden": "true", text: " ↗" }));
+    a.addEventListener("click", copy);
+    acts.push(a);
+  }
+  acts.push(el("button", { class: "btn" + (riape.mode === "none" ? " primary" : ""), type: "button", "data-testid": "lesson-copy", onclick: copy }, t("lesson.end.copy")));
+  const notes = [];
+  if (riape.mode === "gform" && link.level === 1) notes.push(t("lesson.end.shorter"));
+  if (riape.mode === "gform" && link.level === 2) notes.push(t("lesson.end.statusOnly"));
+  if (riape.mode === "gform" && link.over) notes.push(t("lesson.end.tooLong"));
+  if (riape.mode !== "none") notes.push(t("lesson.end.nameNote"));
+
+  app.replaceChildren(staleNote() || "", el("section", { class: "card lesson-end", "aria-labelledby": "endTitle" },
+    el("h1", { id: "endTitle", text: t(hasRiape() ? "lesson.end.titleRiape" : "lesson.end.titlePlain") }),
+    el("p", { text: t(hasRiape() ? "lesson.end.lead" : "lesson.end.leadPlain") }),
+    el("ol", { class: "lesson-done", "data-testid": "lesson-done" }, steps.map((s, i) => el("li", { class: S.done[s.sid] ? "done" : "todo" },
+      el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
+      el("span", { class: "stack tight lesson-step-text" },
+        el("span", { class: "lesson-step-name ugc", text: stepName(S.pack, i) }),
+        el("span", { class: "lesson-step-meta muted", text: t(stepKind(s) === "survey" ? "lesson.kind.survey" : "lesson.kind.exp") })),
+      S.done[s.sid] ? stateNode(s)
+        : el("a", { class: "btn soft lesson-back", href: stepUrl(P, S.pack, i) }, t("lesson.end.back"), el("span", { "aria-hidden": "true", text: " →" }))))),
+    missing.length ? el("p", { class: "lesson-warn", role: "note", "data-testid": "lesson-missing", text: t("lesson.end.missing") }) : null,
+    S.reading ? el("p", { class: "status", text: t("lesson.end.reading") }) : null,
+    el("h2", { class: "h-sm", text: t(hasRiape() ? "lesson.end.text" : "lesson.end.textPlain") }),
+    textBox,
+    el("div", { class: "stack lesson-acts" }, acts),
+    status,
+    notes.map(n => el("p", { class: "hint", text: n }))));
+}
+
+function draw() {
+  setTitle();
+  if (!S.pack) return;
+  S.done = doneOf(P, S.pack);
+  if (wantEnd() || allDone()) {
+    drawEnd();
+    fillSurveys();
+  } else drawIntro();
+}
+
+// ---------------------------------------------------------------- start
+
+initLangButtons();
+startUgc();            // teachers' names of steps: no line break inside a word (js/wrap-ja.js)
+$("#demoBanner").hidden = !DEMO;
+drawMessage("loading");
+const r = await fetchPack(P, { fresh: true });
+if (r.problem === "notPack") {
+  // The code of a survey or an experiment: open its page.
+  const s = r.info, u = s.exp === SURVEY ? new URL("survey/" + (DEMO ? "index.html" : ""), SITE_ROOT) : new URL(pageUrl(s.exp));
+  if (DEMO) u.hash = "s=" + P; else u.searchParams.set("s", P);
+  location.replace(u.href);
+} else if (r.problem) {
+  drawMessage(r.problem);
+} else {
+  S.pack = r.pack;
+  S.stale = !!r.stale;
+  draw();
+}
+addEventListener("langchange", () => (S.pack ? draw() : null));
+// Back from a step in another tab: what was sent there shows here.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.pack) draw(); });
+addEventListener("pageshow", e => { if (e.persisted && S.pack) draw(); });

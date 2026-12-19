@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="css/pages.css">
 <link rel="stylesheet" href="css/survey.css">
 <link rel="stylesheet" href="css/survey-panel.css">
+<link rel="stylesheet" href="css/lesson.css">
 <script type="module" src="js/share.js"></script>
 </head>
 <body>
@@ -104,6 +105,8 @@
 
   <!-- 2. Handing out: share by QR code or by link, responses, results -->
   <section id="live" class="stack" hidden>
+    <!-- a step of a 授業パック (#open=<step>&pack=<pack>): the pack's tabs (js/pack-admin.js mountTabs) -->
+    <nav id="packTabs" class="pack-tabs" hidden></nav>
     <div class="live-head">
       <div class="stack tight">
         <p class="eyebrow"><span data-i18n="share.liveEyebrow"></span> · <span data-i18n="home.code"></span> <span id="liveCode" class="code"></span></p>
@@ -225,6 +228,9 @@
       </div>
     </details>
   </section>
+
+  <!-- 4. 授業パック: making one (#exp=pack) and its page (#open=<pack>), drawn by js/pack-admin.js -->
+  <section id="pack" class="stack" hidden></section>
 
   <!-- 3. Without the server: paste results gathered elsewhere -->
   <section id="paste" class="stack" hidden>

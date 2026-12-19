@@ -7,6 +7,7 @@ import { EXPERIMENTS, TOPICS, pageUrl, byId } from "./experiments.js";
 import { api, DEMO, SID_RE, normalizeCode, mySessions, fixHomeLinks } from "./api.js";
 import { initThemeButton } from "./theme.js";
 import { SURVEY, sampleForm } from "./survey/form.js";
+const PACK = "pack";     // a 授業パック (js/lesson-pack.js): its students open lesson.html
 import { SITE_ROOT } from "../config.js";
 import ja from "../locales/ja.js";
 import en from "../locales/en.js";
@@ -127,7 +128,10 @@ function toListTop() {
 // ---------------------------------------------------------------- links shared from this browser
 
 function renderMine() {
-  const list = mySessions();
+  // The steps of a 授業パック listed here sit inside it (its page opens them).
+  const all = mySessions();
+  const packs = new Set(all.filter(s => s.exp === PACK).map(s => s.sid));
+  const list = all.filter(s => !(s.pack && packs.has(s.pack)));
   $("#mine").hidden = !list.length;
   $("#mineList").replaceChildren(...list.slice(0, 5).map(s => {
     const when = `${fmtDate(s.created_at)} ${fmtTime(s.created_at)}`;
@@ -145,6 +149,13 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) rend
 // ---------------------------------------------------------------- surveys
 
 /** The student page of a survey (folders do not open their index.html inside the trial viewer). */
+/** The student page of a 授業パック (js/lesson.js). */
+function packUrl(code) {
+  const u = new URL("lesson.html", SITE_ROOT);
+  if (DEMO) u.hash = "p=" + code; else u.searchParams.set("p", code);
+  return u.href;
+}
+
 function surveyUrl(code = "", preview = false) {
   const u = new URL("survey/" + (DEMO ? "index.html" : ""), SITE_ROOT);
   if (preview) u.searchParams.set("preview", "1");
@@ -162,7 +173,7 @@ $("#surveyTry").addEventListener("click", () => {
 async function lookUp(code) {
   try {
     const s = await api.get(code);
-    if (s.exp === SURVEY) return { ok: true, s };
+    if (s.exp === SURVEY || s.exp === PACK) return { ok: true, s };
     const meta = byId(s.exp);
     if (!meta || !meta.ready) return { ok: false, msg: t("home.notReady", { title: t(`exp.${s.exp}.title`) }) };
     return { ok: true, s };
@@ -174,7 +185,7 @@ async function lookUp(code) {
 function go(code, s, replace) {
   // The experiment page reads this instead of asking the server again.
   try { sessionStorage.setItem("pc.sess." + code, JSON.stringify({ at: Date.now(), s })); } catch { /* ignore */ }
-  const url = s.exp === SURVEY ? surveyUrl(code) : pageUrl(s.exp, code, { hash: DEMO });
+  const url = s.exp === PACK ? packUrl(code) : s.exp === SURVEY ? surveyUrl(code) : pageUrl(s.exp, code, { hash: DEMO });
   if (replace) location.replace(url);
   else location.assign(url);
 }
@@ -237,7 +248,7 @@ render();
 addEventListener("langchange", render);
 $("#q").addEventListener("input", () => { renderTopics(); toListTop(); });
 
-// A student link (?s=k7m3x9p) goes straight on to the experiment.
-const linkCode = normalizeCode(param("s"));
+// A student link (?s=k7m3x9p) goes straight on to the experiment (or survey, or lesson pack).
+const linkCode = normalizeCode(param("s") || param("p"));
 if (linkCode) openClass(linkCode);
 else if (location.hash === "#join") openJoin();

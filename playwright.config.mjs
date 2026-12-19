@@ -23,6 +23,7 @@ export default defineConfig({
   ],
   webServer: {
     command: `node tools/dev-server.mjs ${PORT}`,
+    env: { CREATE_PER_MIN: "1000" },     // the tests hand out many surveys, experiments and packs within a minute
     url: `http://127.0.0.1:${PORT}/survey/edit.html`,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

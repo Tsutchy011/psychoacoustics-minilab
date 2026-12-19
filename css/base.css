@@ -175,4 +175,53 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: var(--step-0); fo
 .qr { background: var(--qr-bg); border-radius: 12px; padding: 0.6rem; line-height: 0; border: 1px solid var(--line); }
 .qr svg { display: block; width: 100%; height: auto; }
 
+/* Class links (?s=, or a 授業パック's ?p=): no 「← 実験一覧」 (js/exp-client.js hideHomeLink); the language stays right */
+.class-link .bar { justify-content: flex-end; }
+
+/* 授業パック: the stepper under the header (js/lesson-bar.js), on lesson.html and on every step's page */
+.lesson-bar {
+  display: grid; gap: 0.55rem; padding: 0.8rem 1rem; border-radius: var(--radius);
+  background: var(--paper); border: 1px solid var(--hair); box-shadow: var(--shadow);
+}
+.lb-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.15rem 1rem; }
+.lb-title { margin: 0; font-weight: 700; color: var(--navy); font-size: var(--step-1); min-width: 0; }
+.lb-pos { margin: 0; color: var(--muted); font-size: var(--step--1); font-weight: 700; white-space: nowrap; }
+.lb-progress { height: 6px; border-radius: 999px; background: var(--pill); overflow: hidden; }
+.lb-progress > span { display: block; height: 100%; min-width: 0; background: var(--ok); border-radius: inherit; transition: width 0.3s ease; }
+.lb-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: row; flex-wrap: wrap; gap: 0.4rem; }
+.lb-steps > li { min-width: 0; max-width: 100%; }
+.lb-chip {
+  display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; min-height: 2.25rem; padding: 0.25rem 0.85rem;
+  border-radius: 999px; border: 1.5px solid var(--line); background: var(--paper); color: var(--muted);
+  font-size: var(--step--1); font-weight: 700; line-height: 1.35; text-decoration: none;
+}
+.lb-chip:hover { border-color: var(--navy); color: var(--ink); }
+.lb-chip.done { border-color: transparent; background: var(--ok-soft); color: var(--ok); }
+.lb-chip.done:hover { border-color: var(--ok); color: var(--ok); }
+.lb-chip.here { border-color: var(--navy); background: var(--navy-soft); color: var(--navy); }
+.lb-chip.here.done { border-color: var(--navy); background: var(--ok-soft); color: var(--ok); }   /* this step, sent */
+.lb-icon { flex: none; }
+.lb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-now { display: none; }
+.lb-current { margin: 0; min-width: 0; font-weight: 700; color: var(--navy); }
+.lb-dot { color: var(--navy); }
+.lb-toggle {
+  appearance: none; flex: none; display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.25rem; padding: 0.2rem 0.8rem;
+  border: 0; border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--step--1); font-weight: 700; cursor: pointer;
+}
+.lb-toggle:hover { background: var(--pill-hover); }
+.lesson-bar[data-open] .lb-caret { display: inline-block; transform: rotate(180deg); }
+/* Phones: one line (this step and the list button); the list opens below it, one step a line */
+@media (max-width: 560px) {
+  .lesson-bar { padding: 0.75rem 0.85rem; }
+  .lb-now { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+  .lb-steps { display: none; flex-direction: column; flex-wrap: nowrap; }
+  .lesson-bar[data-open] .lb-steps { display: flex; }
+  .lb-chip { display: flex; width: 100%; border-radius: var(--radius-sm); }
+  .lb-name { white-space: normal; }
+}
+/* The way on, after a step has been sent */
+.lesson-next { display: flex; }
+.lesson-nextbox { margin-top: 1rem; }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

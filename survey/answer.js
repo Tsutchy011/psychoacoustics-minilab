@@ -16,7 +16,7 @@
 import { t, plain, initLangButtons, fmtTime, lang } from "../js/i18n.js";
 import { $, el, param, store, randomId, sleep } from "../js/util.js";
 import { api, DEMO, HOME, retryable } from "../js/api.js";
-import { joinClass } from "../js/exp-client.js";
+import { joinClass, hideHomeLink } from "../js/exp-client.js";
 import { addSurveyWords, addPageWords } from "../js/survey/words.js";
 import {
   SURVEY, FormError, cleanForm, sectionsOf, pathOf, shownQuestions, checkAnswers, scoreOf, parseValue,
@@ -60,6 +60,7 @@ const S = {
   editing: false,      // changing answers that were sent
   checked: null,       // preview: { value, at } after a check that passed
   pub: null, pubAt: 0, gone: false,   // the class results students may see (api.view)
+  lesson: null,        // the 授業パック this page was opened in (?p=: js/lesson-bar.js openLesson), or null
 };
 let nodes = new Map();   // question id → its element on the page now
 let refs = {};           // parts painted again without drawing the whole page
@@ -188,10 +189,11 @@ function setTitle() {
   document.title = plain(`${name} | ${t("site.name")}`);
 }
 
-/** The orange notice at the top (like classBanner in js/exp-client.js, in survey words). */
+/** The orange notice at the top (like classBanner in js/exp-client.js, in survey words). Not inside a 授業パック:
+ *  its stepper under the header says which class this is. */
 function paintBanner() {
   const b = $("#classBanner");
-  const on = !PREVIEW && !!S.form && S.mode === "form";
+  const on = !PREVIEW && !!S.form && S.mode === "form" && !S.lesson;
   b.hidden = !on;
   if (!on) return;
   const title = S.info && S.info.config && S.info.config.title;
@@ -238,7 +240,9 @@ function drawMessage() {
   app.replaceChildren(el("section", { class: "card sva-msg" },
     el("h1", { class: ugc ? "ugc" : null, text: title }),
     el("p", { class: m === "loading" ? "status" : null, text }),
-    acts.length ? el("div", { class: "row" }, acts) : null));
+    acts.length ? el("div", { class: "row" }, acts) : null),
+  // Inside a 授業パック: this step can no longer be answered, so on to the next one.
+  S.lesson && (m === "closed" || m === "gone") ? S.lesson.next() : null);
 }
 
 /** The title card: the form's title on every page; its description and notes on the first. */
@@ -571,6 +575,7 @@ async function send(value) {
         if (r && isObj(r.key)) rec.key = r.key;   // a quiz that shows its answers on sending
         store.set(sentKey(), rec);
         S.sent = rec;
+        lessonSent();
         state = "sent";
         break;
       } catch (e) {
@@ -616,6 +621,12 @@ async function send(value) {
   S.sendState = state;
   paintStatus();
   if (serverErrors) showErrors(serverErrors);
+}
+
+/** Inside a 授業パック: what was sent, in short, for the reaction paper at the end (and the step ticked). */
+function lessonSent() {
+  if (!S.lesson || !S.sent || !S.form) return;
+  S.lesson.sent(S.lesson.surveyText(S.form, parseValue(S.sent.value) || {}, isObj(S.sent.key) ? S.sent.key : null), S.sent.at);
 }
 
 function retrySend() {
@@ -682,7 +693,8 @@ function drawDone({ focus = "" } = {}) {
       el("pre", { class: "sva-json", text: sent.value })) : null);
   // The quiz marks and class results are painted again when new results arrive (a wrapper without a box).
   refs.results = el("div", { class: "sva-results" });
-  app.replaceChildren(headCard(false), card, refs.results);
+  // Inside a 授業パック: the way on, right under the confirmation.
+  app.replaceChildren(headCard(false), card, !PREVIEW && S.lesson ? S.lesson.next() : null, refs.results);
   paintResults();
   if (focus === "done") {
     window.scrollTo(0, 0);
@@ -879,13 +891,16 @@ async function look(again) {
 // ---------------------------------------------------------------- start
 
 initLangButtons();
+hideHomeLink();        // a class link (?s= or ?p=): no 「← 実験一覧」
 setupHeader(null);
 draw();
 
 const cls = PREVIEW ? null : await joinClass();
+S.lesson = cls && cls.lesson && cls.lesson.index >= 0 ? cls.lesson : null;
 setupHeader(cls);
 if (PREVIEW) loadPreview();
 else loadClass(cls);
+lessonSent();          // sent before (perhaps outside the pack): the pack's record says so too
 draw();
 if (S.mode === "done") startPoll();
 if (!PREVIEW && S.sid) setTimeout(flush, 800);

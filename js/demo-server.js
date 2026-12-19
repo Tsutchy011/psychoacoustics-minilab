@@ -6,6 +6,7 @@ import { COLLECT_IDS, isResult } from "./formats.js";
 import { store, sleep } from "./util.js";
 import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, itemById, LIMITS } from "./survey/form.js";
 import { PUB_MAX } from "./survey/aggregate.js";
+import { PACK, PackError, cleanPack, packConfig } from "./lesson-pack.js";
 
 const KEY = "pc.demo.db";
 const ALPHA = "23456789abcdefghjkmnpqrstuvwxyz";
@@ -39,6 +40,22 @@ const days = d => Math.min(90, Math.max(1, Math.round(Number(d) || 30)));
 const pub = s => ({ ok: true, sid: s.sid, exp: s.exp, config: s.config, open: s.open, expires_at: s.expires_at });
 const isSurvey = s => s.exp === SURVEY;
 
+/** A pack's steps and reaction paper as sent → its config (as the server: every step must exist). */
+function packOf(db, body, config) {
+  let p;
+  try { p = cleanPack(body.pack); } catch (e) {
+    if (e instanceof PackError) fail("bad_pack", 400, { why: e.code, at: e.at });
+    throw e;
+  }
+  const steps = p.steps.map((x, i) => {
+    const row = db.s[x.sid];
+    if (!row) fail("bad_pack", 400, { why: "step_missing", at: i });
+    if (row.exp === PACK) fail("bad_pack", 400, { why: "step_pack", at: i });
+    return { sid: x.sid, exp: row.exp, title: x.title };
+  });
+  return packConfig({ title: config.title, lang: config.lang, steps, riape: p.riape });
+}
+
 export async function handle(method, path, body = {}) {
   await sleep(150 + Math.random() * 250);
   const db = load();
@@ -48,7 +65,8 @@ export async function handle(method, path, body = {}) {
   try {
     if (method === "POST" && path === "/v1/sessions") {
       const survey = body.exp === SURVEY;
-      if (!COLLECT_IDS.includes(body.exp) && !survey) fail("bad_request", 400);
+      if (!COLLECT_IDS.includes(body.exp) && !survey && body.exp !== PACK) fail("bad_request", 400);
+      const config = body.exp === PACK ? packOf(db, body, sanitize(body.config)) : sanitize(body.config);
       let form = null;
       if (survey) {
         try { form = cleanForm(body.form); } catch (e) {
@@ -59,7 +77,7 @@ export async function handle(method, path, body = {}) {
       let sid;
       do { sid = Array.from(crypto.getRandomValues(new Uint8Array(7)), b => ALPHA[b % 31]).join(""); } while (db.s[sid]);
       const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-      const s = { sid, key, exp: body.exp, config: sanitize(body.config), open: true, created_at: now, expires_at: now + days(body.days) * DAY, subs: {} };
+      const s = { sid, key, exp: body.exp, config, open: true, created_at: now, expires_at: now + days(body.days) * DAY, subs: {} };
       if (survey) Object.assign(s, { form, pub: "", pub_at: 0, opened: {} });
       db.s[sid] = s;
       save(db);
@@ -150,7 +168,14 @@ export async function handle(method, path, body = {}) {
         summary: ja ? `・（試用版の要約）${texts.length}件の回答がありました。` : `- (trial summary) ${texts.length} answers.` };
     }
     if (action === "update") {
-      if (body.config) s.config = sanitize(body.config);
+      if (body.config) {
+        const c = sanitize(body.config);
+        s.config = s.exp === PACK ? { ...s.config, title: c.title, lang: c.lang } : c;
+      }
+      if (body.pack !== undefined) {
+        if (s.exp !== PACK) fail("bad_request", 400);
+        s.config = packOf(db, body, s.config);
+      }
       if (typeof body.open === "boolean") s.open = body.open;
       if (body.days != null) s.expires_at = now + days(body.days) * DAY;
       save(db);

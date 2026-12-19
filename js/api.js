@@ -36,7 +36,7 @@ export const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
 /** A class code as typed or pasted: any case, full-width characters, spaces or hyphens, or the whole student link. */
 export function normalizeCode(v) {
   let s = String(v == null ? "" : v).normalize("NFKC").trim();
-  const m = s.match(/[?#&]s=([^&#\s]+)/);
+  const m = s.match(/[?#&][sp]=([^&#\s]+)/);   // a student link (?s=), or a lesson pack's (lesson.html?p=)
   if (m) s = m[1];
   return s.toLowerCase().replace(/[^0-9a-z]/g, "");
 }
@@ -87,6 +87,8 @@ export const retryable = e => ["network", "timeout", "server", "too_fast"].inclu
 
 export const api = {
   create: (exp, config, days, form) => request("POST", "/v1/sessions", form ? { exp, config, days, form } : { exp, config, days }, form ? { timeout: 20000 } : undefined),
+  // 授業パック (js/lesson-pack.js): pack = { steps: [{ sid, title }], riape }
+  createPack: (config, pack, days) => request("POST", "/v1/sessions", { exp: "pack", config, pack, days }),
   get: sid => request("GET", `/v1/sessions/${sid}`),
   // surveys (js/survey/): class results for students, and the optional AI summary
   view: (sid, since = 0) => request("GET", `/v1/sessions/${sid}/view?since=${Math.max(0, Math.floor(since) || 0)}`),
@@ -112,7 +114,8 @@ export function mySessions() {
 }
 export function rememberSession(s) {
   const list = mySessions().filter(x => x.sid !== s.sid);
-  list.unshift({ sid: s.sid, key: s.key, exp: s.exp, title: s.title || "", created_at: s.created_at || Date.now(), expires_at: s.expires_at, n: s.n || 0 });
+  list.unshift({ sid: s.sid, key: s.key, exp: s.exp, title: s.title || "", created_at: s.created_at || Date.now(), expires_at: s.expires_at, n: s.n || 0,
+    ...(s.pack ? { pack: s.pack } : {}) });   // pack: the 授業パック this handout is a step of
   store.set(LIST, list.slice(0, 40));
 }
 export function updateSession(sid, patch) {
