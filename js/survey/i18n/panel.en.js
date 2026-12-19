@@ -30,7 +30,7 @@ export default {
 
   "pubAt": "Student screens updated: {time}",
   "pubNever": "Student screens updated: not yet",
-  "pubNote": "Results on student screens are updated while this page is open.",
+  "pubNote": "While this page is open, the latest results reach students' screens automatically.",
   "pubNone": "No question results are shown to students.",
   "pubErr": "Could not update the student screens. It will try again when the connection is back.",
   "pubLarge": "What students would see is over the size limit, so it was not sent. Pick fewer answers or shorten the summary.",

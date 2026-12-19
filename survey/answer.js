@@ -753,7 +753,10 @@ function quizCard(mine) {
 }
 
 /** The class results students may see: questions marked "students too" (now, or when the teacher opens them),
- *  and for a quiz the class mean score once the teacher releases the answers. */
+ *  and for a quiz the class mean score once the teacher releases the answers. Only what has been shared is listed:
+ *  before anything is, one calm line says it will come here by itself; questions still waiting are one line at the
+ *  end, not a title each. (How the results reach this page, through the teacher's open results screen, is the
+ *  teacher's to know: js/survey/panel.js says it there.) */
 function classCard(mine) {
   const shown = questions(S.form).filter(q => q.vis === "live" || q.vis === "after");
   const quiz = S.form.quiz.on;
@@ -765,24 +768,33 @@ function classCard(mine) {
   if (pub && Number.isFinite(pub.n)) meta.push(t("sv.res.respondents", { n: pub.n }));
   if (S.pubAt) meta.push(t("sva.class.updated", { time: fmtTime(S.pubAt) }));
   if (meta.length) box.append(el("p", { class: "sva-meta num", text: meta.join(" ・ ") }));
-  box.append(el("p", { class: "hint", text: t("sva.class.hint") }));
   if (S.gone) box.append(el("p", { class: "hint", text: t("sva.class.gone") }));
   else if (poll.stopped) box.append(el("div", { class: "sva-stopped" }, el("p", { class: "hint", text: t("sva.class.stopped") }), refreshButton()));
+  const items = pub && isObj(pub.items) ? pub.items : {};
+  const ready = shown.filter(q => items[q.id]);
+  const waiting = shown.length - ready.length;
+  const score = quiz && pub && isObj(pub.score) && pub.score.mean != null ? pub.score : null;
+  if (!ready.length && !score) {
+    // Nothing shared yet: one line (none once the survey has ended or stopped looking: those lines say it).
+    // A question shown at once ("live") arrives within seconds of the teacher's results screen.
+    if (!S.gone && !poll.stopped) {
+      const key = !waiting ? "sva.class.scoreWait" : shown.some(q => q.vis === "live") ? "sva.class.loading" : "sva.class.wait";
+      box.append(el("p", { class: "hint sva-classwait", "data-testid": "class-wait", text: t(key) }));
+    }
+    return box;
+  }
   if (quiz) {
-    const score = pub && isObj(pub.score) && pub.score.mean != null ? pub.score : null;
     box.append(score
       ? el("p", { class: "sva-classscore num", text: t("sv.res.scoreMean", { v: fmtNum(score.mean), max: score.max }) })
       : el("p", { class: "hint", text: t("sva.class.scoreWait") }));
   }
   const keys = quizKeys();
-  const items = pub && isObj(pub.items) ? pub.items : {};
-  for (const q of shown) {
-    const r = items[q.id];
-    box.append(el("div", { class: "sva-res" },
+  for (const q of ready) {
+    box.append(el("div", { class: "sva-res", "data-qid": q.id },
       el("h3", { class: "sva-res-title ugc", text: q.title || t("sva.noTitle") }),
-      r ? resultNode(q, r, { t, mine: mine[q.id], key: keys ? keys[q.id] : null })
-        : el("p", { class: "hint", text: t(q.vis === "after" ? "sva.class.after" : "sva.class.waiting") })));
+      resultNode(q, items[q.id], { t, mine: mine[q.id], key: keys ? keys[q.id] : null })));
   }
+  if (waiting) box.append(el("p", { class: "hint sva-classmore", "data-testid": "class-more", text: t("sva.class.morePending", { n: waiting }) }));
   return box;
 }
 
