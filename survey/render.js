@@ -171,9 +171,19 @@ export function itemNode(it, ctx) {
   }
 }
 
-/** A title-and-description, image or video block. */
+/**
+ * A title-and-description, image or video block. Only questions are white cards (what students answer); a block
+ * says by its class what it is (css/survey-answer.css):
+ *   sva-block-head   a title alone: a small heading on the page, over the questions that follow it
+ *   sva-block-note   a title with a description (the part of a survey made from a set …): read-only text on a tint
+ *   sva-block-media  a picture or a video, in a plain frame
+ */
+function blockKind(it, media) {
+  if (media) return "sva-block-media";
+  return it.desc ? "sva-block-note" : "sva-block-head";
+}
 function blockNode(it, media, ctx) {
-  return el("section", { class: "sva-block" },
+  return el("section", { class: "sva-block " + blockKind(it, media), "data-block": it.type },
     it.title ? el("h2", { class: "sva-btitle ugc", text: it.title }) : null,
     media ? ctx.media(media) : null,
     it.desc ? el("p", { class: "sva-bdesc ugc", text: it.desc }) : null);

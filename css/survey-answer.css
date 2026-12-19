@@ -1,6 +1,7 @@
 /* The student page of a survey or quiz (survey/index.html; survey/answer.js, render.js, media.js). Class names .sva-*.
    Shared survey parts (class results .sv-*, teacher and student text .ugc) are in css/survey.css; colours from tokens.css.
-   Phones first: every control is at least --tap (44 px) high, and typed text is 16 px so that iPhones do not zoom in. */
+   Phones first: every control is at least --tap (44 px) high, and typed text is 16 px so that iPhones do not zoom in.
+   Only questions are white cards: what a student answers. Headings, descriptions and media are not cards (below). */
 
 .sva { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .sva .card { gap: 0.6rem; }
@@ -17,15 +18,34 @@
 .sva-head h1 { font-size: clamp(1.375rem, 1.1rem + 1.3vw, var(--step-3)); line-height: 1.4; }
 .sva-desc { line-height: 1.85; }
 .sva-quiznote { font-size: var(--step-0); border-left: 4px solid var(--navy); padding: 0.15rem 0 0.15rem 0.7rem; }
-.sva-sec { border-left: 4px solid var(--navy); }
-.sva-sec h2 { font-size: var(--step-2); }
+/* Text to read, not to answer: a section's heading, and a title block with a description (as each part of a survey
+   made from a set has). The same flat navy tint with a bar at the left, no card and no shadow, so that the parts of a
+   survey look alike whether they are on one page or on pages of their own. */
+.sva-sec, .sva-block-note {
+  background: var(--sva-note-bg); border: 0; border-left: 4px solid var(--navy); border-radius: 0 var(--radius) var(--radius) 0;
+  box-shadow: none;
+}
+/* The tint sits between the page and a card, nearer to the page, in both themes (dark cards are lighter than the
+   page, so the light theme's navy-soft would make it look like a card there) */
+:root { --sva-note-bg: var(--navy-soft); }
+:root[data-theme="dark"] { --sva-note-bg: rgba(169, 190, 255, 0.05); }
+/* the title of either reads alike: a section's heading on its own page, a part's title on a shared page */
+.sva-sec h2, .sva-block-note .sva-btitle { font-size: var(--step-2); color: var(--navy); }
 
-/* ---------- one question, or a text / image / video block ---------- */
-.sva-q, .sva-block {
+/* ---------- one question: a white card ---------- */
+.sva-q {
   display: block; min-width: 0; margin: 0; padding: 1rem 1.15rem 1.15rem;
   background: var(--paper); border: 1px solid var(--hair); border-radius: var(--radius); box-shadow: var(--shadow);
 }
+/* ---------- a title, image or video block (survey/render.js blockNode): never a white card ---------- */
+.sva-block { display: block; min-width: 0; margin: 0; }
+.sva-block-note { padding: 1.1rem 1.25rem; }                 /* as a .card (the section heading) */
+/* A title alone (①（そのままの音） …): a small heading on the page itself, nearer to the questions under it than to
+   those above it */
+.sva-block-head { margin: 0.6rem 0 -0.35rem; padding: 0 0.1rem 0.4rem; border-bottom: 1px solid var(--line); }
+.sva-block-media { padding: 0.85rem 1rem 0.95rem; border: 1px solid var(--line); border-radius: var(--radius); }
 .sva-q > * + *, .sva-block > * + * { margin-top: 0.7rem; }
+.sva-block-note > * + * { margin-top: 0.6rem; }
 /* A floated legend sits inside the card like a heading, not on its border line. */
 .sva-q > legend { float: left; width: 100%; padding: 0; margin: 0 0 0.7rem; }
 .sva-q > legend + * { clear: both; margin-top: 0; }
@@ -255,6 +275,7 @@
 
 /* ---------- phones ---------- */
 @media (max-width: 30rem) {
-  .sva-q, .sva-block { padding: 0.9rem 0.9rem 1rem; }
+  .sva-q, .sva-block-media { padding: 0.9rem 0.9rem 1rem; }
+  .sva-block-note { padding: 1rem 0.95rem; }
   .sva .card { padding: 1rem 0.95rem; }
 }
