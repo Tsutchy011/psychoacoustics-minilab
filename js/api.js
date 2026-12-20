@@ -97,6 +97,8 @@ export const api = {
   submit: (sid, device, value, opt) => request("POST", `/v1/sessions/${sid}/submit`, { device, value }, opt),
   results: (sid, key, since = 0) => request("POST", `/v1/sessions/${sid}/results`, { key, since }),
   update: (sid, key, patch) => request("POST", `/v1/sessions/${sid}/update`, { key, ...patch }),
+  // a survey handed out: the same questions with corrected wording (js/survey/form.js shapeChange)
+  fixForm: (sid, key, form) => request("POST", `/v1/sessions/${sid}/form`, { key, form }, { timeout: 20000 }),
   exclude: (sid, key, devices, omit) => request("POST", `/v1/sessions/${sid}/exclude`, { key, devices, omit }),
   remove: (sid, key, what) => request("POST", `/v1/sessions/${sid}/delete`, { key, what }),
 };

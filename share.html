@@ -113,8 +113,12 @@
         <h1 id="liveTitle"></h1>
         <p id="liveSub" class="muted"></p>
       </div>
-      <!-- surveys only: start a new survey from this one (survey/edit.html#from=<code>) -->
-      <a id="copyNew" class="btn soft" href="#" hidden></a>
+      <div class="row live-acts">
+        <!-- surveys only: correct the wording (js/survey/wording.js), or start a new survey from this one
+             (survey/edit.html#from=<code>) -->
+        <button id="fixWords" class="btn soft" type="button" hidden aria-expanded="false" aria-controls="fixCard" data-testid="fix-words"></button>
+        <a id="copyNew" class="btn soft" href="#" hidden></a>
+      </div>
     </div>
 
     <div class="share-grid">
@@ -191,6 +195,9 @@
         </div>
       </div>
     </div>
+
+    <!-- Surveys: corrected wording after handing out (js/survey/wording.js) -->
+    <section id="fixCard" class="card sv-fix" hidden aria-labelledby="fixHead"></section>
 
     <!-- Surveys: the results of each question, filled by js/survey/panel.js (in place of the chart card) -->
     <div id="surveyCard" class="stack sv-panel" hidden></div>

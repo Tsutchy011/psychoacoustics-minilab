@@ -10,6 +10,8 @@
 //   teacher  POST /v1/sessions/{sid}/publish    → the class results students may see (made on the teacher's page)
 //   student  GET  /v1/sessions/{sid}/view       → those results, if newer than ?since=
 //   teacher  POST /v1/sessions/{sid}/summarize  → an AI summary of free-text answers (Workers AI, optional)
+//   teacher  POST /v1/sessions/{sid}/form       → the questions with corrected wording (the same questions, choices
+//                                                 and settings: js/survey/form.js shapeChange)
 // 授業パック (exp = "pack", js/lesson-pack.js): the codes of several surveys and experiments behind one student
 // link, and the settings of the class's reaction paper. It takes no results (each step keeps its own); creating or
 // changing one checks that its steps exist.
@@ -17,15 +19,16 @@
 // Nothing here logs bodies, keys, values or IP addresses. Uses Web APIs only.
 
 import { COLLECT_IDS, isResult } from "../../js/formats.js";
-import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, LIMITS, itemById } from "../../js/survey/form.js";
+import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, LIMITS, itemById, shapeChange } from "../../js/survey/form.js";
 import { PUB_MAX } from "../../js/survey/aggregate.js";
 import { PACK, PackError, cleanPack, packConfig } from "../../js/lesson-pack.js";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.3.1";
 
 const MAX_BODY = 2048;                                  // bytes (most requests)
 const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character)
   create: 80_000,                                       // a survey's questions (≤ 64,000 bytes as JSON) and settings
+  form: 80_000,                                         // the same questions with their wording corrected
   submit: LIMITS.submitBytes,                           // a survey's answers (≤ 8,000 characters)
   publish: 160_000,                                     // class results for students (≤ 48,000 characters)
   summarize: 64_000,                                    // free-text answers for the AI summary (≤ 12,000 characters)
@@ -148,7 +151,7 @@ function corsHeaders(request, env) {
 
 // ---------------------------------------------------------------- routing
 
-const ACTIONS = { submit, results, update, exclude, delete: remove, publish, summarize };
+const ACTIONS = { submit, results, update, exclude, delete: remove, publish, summarize, form: fixWording };
 
 async function route(request, env) {
   const url = new URL(request.url);
@@ -541,6 +544,29 @@ async function remove(sid, body, env) {
   }
   const [subs] = await env.DB.batch(stmts);
   return ok({ deleted: subs.meta.changes });   // number of results deleted
+}
+
+// ---------------------------------------------------------------- surveys: wording corrected after handing out
+
+/** The same questions with corrected wording (typos and the like). Anything else that changed is refused, so that the
+ *  answers already sent keep their meaning. Students' pages get the new words the next time they load the survey. */
+async function fixWording(sid, body, env) {
+  const now = Date.now();
+  const s = await loadOwned(env, sid, body, now);
+  if (s.exp !== SURVEY) BAD();
+  const sv = await loadSurvey(env, sid);
+  let form;
+  try { form = cleanForm(body.form); } catch (e) {
+    if (e instanceof FormError) fail(400, "bad_form", { why: e.code, at: e.at });
+    throw e;
+  }
+  // The stored form, cleaned the way the new one is (a form kept by an older version may lack newer defaults).
+  let old = sv.form;
+  try { old = cleanForm(sv.form); } catch { /* compare with it as kept */ }
+  const at = shapeChange(old, form);
+  if (at) fail(400, "bad_form", { why: "shape", at });
+  await env.DB.prepare("UPDATE surveys SET form = ? WHERE sid = ?").bind(JSON.stringify(form), sid).run();
+  return ok({ form });
 }
 
 // ---------------------------------------------------------------- surveys: what students see

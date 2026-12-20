@@ -140,3 +140,11 @@
   .sv-answers { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
   .sv-answers dd { margin-bottom: 0.35rem; }
 }
+
+/* 文言を直す: a survey's words as fields after handing it out (js/survey/wording.js) */
+.live-acts { gap: 0.5rem; }
+.sv-fix { gap: 1rem; }
+.sv-fix-item { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.6rem 0.9rem 0.9rem; margin: 0; display: grid; gap: 0.55rem; min-width: 0; }
+.sv-fix-item > legend { font-weight: 700; color: var(--navy); padding: 0 0.3rem; }
+.sv-fix-field input, .sv-fix-field textarea { width: 100%; }
+.sv-fix-acts { position: sticky; bottom: 0; z-index: 1; background: var(--paper); padding-block: 0.6rem; border-top: 1px solid var(--hair); }

@@ -326,6 +326,8 @@ function surveyLayout(on) {
   $("#resultsCard").hidden = on;
   $("#surveyCard").hidden = !on;
   $("#copyNew").hidden = !on;
+  $("#fixWords").hidden = !on;
+  closeWording();
   if (on) $("#copyNew").href = surveyEditor(S.sid);
   for (const sel of ["#liveTitle", "#liveSub", "#bigTitle"]) $(sel).classList.toggle("ugc", on);   // titles typed by the teacher
   for (const [sel, exp, survey] of SURVEY_WORDS) {
@@ -334,6 +336,41 @@ function surveyLayout(on) {
     e.textContent = t(e.dataset.i18n);
   }
 }
+
+/** 文言を直す: the survey's words as fields above its results (js/survey/wording.js). */
+function closeWording() {
+  const card = $("#fixCard");
+  card.hidden = true;
+  card.replaceChildren();
+  $("#fixWords").setAttribute("aria-expanded", "false");
+}
+$("#fixWords").addEventListener("click", async () => {
+  if (!$("#fixCard").hidden) { closeWording(); return; }
+  if (!S.survey || !S.form) return;
+  let m;
+  try { m = await import("./survey/wording.js"); } catch { toast(t("err.network")); return; }
+  const card = $("#fixCard"), sid = S.sid;
+  card.hidden = false;
+  $("#fixWords").setAttribute("aria-expanded", "true");
+  m.wordingEditor(card, {
+    form: S.form,
+    errorText,
+    save: async form => {
+      const r = await api.fixForm(sid, S.key, form);
+      if (S.sid !== sid) return r.form;
+      S.form = r.form;
+      if (S.panel) S.panel.setForm(r.form);
+      fillLive();
+      return r.form;
+    },
+    close: saved => {
+      closeWording();
+      if (saved) toast(t("svp.fix.done"));
+      $("#fixWords").focus();
+    },
+  });
+  card.scrollIntoView({ block: "start" });
+});
 
 /** Leaving a survey: stop its panel (timers) and give the page back to experiments. */
 function closePanel() {
@@ -388,6 +425,7 @@ function fillLive() {
     $("#liveTitle").textContent = cfg.title || name;
     $("#liveSub").textContent = cfg.title ? name : S.form && S.form.title ? t("sv.name") : "";
     $("#copyNew").textContent = t("svp.copyNew");
+    $("#fixWords").textContent = t("svp.fix");
     document.title = plain(`${t("share.liveEyebrow")} ${S.sid} | ${cfg.title || name}`);
   } else {
     const title = t(`exp.${S.exp}.title`);

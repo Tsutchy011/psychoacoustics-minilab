@@ -112,6 +112,7 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 | `POST /v1/sessions/{sid}/delete` | teacher | `{key, what: "results" \| "session"}` | `{deleted}` (results removed) |
 | `POST /v1/sessions/{sid}/publish` | teacher (surveys) | `{key, pub?, opened?}` | `{pub_at, opened}` |
 | `GET /v1/sessions/{sid}/view?since=` | student (surveys) | – | `{same: true, pub_at, open}` or `{pub_at, open, pub}` |
+| `POST /v1/sessions/{sid}/form` | teacher (surveys) | `{key, form}` | `{form}`: the same questions with corrected wording only (else 400 `bad_form`, `why: "shape"`, `at`: the item) |
 | `POST /v1/sessions/{sid}/summarize` | teacher (surveys) | `{key, qid, task: "summary" \| "groups", texts:[…], lang?}` | `{summary}` or `{groups:[{name, items}]}`, with `model`, `count`, `left` |
 | `GET /v1/health` | anyone | – | `{version}` |
 

@@ -437,6 +437,34 @@ export function answerKey(form) {
   return out;
 }
 
+// ---------------------------------------------------------------- wording after handing out
+
+/** The words of a form that may change after it is handed out: titles, descriptions, the words of choices, rows,
+ *  columns and scale ends, alternative texts, tone names, check messages, quiz explanations. Nothing else does: the
+ *  answers already sent stay counted under the same questions and choices. */
+const WORDING = new Set(["title", "desc", "label", "labels", "loLabel", "hiLabel", "alt", "msg", "explain"]);
+
+/** A form without its wording. */
+export function formShape(form) {
+  const strip = v => (Array.isArray(v) ? v.map(strip)
+    : isObj(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => !WORDING.has(k)).map(([k, x]) => [k, strip(x)])) : v);
+  return strip(form);
+}
+
+/**
+ * Whether `b` differs from `a` in wording only (both as cleanForm gives them): null when it does, else where it does
+ * not: the id of the first item that differs, or "form" (the form's own settings, or items added or taken out).
+ */
+export function shapeChange(a, b) {
+  const sa = formShape(a), sb = formShape(b);
+  const head = s => JSON.stringify({ ...s, items: null });
+  if (head(sa) !== head(sb) || sa.items.length !== sb.items.length) return "form";
+  for (let i = 0; i < sa.items.length; i++) {
+    if (JSON.stringify(sa.items[i]) !== JSON.stringify(sb.items[i])) return String(a.items[i].id);
+  }
+  return null;
+}
+
 /** Pages: [{ id, title, desc, next, items }]. The first page holds the items before the first section break. */
 export function sectionsOf(form) {
   const list = [{ id: "", title: form.title, desc: form.desc || "", next: form.next || null, items: [] }];

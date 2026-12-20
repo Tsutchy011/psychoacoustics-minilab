@@ -4,7 +4,7 @@
 
 import { COLLECT_IDS, isResult } from "./formats.js";
 import { store, sleep } from "./util.js";
-import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, itemById, LIMITS } from "./survey/form.js";
+import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, itemById, LIMITS, shapeChange } from "./survey/form.js";
 import { PUB_MAX } from "./survey/aggregate.js";
 import { PACK, PackError, cleanPack, packConfig } from "./lesson-pack.js";
 
@@ -150,6 +150,19 @@ export async function handle(method, path, body = {}) {
       }
       save(db);
       return { ok: true, pub_at: s.pub_at, opened: s.opened };
+    }
+    if (action === "form") {
+      if (!isSurvey(s)) fail("bad_request", 400);
+      let form;
+      try { form = cleanForm(body.form); } catch (e) {
+        if (e instanceof FormError) fail("bad_form", 400, { why: e.code, at: e.at });
+        throw e;
+      }
+      const at = shapeChange(s.form, form);
+      if (at) fail("bad_form", 400, { why: "shape", at });
+      s.form = form;
+      save(db);
+      return { ok: true, form };
     }
     if (action === "summarize") {
       if (!isSurvey(s)) fail("bad_request", 400);
