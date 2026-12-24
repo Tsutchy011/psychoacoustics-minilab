@@ -22,8 +22,15 @@
 .counts .btn { padding-inline: 0; font-variant-numeric: tabular-nums; }
 .counts .none { grid-column: 1 / -1; }
 
-/* The table fits a phone: long headings wrap */
+/* The table fits a phone: long headings wrap. English is longer, and system fonts differ in width (Linux and Windows
+   have wide ones): there the boundary columns take only what they need, and the first column gets the rest */
 #table th { white-space: normal; }
+@media (max-width: 26rem) {
+  #table:lang(en) :is(th, td) { padding-inline: 0.35rem; }
+  #table:lang(en) :is(th, td):first-child { padding-left: 0.7rem; white-space: normal; }
+  #table:lang(en) :is(th, td):last-child { padding-right: 0.7rem; }
+  #table:lang(en) :is(th, td):not(:first-child) { width: 1px; }
+}
 
 /* The result string: lines end between the values, not inside a number */
 .sendbox .value { word-break: normal; overflow-wrap: anywhere; }

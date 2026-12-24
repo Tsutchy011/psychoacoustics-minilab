@@ -93,10 +93,11 @@ test("four differences in each panel: the table, triangles for boundaries out of
   await expect(rows.nth(3)).toContainText(`${LADDER[0]} ms 超`);
   await expect(rows.nth(3)).toContainText(`${LADDER[fuse.to - 1]} ms 超`);
   await expect(page.locator("#plot path")).toHaveCount(4 + 1);     // four boundaries out of range, and one in the legend
-  // Narrow screens, both languages: nothing sticks out of the page or the chart, and the table fits its box
-  // (at 320 px it may scroll inside the box)
-  for (const width of [375, 320]) {
+  // Narrow screens, both languages, also in a wide system font (Linux and Windows have them): nothing sticks out of
+  // the page or the chart, and the table fits its box (at 320 px it may scroll inside the box)
+  for (const [width, font] of [[375, ""], [375, '"DejaVu Sans", Verdana, sans-serif'], [320, ""]]) {
     await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(f => { f ? document.documentElement.style.setProperty("--font-body", f) : document.documentElement.style.removeProperty("--font-body"); }, font);
     for (const l of ["en", "ja"]) {
       await page.locator(`[data-lang-btn=${l}]`).click();
       await page.clock.runFor(300);
@@ -105,7 +106,7 @@ test("four differences in each panel: the table, triangles for boundaries out of
         const cut = [...document.querySelectorAll("#plot text")].filter(n => { const r = n.getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1; });
         return { page: document.documentElement.scrollWidth - innerWidth, chart: cut.map(n => n.textContent), table: innerWidth < 375 || wrap.scrollWidth <= wrap.clientWidth };
       });
-      expect(over, `${l} ${width}`).toEqual({ page: 0, chart: [], table: true });
+      expect(over, `${l} ${width} ${font}`).toEqual({ page: 0, chart: [], table: true });
     }
   }
   await page.reload();
