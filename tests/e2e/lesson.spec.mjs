@@ -245,3 +245,41 @@ test("a teacher makes a pack from what was handed out, gets one link, and moves 
   expect(mine).not.toContain(sv.sid);
   expect(mine).not.toContain(ex.sid);
 });
+
+test("the drawn guide to the Google Form's link: one field or two, and the words it shows are the ones the page reads", async ({ page, baseURL }) => {
+  const guide = page.locator("[data-testid=gform-guide]"), url = page.locator("[data-testid=pack-gform-url]");
+  const marks = () => guide.locator("ol > li").nth(1).locator(".gf-mark").evaluateAll(ns => ns.map(n => n.textContent.replace(/[\u200b\u2060]/g, "")));
+  const link = words => `https://docs.google.com/forms/d/e/${FORM_ID}/viewform?usp=pp_url`
+    + words.map((w, i) => `&entry.${111111 * (i + 1)}=${encodeURIComponent(w)}`).join("");
+  await page.goto("share.html#exp=pack");
+  await page.locator("[data-testid=pack-riape-gform]").check();
+  await expect(guide).toHaveAttribute("open", "");
+  await expect(guide.locator("ol > li")).toHaveCount(4);
+  expect(await plainText(guide.locator("ol > li").nth(0))).toContain("フォームに事前入力する");
+  // Everything in one field: the word of the drawing, typed into the form, is read as "everything"
+  expect(await marks()).toEqual(["x"]);
+  await url.fill(link(await marks()));
+  await expect(page.locator("[data-testid=pack-entry-111111]")).toHaveValue("all");
+  // Separate fields
+  await guide.locator("[data-testid=gform-guide-split]").click();
+  expect(await marks()).toEqual(["実験", "アンケート"]);
+  await url.fill(link(await marks()));
+  await expect(page.locator("[data-testid=pack-entry-111111]")).toHaveValue("exp");
+  await expect(page.locator("[data-testid=pack-entry-222222]")).toHaveValue("survey");
+  // Another setting draws this part again: the guide stays as it was
+  await page.locator("[data-testid=pack-include-status]").check();
+  await expect(guide.locator("[data-testid=gform-guide-split]")).toHaveAttribute("aria-pressed", "true");
+  await expect(url).toHaveValue(link(["実験", "アンケート"]));
+
+  // Changing a pack that has its form already: the guide is folded, and the link reads as a teacher typed it
+  const { pk } = await lesson(page, baseURL, { mode: "gform", form: FORM_ID, entries: [{ entry: "333333", what: "exp" }, { entry: "444444", what: "survey" }] });
+  await page.evaluate(s => localStorage.setItem("pc.sessions", JSON.stringify([s])),
+    { sid: pk.sid, key: pk.key, exp: "pack", title: CONFIG.title, created_at: Date.now(), expires_at: pk.expires_at, n: 0 });
+  await page.goto(`share.html#exp=pack&edit=${pk.sid}`);
+  await page.reload();
+  await expect(guide).toBeVisible();
+  await expect(guide).not.toHaveAttribute("open", "");
+  await expect(guide.locator("[data-testid=gform-guide-split]")).toHaveAttribute("aria-pressed", "true");
+  expect(new URL(await url.inputValue()).searchParams.get("entry.333333")).toBe("実験");
+  await expect(page.locator("[data-testid=pack-entry-444444]")).toHaveValue("survey");
+});

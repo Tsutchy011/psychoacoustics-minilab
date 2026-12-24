@@ -66,6 +66,48 @@
 .pack-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.75rem; }
 .pack-field select { min-height: 2.25rem; }
 
+/* How to make the Google Form's link: small drawings with the places to press and to type marked (js/gform-guide.js) */
+.pack-gform { margin-left: 0; gap: 0.9rem; }
+.gf-guide { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.6rem 0.9rem; }
+.gf-guide > .stack { padding-top: 0.7rem; }
+.gf-guide p { margin: 0; }
+.gf-ways { align-self: flex-start; }
+.gf-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
+.gf-steps > li { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+.gf-steps > li.wide { grid-column: 1 / -1; }
+.gf-cap { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.55rem; align-items: start; }
+.gf-no {
+  display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 999px;
+  background: var(--accent); color: var(--paper); font-size: var(--step--1); font-weight: 700;
+}
+.gf-fig { flex: 1; background: var(--soft); border-radius: var(--radius-sm); padding: 0.8rem; font-size: var(--step--1); line-height: 1.4; }
+.gf-win { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+.gf-bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--line); }
+.gf-name { margin-right: auto; font-weight: 700; color: var(--muted); }
+.gf-dot { width: 0.8rem; height: 0.8rem; border-radius: 999px; background: var(--pill); }
+.gf-body { display: flex; flex-direction: column; gap: 0.7rem; padding: 0.8rem; }
+.gf-line { height: 0.5rem; border-radius: 999px; background: var(--pill); }
+/* The marked places */
+.gf-mark {
+  border-radius: 6px; background: var(--accent-soft); color: var(--ink); font-weight: 700;
+  outline: 3px solid var(--accent); outline-offset: 1px;
+}
+.gf-dots { padding: 0.05rem 0.55rem; font-size: var(--step-1); line-height: 1.3; }
+.gf-menu {
+  align-self: flex-end; width: min(100%, 14rem); display: flex; flex-direction: column; gap: 0.7rem; padding: 0.75rem;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-hover);
+}
+.gf-item { padding: 0.35rem 0.55rem; }
+.gf-q { display: flex; flex-direction: column; gap: 0.4rem; }
+.gf-qname { font-weight: 700; }
+.gf-a { padding: 0.3rem 0.6rem; }
+.gf-a.empty { border-bottom: 1px solid var(--line); color: var(--muted); padding-inline: 0; }
+.gf-get { align-self: flex-start; padding: 0.35rem 0.9rem; }
+.gf-down { color: var(--muted); font-weight: 700; line-height: 1; padding-left: 1.4rem; }
+.gf-link { display: flex; align-items: center; gap: 0.7rem; padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+.gf-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--font-mono); }
+.gf-copy { flex: none; padding: 0.15rem 0.55rem; }
+
 /* The pack's tabs over a step's results */
 .pack-tabs { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.6rem 0.75rem; border-radius: var(--radius); background: var(--navy-soft); }
 .pack-tabs .hint { margin: 0; }

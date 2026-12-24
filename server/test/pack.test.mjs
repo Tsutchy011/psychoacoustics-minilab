@@ -9,6 +9,8 @@ import worker from "../src/index.js";
 import { cleanForm, answerKey } from "../../js/survey/form.js";
 import { resultRegex } from "../../js/formats.js";
 import { collectTable } from "../../js/stats.js";
+import ja from "../../locales/ja.js";
+import en from "../../locales/en.js";
 import {
   PACK, PACK_LIMITS, PackError, cleanPack, cleanRiape, packConfig, surveySummary, riapeTexts, riapeLink, readPrefill,
   guessWhat, gformUrl,
@@ -186,6 +188,10 @@ test("a teacher's pre-filled Google Form link: which field gets what", () => {
   assert.deepEqual(readPrefill("https://example.org/form"), { error: "not_form" });
   assert.deepEqual(readPrefill(`https://docs.google.com/forms/d/e/${FORM_ID}/viewform`), { error: "no_entry" });
   assert.deepEqual(["X", "すべて", "ミニ実験の結果", "Survey", "学籍番号"].map(guessWhat), ["all", "all", "exp", "survey", ""]);
+  // The words that the drawn guide tells teachers to type (js/gform-guide.js), in both languages
+  for (const [l, words] of [["ja", ja], ["en", en]]) {
+    assert.deepEqual(["x", "exp", "survey"].map(k => guessWhat(words["pack.guide.fig." + k])), ["all", "exp", "survey"], l);
+  }
 });
 
 test("the server: a pack of codes that exist, given to students with each step's experiment, changed with its key", async () => {

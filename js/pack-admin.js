@@ -18,6 +18,7 @@ import { readLibrary } from "../survey/saved.js";
 import { readSets } from "../survey/sets.js";
 import { PACK, PACK_LIMITS, cleanRiape, riapeLink, readPrefill, gformUrl, stepKind, packConfig, line } from "./lesson-pack.js";
 import { lessonUrl, markOf } from "./lesson-bar.js";
+import { prefillGuide, typedFor } from "./gform-guide.js";
 import { addSurveyWords } from "./survey/words.js";
 
 addSurveyWords();            // "sv." words: a survey's name, and why its questions cannot be handed out
@@ -249,6 +250,7 @@ function freshState() {
     steps: [],              // { src: "mine" | "exp" | "survey", sid?, exp, form?, title, label }
     picking: "",            // the list open under the steps: "" | "mine" | "exp" | "survey"
     riape: { mode: "none", prefill: "", form: "", entries: [], url: "", includeSurvey: "summary" },
+    guide: { split: false, open: true },      // the drawings of how to make the form's link (js/gform-guide.js)
     busy: false, msg: null,
   });
 }
@@ -306,8 +308,10 @@ export async function renderNew(root, ctx, editCode = "") {
       N.riape.includeSurvey = rp.includeSurvey;
       if (rp.mode === "gform") {
         N.riape.form = rp.form;
-        N.riape.entries = rp.entries.map(e => ({ entry: e.entry, value: e.what, what: e.what }));
-        N.riape.prefill = gformUrl(rp.form, rp.entries.map(e => ({ entry: e.entry, text: e.what })));
+        // The link as a teacher makes it, with the words of the guide typed into its fields
+        N.riape.entries = rp.entries.map(e => ({ entry: e.entry, value: typedFor(e.what), what: e.what }));
+        N.riape.prefill = gformUrl(rp.form, rp.entries.map(e => ({ entry: e.entry, text: typedFor(e.what) })));
+        N.guide = { split: !rp.entries.some(e => e.what === "all"), open: false };
       }
       if (rp.mode === "page") N.riape.url = rp.url;
     } catch (e) {
@@ -431,7 +435,7 @@ function drawNew(root, ctx) {
         ["none", "gform", "page"].map(m => radio("riape", m, t("pack.riape." + m), r.mode === m))),
     ];
     if (r.mode === "gform") {
-      const box = el("textarea", { rows: "3", spellcheck: "false", placeholder: t("pack.gform.ph"), "data-testid": "pack-gform-url", "aria-label": plain(t("pack.riape.gform")) });
+      const box = el("textarea", { rows: "3", spellcheck: "false", placeholder: t("pack.gform.ph"), "data-testid": "pack-gform-url" });
       box.value = r.prefill;
       const state = el("p", { class: "hint", role: "status" });
       const fields = el("div", { class: "stack tight" });
@@ -440,10 +444,10 @@ function drawNew(root, ctx) {
         state.className = "hint" + (g && g.error ? " err-text" : g ? " ok-text" : "");
         state.textContent = !g ? "" : g.error ? t(g.error === "not_form" ? "pack.gform.notForm" : "pack.gform.noEntry") : t("pack.gform.ok");
         fields.replaceChildren(...r.entries.map(e => {
-          const sel = el("select", { "aria-label": plain(t("pack.gform.fieldOf", { entry: e.entry })), "data-testid": `pack-entry-${e.entry}` },
+          const sel = el("select", { "aria-label": plain(t("pack.gform.fieldOf", { value: e.value || "—" })), "data-testid": `pack-entry-${e.entry}` },
             ["all", "exp", "survey", ""].map(w => el("option", { value: w, selected: e.what === w }, t("pack.what." + (w || "none")))));
           sel.addEventListener("change", () => { e.what = sel.value; drawPreview(); });
-          return el("label", { class: "pack-field" }, el("span", { class: "small", text: t("pack.gform.field", { entry: e.entry, value: e.value || "—" }) }), sel);
+          return el("label", { class: "pack-field" }, el("span", { class: "small", text: t("pack.gform.field", { value: e.value || "—" }) }), sel);
         }));
       };
       box.addEventListener("input", () => {
@@ -455,8 +459,10 @@ function drawNew(root, ctx) {
         drawPreview();
       });
       drawFields();
-      parts.push(el("div", { class: "sub stack tight" },
-        el("p", { class: "hint", text: t("pack.gform.how") }), box, state, fields, el("p", { class: "hint", text: t("pack.gform.para") })));
+      parts.push(el("div", { class: "sub stack pack-gform" },
+        prefillGuide(N.guide),
+        el("label", { class: "field" }, el("span", { text: t("pack.gform.paste") }), box),
+        state, fields));
     } else if (r.mode === "page") {
       const u = el("input", { type: "url", spellcheck: "false", placeholder: "https://", value: r.url, "data-testid": "pack-page-url", "aria-label": plain(t("pack.riape.page")) });
       u.addEventListener("input", () => { r.url = u.value.trim(); drawPreview(); });
