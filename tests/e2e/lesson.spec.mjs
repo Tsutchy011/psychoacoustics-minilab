@@ -1,6 +1,6 @@
 // 授業パック in real browsers: what students see (lesson.html and the steps' pages, js/lesson-bar.js) and what
 // teachers do (share.html, js/pack-admin.js), with surveys and experiments handed out on the local server. Also the
-// 「← 実験一覧」 link, which class links hide, and the example pack (見本を試す).   npm run test:e2e
+// 「← 実験一覧」 link, which class links hide, the example pack (見本を試す), and the waiting pages.   npm run test:e2e
 import { test, expect } from "@playwright/test";
 
 // Text as read: the joins that js/wrap-ja.js puts between Japanese phrases (U+200B, U+2060) left out
@@ -359,6 +359,63 @@ test("adding what another browser handed out: a code, a teacher URL, and what is
   await expect(page.locator("[data-testid=pack-steps]")).toBeVisible();
   await expect(page.locator("[data-testid=pack-open-1]")).toHaveCount(0);
   await expect(page.locator("[data-testid=pack-open-2]")).toBeVisible();
+});
+
+test("a waiting page between two steps: students wait there, and go on by themselves when the teacher opens the step", async ({ page, baseURL, context }) => {
+  // The teacher puts them in: before ② and before the end
+  const sv = await handOut(page, baseURL, { exp: "survey", form: SURVEY, config: CONFIG });
+  const ex = await handOut(page, baseURL, { exp: "magnitude", config: CONFIG });
+  await teacherHas(page, [sv, "survey"], [ex, "magnitude"]);
+  await page.goto("share.html#exp=pack");
+  await page.locator("[data-testid=pack-add-mine]").click();
+  await page.locator(`[data-testid=pack-pick-${sv.sid}]`).click();
+  await page.locator(`[data-testid=pack-pick-${ex.sid}]`).click();
+  await page.locator("[data-testid=pack-wait-add-2]").click();
+  await page.locator("[data-testid=pack-wait-note-2]").fill("スライドの説明を聞いてください");
+  await page.locator("[data-testid=pack-wait-add-1]").click();
+  await page.locator("[data-testid=pack-wait-1-remove]").click();
+  await page.locator("[data-testid=pack-wait-add-end]").click();
+  await page.locator("[data-testid=pack-publish]").click();
+  await expect(page.locator("[data-testid=pack-wait-open-2]")).toBeVisible();
+  const code = (await page.locator("[data-testid=pack-code]").textContent()).trim();
+  await expect(page.locator("[data-testid=pack-wait-1]")).toHaveCount(0);
+
+  // A student sends ①: the way on leads to the waiting page
+  const student = await context.newPage(), wait = student.locator("[data-testid=lesson-wait]"), next = student.locator("[data-testid=lesson-next]");
+  await student.goto(`survey/?s=${sv.sid}&p=${code}`);
+  await student.locator(".sva-q").nth(0).locator("label").nth(2).click();
+  await student.locator(".sva-next").click();
+  await expect(next).toBeVisible();
+  expect(await plainText(next)).toBe("次へ：待機ページへ進む →");
+  expect(await plainText(student.locator("[data-testid=lesson-next-note]"))).toBe("② ラウドネスのマグニチュード推定 は、教員が開くまでお待ちください。");
+  await expect(student.locator("a[data-testid=lesson-chip-2]")).toHaveCount(0);
+  await next.click();
+  await expect(wait).toBeVisible();
+  expect(await plainText(wait.locator("h1"))).toBe("しばらくお待ちください");
+  await expect(student.locator("[data-testid=lesson-wait-note]")).toHaveText("スライドの説明を聞いてください");
+  // The step's own link does not get round it
+  await student.goto(`experiments/magnitude/?s=${ex.sid}&p=${code}`);
+  await expect(wait).toBeVisible();
+  await expect(student).toHaveURL(new RegExp(`/lesson\\.html\\?p=${code}&v=2$`));
+
+  // The teacher, looking at ①'s results, opens ②
+  await page.locator("[data-testid=pack-open-1]").click();
+  const open = page.locator("[data-testid=pack-tab-open]");
+  expect(await plainText(open)).toBe("② を開く");
+  await open.click();
+  await expect.poll(() => plainText(open)).toBe("まとめ を開く");
+  await expect(student).toHaveURL(new RegExp(`/experiments/magnitude/\\?s=${ex.sid}&p=${code}$`), { timeout: 15_000 });
+
+  // The end is held back too: sent, then opened while the student is still on ②'s page
+  for (const [i, v] of [3, 8, 1, 10, 5, 2, 7, 4, 9, 6].entries()) await student.locator("#a" + i).fill(String(v));
+  await student.locator("#send .sendbox .btn.primary").click();
+  await expect.poll(async () => (await next.count()) && plainText(next)).toBe("次へ：待機ページへ進む →");
+  await open.click();
+  await expect(open).toHaveCount(0);
+  await student.evaluate(() => dispatchEvent(new Event("online")));                    // back on the network: asked at once
+  await expect.poll(() => plainText(next)).toBe("まとめへ進む →");
+  await next.click();
+  await expect(student.locator("[data-testid=lesson-text]")).toBeVisible();
 });
 
 test("no page shows an empty part as the word 'null'", async ({ page, baseURL }) => {

@@ -4,9 +4,13 @@
 // (js/demo-server.js), the student pages (js/lesson.js, js/lesson-bar.js) and the teacher's page (js/pack-admin.js).
 //
 // A pack is a session with exp "pack". Its config, as the server keeps it and gives it to students:
-//   { title, lang, steps: [{ sid, exp, title }], riape: { mode, form?, entries?, url?, label?, includeSurvey } }
+//   { title, lang, steps: [{ sid, exp, title }], waits?: [{ before, note, open }],
+//     riape: { mode, form?, entries?, url?, label?, includeSurvey } }
 //   title    the heading of the stepper on every student page ("" : 「授業パック」)
 //   steps    the class codes of surveys (exp "survey") and mini experiments, in order; `exp` is filled in by the server
+//   waits    where students wait for the teacher (「しばらくお待ちください」), in order; left out when there are none
+//            before: the code of the step that follows, or "end" (the reaction paper); note: a line for the waiting
+//            page; open: the teacher has let students go on
 //   riape    mode "none" | "gform" (a Google Form, filled in in advance) | "page" (another page: copy, then open)
 //            entries (gform): [{ entry, what }], what "all" (everything in one field) | "exp" | "survey"
 //            includeSurvey: "summary" (the answers, short) | "status" (sent or not) | "none"
@@ -21,6 +25,7 @@ export const PACK_LIMITS = Object.freeze({
   stepTitle: 40,      // a step's name in the list of steps
   entries: 3,         // fields of the Google Form that the pack fills in
   label: 40,          // the name of another submission page
+  note: 120,          // the line on a waiting page
   url: 500,           // its address
   urlBudget: 2000,    // the longest Google Form link the pack makes (characters)
   short: 20,          // a short answer in the text, at most
@@ -29,6 +34,8 @@ export const PACK_LIMITS = Object.freeze({
 export const RIAPE_MODES = Object.freeze(["none", "gform", "page"]);
 export const ENTRY_WHAT = Object.freeze(["all", "exp", "survey"]);
 export const INCLUDE = Object.freeze(["summary", "status", "none"]);
+
+export const END = "end";          // the last stop of a pack: the reaction paper (or, without one, the summary)
 
 const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
 const GFORM_RE = /^[A-Za-z0-9_-]{10,120}$/;
@@ -100,8 +107,25 @@ export function cleanRiape(raw, strict = false) {
   return none;
 }
 
+/** The waiting pages for these steps, in order (one before each step at most, and one before the end). strict: a wait
+ *  before something that is not in the pack throws PackError; otherwise it is left out. */
+function cleanWaits(raw, steps, strict = false) {
+  const list = Array.isArray(raw) ? raw : [];
+  if (strict && raw !== undefined && !Array.isArray(raw)) throw new PackError("bad_wait");
+  const at = new Map();
+  list.forEach((w, i) => {
+    const before = isObj(w) && typeof w.before === "string" ? w.before.trim().toLowerCase() : "";
+    const pos = before === END ? steps.length : steps.findIndex(s => s.sid === before);
+    if (pos < 0 || !before) { if (strict) throw new PackError("bad_wait", i); return; }
+    if (!at.has(pos)) at.set(pos, { before, note: line(w.note, PACK_LIMITS.note), open: w.open === true });
+  });
+  return [...at.keys()].sort((a, b) => a - b).map(pos => at.get(pos));
+}
+/** { waits } for a pack's settings, or nothing when there are none. */
+const withWaits = waits => (waits.length ? { waits } : {});
+
 /**
- * The steps and the reaction paper as a teacher sends them → { steps: [{ sid, title }], riape }.
+ * The steps and the reaction paper as a teacher sends them → { steps: [{ sid, title }], waits?, riape }.
  * Throws PackError (code, at = the step's index) when something is wrong. Whether the codes exist is the server's
  * to check (it also writes each step's `exp`).
  */
@@ -118,10 +142,10 @@ export function cleanPack(raw) {
     seen.add(sid);
     return { sid, title: line(s.title, PACK_LIMITS.stepTitle) };
   });
-  return { steps, riape: cleanRiape(raw.riape, true) };
+  return { steps, ...withWaits(cleanWaits(raw.waits, steps, true)), riape: cleanRiape(raw.riape, true) };
 }
 
-/** A pack as stored or received (never throws): { title, lang, steps: [{ sid, exp, title }], riape }. */
+/** A pack as stored or received (never throws): { title, lang, steps: [{ sid, exp, title }], waits?, riape }. */
 export function packConfig(raw) {
   const c = isObj(raw) ? raw : {};
   const steps = [];
@@ -130,7 +154,27 @@ export function packConfig(raw) {
     steps.push({ sid: s.sid, exp: typeof s.exp === "string" && /^[a-z_]{1,40}$/.test(s.exp) ? s.exp : "", title: line(s.title, PACK_LIMITS.stepTitle) });
     if (steps.length >= PACK_LIMITS.steps) break;
   }
-  return { title: line(c.title, PACK_LIMITS.title), lang: c.lang === "en" ? "en" : "ja", steps, riape: cleanRiape(c.riape) };
+  return { title: line(c.title, PACK_LIMITS.title), lang: c.lang === "en" ? "en" : "ja", steps, ...withWaits(cleanWaits(c.waits, steps)), riape: cleanRiape(c.riape) };
+}
+
+// ---------------------------------------------------------------- waiting for the teacher
+
+/** The place of a wait in the pack: the index of the step after it (the number of steps: before the end). */
+export const waitPos = (pack, w) => (w.before === END ? pack.steps.length : pack.steps.findIndex(s => s.sid === w.before));
+
+/** What holds students back from step i (i = the number of steps: from the end): the first wait up to there that the
+ *  teacher has not opened, or null. */
+export const holdAt = (pack, i) => (pack.waits || []).find(w => !w.open && waitPos(pack, w) <= i) || null;
+
+/** The wait that the teacher opens next, or null (none, or all open). */
+export const nextWait = pack => (pack.waits || []).find(w => !w.open) || null;
+
+/** Open the wait before a step (and those before it: students come through them), or close that one again.
+ *  → the pack with its new waits, or null when there is no such wait. */
+export function setWait(pack, before, open) {
+  const waits = pack.waits || [], k = waits.findIndex(w => w.before === before);
+  if (k < 0) return null;
+  return { ...pack, waits: waits.map((w, i) => ({ ...w, open: i === k ? !!open : w.open || (!!open && i < k) })) };
 }
 
 // ---------------------------------------------------------------- adding what was handed out in another browser

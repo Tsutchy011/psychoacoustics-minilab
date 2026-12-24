@@ -6,7 +6,7 @@ import { COLLECT_IDS, isResult } from "./formats.js";
 import { store, sleep } from "./util.js";
 import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, itemById, LIMITS, shapeChange } from "./survey/form.js";
 import { PUB_MAX } from "./survey/aggregate.js";
-import { PACK, PackError, cleanPack, packConfig } from "./lesson-pack.js";
+import { PACK, PackError, cleanPack, packConfig, setWait } from "./lesson-pack.js";
 
 const KEY = "pc.demo.db";
 const ALPHA = "23456789abcdefghjkmnpqrstuvwxyz";
@@ -53,7 +53,7 @@ function packOf(db, body, config) {
     if (row.exp === PACK) fail("bad_pack", 400, { why: "step_pack", at: i });
     return { sid: x.sid, exp: row.exp, title: x.title };
   });
-  return packConfig({ title: config.title, lang: config.lang, steps, riape: p.riape });
+  return packConfig({ title: config.title, lang: config.lang, ...p, steps });
 }
 
 export async function handle(method, path, body = {}) {
@@ -188,6 +188,13 @@ export async function handle(method, path, body = {}) {
       if (body.pack !== undefined) {
         if (s.exp !== PACK) fail("bad_request", 400);
         s.config = packOf(db, body, s.config);
+      }
+      if (body.wait !== undefined) {
+        const w = body.wait;
+        if (s.exp !== PACK || !w || typeof w.before !== "string" || typeof w.open !== "boolean") fail("bad_request", 400);
+        const next = setWait(s.config, w.before, w.open);
+        if (!next) fail("bad_pack", 400, { why: "no_wait" });
+        s.config = next;
       }
       if (typeof body.open === "boolean") s.open = body.open;
       if (body.days != null) s.expires_at = now + days(body.days) * DAY;

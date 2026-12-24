@@ -215,6 +215,9 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: var(--step-0); fo
 @media (hover: hover) { .lb-chip.done:hover { border-color: var(--ok); color: var(--ok); } }
 .lb-chip.here { border-color: var(--navy); background: var(--navy-soft); color: var(--navy); }
 .lb-chip.here.done { border-color: var(--navy); background: var(--ok-soft); color: var(--ok); }   /* this step, sent */
+/* not open yet (the teacher holds the class back before it): not a link */
+.lb-chip.held { border-style: dashed; background: transparent; }
+.lb-held { flex: none; font-weight: 400; }
 .lb-icon { flex: none; }
 .lb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-now { display: none; }
@@ -244,6 +247,8 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: var(--step-0); fo
 @media (hover: hover) { .banner.sample .btn.pill.solid:hover { background: var(--navy-hover); color: var(--on-navy); } }
 /* The way on, after a step has been sent */
 .lesson-next { display: flex; }
+.lesson-next.held { flex-direction: column; gap: 0.35rem; }
+.lesson-next.held .hint { margin: 0; text-align: center; }
 .lesson-nextbox { margin-top: 1rem; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

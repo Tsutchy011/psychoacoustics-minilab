@@ -2,6 +2,9 @@
 //   lesson.html?p=<pack>        how the class goes: its steps (sent or not on this device) and where to go on
 //   lesson.html?p=<pack>&v=end  the summary: every step's result, and the class's reaction paper with all of it
 //                               (also shown when every step is done). #p=…&v=end in the trial version.
+//   lesson.html?p=<pack>&v=2    on to step 2
+// Where the teacher holds the class back (the pack's waits), each of them shows 「しばらくお待ちください」 until the teacher
+// opens the step; then the page goes on by itself.
 //   lesson.html?preview=1       the example pack (the top page's 見本を試す, js/lesson-sample.js): nothing is sent
 // The steps themselves are the survey and experiment pages (js/lesson-bar.js puts the same stepper on them).
 
@@ -11,18 +14,23 @@ import { api, DEMO, HOME, normalizeCode } from "./api.js";
 import { byId, pageUrl } from "./experiments.js";
 import { SITE_ROOT } from "../config.js";
 import { SURVEY, cleanForm, parseValue } from "./survey/form.js";
-import { stepKind, riapeLink, surveySummary } from "./lesson-pack.js";
-import { fetchPack, mountBar, mountSampleNote, doneOf, markDone, stepUrl, lessonUrl, stepName, endName, markOf } from "./lesson-bar.js";
+import { stepKind, riapeLink, surveySummary, holdAt, nextWait } from "./lesson-pack.js";
+import { fetchPack, watchPack, mountBar, mountSampleNote, doneOf, markDone, stepUrl, lessonUrl, stepName, endName, markOf, jaText } from "./lesson-bar.js";
 import { SAMPLE, samplePack } from "./lesson-sample.js";
 import { startUgc } from "./survey/ugc.js";
 
 const app = $("#app");
 const TRYING = param("preview") === "1";       // the example pack
 const P = TRYING ? SAMPLE : normalizeCode(param("p"));
-const S = { pack: null, stale: false, done: {}, reading: false, note: "" };
+const S = { pack: null, stale: false, done: {}, reading: false, note: "", waiting: null, leaving: false };
 
-const allDone = () => S.pack.steps.every(s => S.done[s.sid]);
-const wantEnd = () => param("v") === "end";
+/** The first step not sent yet (the number of steps: all are sent). */
+const firstLeft = () => { const i = S.pack.steps.findIndex(s => !S.done[s.sid]); return i < 0 ? S.pack.steps.length : i; };
+/** Where the address wants to go: a step, the end (the number of steps), or null (how the class goes). */
+function wanted() {
+  const v = param("v"), n = S.pack.steps.length, i = Number(v) - 1;
+  return v === "end" ? n : v && Number.isInteger(i) && i >= 0 && i < n ? i : null;
+}
 const hasRiape = () => S.pack.riape.mode !== "none";
 
 function setTitle() {
@@ -52,8 +60,8 @@ function stepMeta(s) {
 }
 
 function stateNode(s) {
-  const d = S.done[s.sid];
-  return el("span", { class: "lesson-state " + (d ? "ok-text" : "muted"), text: d ? t("lesson.state.sent", { time: fmtTime(d.at) }) : t("lesson.state.todo") });
+  const d = S.done[s.sid], held = !d && holdAt(S.pack, S.pack.steps.indexOf(s));
+  return el("span", { class: "lesson-state " + (d ? "ok-text" : "muted"), text: d ? t("lesson.state.sent", { time: fmtTime(d.at) }) : t(held ? "lesson.state.held" : "lesson.state.todo") });
 }
 
 // ---------------------------------------------------------------- how the class goes
@@ -81,6 +89,57 @@ function drawIntro() {
     el("p", { text: first < 0 ? t("lesson.intro.allDone") : t("lesson.intro.lead", { n: steps.length + 1 }) }),
     el("ol", { class: "lesson-steps", "data-testid": "lesson-steps" }, rows),
     go));
+}
+
+// ---------------------------------------------------------------- waiting for the teacher
+
+/** 「しばらくお待ちください」 before step i (the number of steps: before the end), with the teacher's line. */
+function drawWait(i) {
+  const n = S.pack.steps.length, first = firstLeft();
+  mountBar(P, S.pack, null);
+  S.waiting = i;
+  document.title = plain(`${t("lesson.wait.title")} | ${S.pack.title || t("lesson.pageTitle")}`);
+  const note = holdAt(S.pack, i).note;
+  const name = i < n ? `${markOf(i)} ${stepName(S.pack, i)}` : endName(S.pack);
+  // A step before this one is still open to answer: the time to do it is now.
+  const left = first < i && !holdAt(S.pack, first) ? first : -1;
+  const back = i > 0 && S.done[S.pack.steps[i - 1].sid] ? i - 1 : -1;
+  put(app, staleNote(), el("section", { class: "card lesson-wait", "aria-labelledby": "waitTitle", "data-testid": "lesson-wait" },
+    el("div", { class: "wait-dots", "aria-hidden": "true" }, el("span"), el("span"), el("span")),
+    el("h1", { id: "waitTitle", text: t("lesson.wait.title") }),
+    note ? el("p", { class: "lesson-wait-note ugc", "data-testid": "lesson-wait-note", text: note }) : null,
+    el("p", { class: "lesson-wait-next", role: "status", "aria-live": "polite", "data-testid": "lesson-wait-next" }, t("lesson.wait.next", { name: jaText(name) })),
+    left >= 0 ? el("a", { class: "btn tint", href: stepUrl(P, S.pack, left), "data-testid": "lesson-wait-left" }, t("lesson.intro.resume", { mark: markOf(left), name: jaText(stepName(S.pack, left)) })) : null,
+    el("div", { class: "row lesson-wait-acts" },
+      back >= 0 ? el("a", { class: "btn soft", href: stepUrl(P, S.pack, back), "data-testid": "lesson-wait-back" }, t("lesson.wait.back", { mark: markOf(back) })) : null,
+      el("button", { class: "btn quiet", type: "button", "data-testid": "lesson-wait-check", onclick: () => watch.ask() }, t("lesson.wait.check"))),
+    el("p", { class: "hint", text: t("lesson.wait.hint") })));
+}
+
+/** The teacher opened what this page waited for: say so for a moment, then go there. */
+function goOn(i) {
+  if (S.leaving) return;
+  S.leaving = true;
+  const n = S.pack.steps.length, name = i < n ? `${markOf(i)} ${stepName(S.pack, i)}` : endName(S.pack);
+  const say = $(".lesson-wait-next"), card = $(".lesson-wait");
+  if (card) card.classList.add("open");
+  if (say) say.textContent = t("lesson.wait.opened", { name: jaText(name) });
+  setTimeout(() => location.replace(i < n ? stepUrl(P, S.pack, i) : lessonUrl(P, { end: true })), 1200);
+}
+
+/** The pack read again while something is held back (js/lesson-bar.js watchPack). */
+function gotPack(r) {
+  if (S.leaving) return;
+  if (r.problem) { if (r.problem === "gone") { S.pack = null; S.waiting = null; $("#lessonBar")?.remove(); drawMessage("gone"); } return; }
+  const same = JSON.stringify(r.pack) === JSON.stringify(S.pack) && !!r.stale === S.stale;
+  const was = S.waiting, sid = was == null ? "" : (S.pack.steps[was] || {}).sid || "end";
+  S.pack = r.pack;
+  S.stale = !!r.stale;
+  if (same) return;
+  // Still the place this page waited for, and open now: on to it.
+  const now = sid === "end" ? S.pack.steps.length : S.pack.steps.findIndex(s => s.sid === sid);
+  if (was != null && now >= 0 && !holdAt(S.pack, now)) { S.done = doneOf(P, S.pack); mountBar(P, S.pack, null); goOn(now); return; }
+  draw();
 }
 
 // ---------------------------------------------------------------- the summary and the reaction paper
@@ -175,9 +234,14 @@ function draw() {
     mountSampleNote();
   }
   setTitle();
-  if (!S.pack) return;
+  if (!S.pack || S.leaving) return;
   S.done = doneOf(P, S.pack);
-  if (wantEnd() || allDone()) {
+  S.waiting = null;
+  const n = S.pack.steps.length, want = wanted(), first = firstLeft();
+  if (want != null && want < n && !holdAt(S.pack, want)) { S.leaving = true; location.replace(stepUrl(P, S.pack, want)); return; }
+  const stop = want != null && holdAt(S.pack, want) ? want : first;
+  if (holdAt(S.pack, stop)) drawWait(stop);
+  else if (want === n || first === n) {
     drawEnd();
     fillSurveys();
   } else drawIntro();
@@ -207,8 +271,9 @@ if (r.problem === "notPack") {
   S.stale = !!r.stale;
   draw();
 }
+const watch = watchPack(P, () => !TRYING && !!S.pack && !S.leaving && !!nextWait(S.pack), gotPack);
 addEventListener("langchange", () => (S.pack ? draw() : null));
 addEventListener("hashchange", () => (S.pack ? draw() : null));      // the trial version keeps &v=end in the hash
 // Back from a step in another tab: what was sent there shows here.
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.pack) draw(); });
-addEventListener("pageshow", e => { if (e.persisted && S.pack) draw(); });
+addEventListener("pageshow", e => { if (e.persisted && S.pack) { S.leaving = false; draw(); } });

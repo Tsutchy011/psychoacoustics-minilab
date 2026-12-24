@@ -13,17 +13,18 @@
 //   teacher  POST /v1/sessions/{sid}/form       → the questions with corrected wording (the same questions, choices
 //                                                 and settings: js/survey/form.js shapeChange)
 // 授業パック (exp = "pack", js/lesson-pack.js): the codes of several surveys and experiments behind one student
-// link, and the settings of the class's reaction paper. It takes no results (each step keeps its own); creating or
-// changing one checks that its steps exist.
+// link, the places where students wait for the teacher, and the settings of the class's reaction paper. It takes no
+// results (each step keeps its own); creating or changing one checks that its steps exist. The teacher lets students
+// go on with POST /v1/sessions/{sid}/update { wait: { before, open } }.
 // POST bodies are JSON sent as text/plain (a "simple" CORS request: no preflight).
 // Nothing here logs bodies, keys, values or IP addresses. Uses Web APIs only.
 
 import { COLLECT_IDS, isResult } from "../../js/formats.js";
 import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, LIMITS, itemById, shapeChange } from "../../js/survey/form.js";
 import { PUB_MAX } from "../../js/survey/aggregate.js";
-import { PACK, PackError, cleanPack, packConfig } from "../../js/lesson-pack.js";
+import { PACK, PackError, cleanPack, packConfig, setWait } from "../../js/lesson-pack.js";
 
-export const VERSION = "0.3.1";
+export const VERSION = "0.4.0";
 
 const MAX_BODY = 2048;                                  // bytes (most requests)
 const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character)
@@ -33,6 +34,7 @@ const BODY_LIMIT = {                                    // bytes (UTF-8: Japanes
   publish: 160_000,                                     // class results for students (≤ 48,000 characters)
   summarize: 64_000,                                    // free-text answers for the AI summary (≤ 12,000 characters)
 };
+const PACK_BODY = 16_000;                               // an update that carries a pack: step names, lines of waiting pages
 const SID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"; // 31 characters, no 0/1/i/l/o
 const SID_LEN = 7;                                      // 31^7 ≈ 2.75e10
 const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
@@ -166,27 +168,28 @@ async function route(request, env) {
     if (!action && method === "GET") return show(sid, env);
     if (action === "view" && method === "GET") return pubView(sid, url.searchParams.get("since"), env);
     if (action && method === "POST" && Object.hasOwn(ACTIONS, action)) {
-      const body = await readBody(request, BODY_LIMIT[action] || MAX_BODY);
+      const body = await readBody(request, BODY_LIMIT[action] || MAX_BODY, action === "update" ? PACK_BODY : 0);
       return ACTIONS[action](sid, body, env);
     }
   }
   fail(404, "not_found");
 }
 
-async function readBody(request, limit = MAX_BODY) {
+/** The body as an object. packLimit: how large it may be when it carries a pack; anything else keeps to `limit`. */
+async function readBody(request, limit = MAX_BODY, packLimit = 0) {
+  const most = Math.max(limit, packLimit);
   const declared = Number(request.headers.get("Content-Length") || 0);
-  if (declared > limit) fail(413, "too_large");
-  let text = "";
+  if (declared > most) fail(413, "too_large");
+  let text = "", size = 0;
   if (request.body) {
     // Content-Length may be missing (chunked) or wrong, so count the bytes as they arrive.
     const reader = request.body.getReader();
     const chunks = [];
-    let size = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > limit) {
+      if (size > most) {
         try { await reader.cancel(); } catch { /* ignore */ }
         fail(413, "too_large");
       }
@@ -197,8 +200,9 @@ async function readBody(request, limit = MAX_BODY) {
     for (const c of chunks) { all.set(c, at); at += c.byteLength; }
     text = new TextDecoder().decode(all);
   }
-  let data;
-  try { data = JSON.parse(text); } catch { BAD(); }
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* not JSON: refused below */ }
+  if (size > limit && !(data && data.pack)) fail(413, "too_large");
   if (!data || typeof data !== "object" || Array.isArray(data)) BAD();
   return data;
 }
@@ -370,7 +374,7 @@ async function create(request, env) {
   }
 
   // A pack: its steps must exist (read after the limits above, so that floods cost no lookups).
-  if (pack) config = packConfig({ title: config.title, lang: config.lang, steps: await packSteps(env, pack.steps, now), riape: pack.riape });
+  if (pack) config = packConfig({ title: config.title, lang: config.lang, ...pack, steps: await packSteps(env, pack.steps, now) });
 
   const key = randomKey();
   const hash = await sha256hex(key);
@@ -499,7 +503,14 @@ async function update(sid, body, env) {
   if (body.pack !== undefined) {
     if (s.exp !== PACK) BAD();
     const pack = readPackBody(body.pack);
-    config = packConfig({ ...config, steps: await packSteps(env, pack.steps, now), riape: pack.riape });
+    config = packConfig({ title: config.title, lang: config.lang, ...pack, steps: await packSteps(env, pack.steps, now) });
+  }
+  if (body.wait !== undefined) {
+    // One wait opened or closed: nothing else is checked, so that a class goes on even when another step has ended.
+    const w = body.wait;
+    if (s.exp !== PACK || !w || typeof w !== "object" || typeof w.before !== "string" || typeof w.open !== "boolean") BAD();
+    config = setWait(config, w.before, w.open);
+    if (!config) fail(400, "bad_pack", { why: "no_wait" });
   }
   if (body.open !== undefined) {
     if (typeof body.open !== "boolean") BAD();

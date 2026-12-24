@@ -254,7 +254,7 @@ async function packTabs(sid) {
   const nav = $("#packTabs");
   let on = false;
   if (SID_RE.test(p) && p !== sid) {
-    try { on = await (await loadPack()).mountTabs(nav, p, sid); } catch { on = false; }
+    try { on = await (await loadPack()).mountTabs(nav, p, sid, packCtx()); } catch { on = false; }
   }
   if (!on) nav.hidden = true;
   $("#live .share-grid").hidden = on;

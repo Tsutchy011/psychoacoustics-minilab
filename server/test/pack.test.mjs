@@ -13,7 +13,7 @@ import ja from "../../locales/ja.js";
 import en from "../../locales/en.js";
 import {
   PACK, PACK_LIMITS, PackError, cleanPack, cleanRiape, packConfig, surveySummary, riapeTexts, riapeLink, readPrefill,
-  guessWhat, gformUrl, readHandout,
+  guessWhat, gformUrl, waitPos, holdAt, nextWait, setWait, readHandout,
 } from "../../js/lesson-pack.js";
 
 ensureWebCrypto();
@@ -95,6 +95,34 @@ test("checking a pack: steps, codes and the reaction paper's settings", () => {
   // Reading a stored pack never throws: what is wrong is left out.
   assert.deepEqual(packConfig({ title: 5, lang: "fr", steps: [{ sid }, { sid }, { sid: "nope" }], riape: { mode: "gform" } }),
     { title: "", lang: "ja", steps: [{ sid, exp: "", title: "" }], riape: { mode: "none", includeSurvey: "summary" } });
+});
+
+test("waiting pages: one before a step or before the end, in the pack's order; what holds a step back, and opening them", () => {
+  const steps = [{ sid: "k7m3x9p", exp: "survey" }, { sid: "q4r8tz2", exp: "streaming" }, { sid: "srm2345", exp: "srm" }];
+  const code = f => { try { f(); return "ok"; } catch (e) { assert.ok(e instanceof PackError); return `${e.code}${e.at == null ? "" : "@" + e.at}`; } };
+  // As a teacher sends them: in any order, the line cut and on one line, a second one before the same step left out
+  const waits = [{ before: "end", note: "" }, { before: " SRM2345 ", note: "x\ny".padEnd(300, "あ") }, { before: "q4r8tz2", note: "スライド", open: true }, { before: "q4r8tz2", note: "二つ目" }];
+  const pack = cleanPack({ steps, waits });
+  assert.deepEqual(pack.waits.map(w => [w.before, w.open]), [["q4r8tz2", true], ["srm2345", false], ["end", false]]);
+  assert.equal(pack.waits[0].note, "スライド");
+  assert.deepEqual([[...pack.waits[1].note].length, pack.waits[1].note.slice(0, 4)], [PACK_LIMITS.note, "x yあ"]);
+  assert.deepEqual(pack.waits.map(w => waitPos(pack, w)), [1, 2, 3]);
+  assert.ok(!("waits" in cleanPack({ steps })) && !("waits" in cleanPack({ steps, waits: [] })), "none: as before");
+  assert.equal(code(() => cleanPack({ steps, waits: [{ before: "end" }, { before: "zzzzzzz" }] })), "bad_wait@1");
+  assert.equal(code(() => cleanPack({ steps, waits: {} })), "bad_wait");
+  assert.equal(packConfig({ steps, waits: [{ before: "zzzzzzz" }, { before: "end" }] }).waits.length, 1, "as received: what does not fit is left out");
+
+  // Held back: at a closed wait and at everything after it
+  const held = p => [0, 1, 2, 3].map(i => (holdAt(p, i) || {}).before || "-").join(" ");
+  assert.equal(held(pack), "- - srm2345 srm2345");
+  assert.equal(nextWait(pack).before, "srm2345");
+  const next = setWait(pack, "srm2345", true);
+  assert.equal(held(next), "- - - end");
+  assert.equal(held(pack), "- - srm2345 srm2345", "the pack itself is not changed");
+  assert.equal(held(setWait(pack, "end", true)), "- - - -", "opening a later one opens those on the way");
+  assert.equal(held(setWait(setWait(pack, "end", true), "q4r8tz2", false)), "- q4r8tz2 q4r8tz2 q4r8tz2", "closing closes that one");
+  assert.equal(setWait(pack, "k7m3x9p", true), null, "no wait there");
+  assert.deepEqual([nextWait(setWait(pack, "end", true)), nextWait({ steps }), holdAt({ steps }, 3)], [null, null, null]);
 });
 
 test("what a teacher pastes to add a handout: a code, a student link, a teacher URL, or a line of a notice", () => {
@@ -263,6 +291,59 @@ test("the server: a pack of codes that exist, given to students with each step's
   try {
     assert.equal(why(await make({ steps: [{ sid: sv.json.sid }, { sid: short.json.sid }] })), "400 bad_pack step_missing@1");
   } finally { shift -= 2 * DAY; }
+});
+
+test("the server: waiting pages are kept with the pack, and opened or closed one by one with its key", async () => {
+  const env = await makeEnv();
+  const day = 1, make = (exp, extra) => call(env, "POST", "/v1/sessions", { exp, config: { title: "第13回", lang: "ja" }, ...extra });
+  const [a, b, c] = [await make("magnitude"), await make("streaming", { days: day }), await make("srm")];
+  const steps = [a, b, c].map(r => ({ sid: r.json.sid, title: "" }));
+  const waits = [{ before: b.json.sid, note: "スライドの説明を聞いてください", open: false }, { before: "end", note: "", open: false }];
+  const pk = await make(PACK, { pack: { steps, waits } });
+  assert.equal(pk.status, 201);
+  assert.deepEqual(pk.json.config.waits, waits);
+  const sid = pk.json.sid, key = pk.json.key;
+  const got = async () => (await call(env, "GET", `/v1/sessions/${sid}`)).json.config.waits.map(w => w.open);
+  const update = (body, k = key) => call(env, "POST", `/v1/sessions/${sid}/update`, { key: k, ...body });
+  assert.deepEqual(await got(), [false, false]);
+
+  let r = await update({ wait: { before: b.json.sid, open: true } });
+  assert.deepEqual([r.status, r.json.config.waits.map(w => w.open)], [200, [true, false]]);
+  assert.deepEqual(await got(), [true, false]);
+  assert.equal(r.json.config.steps.length, 3);
+
+  // Only with the key, only where there is a wait, and only yes or no
+  assert.equal((await update({ wait: { before: "end", open: true } }, "x".repeat(22))).status, 403);
+  r = await update({ wait: { before: a.json.sid, open: true } });
+  assert.deepEqual([r.status, r.json.error, r.json.why], [400, "bad_pack", "no_wait"]);
+  for (const wait of [null, "end", { before: "end" }, { before: "end", open: 1 }, { open: true }]) assert.equal((await update({ wait })).status, 400);
+  assert.equal((await call(env, "POST", `/v1/sessions/${a.json.sid}/update`, { key: a.json.key, wait: { before: "end", open: true } })).status, 400, "an experiment has none");
+  assert.equal((await make(PACK, { pack: { steps, waits: [{ before: "zzzzzzz" }] } })).json.why, "bad_wait");
+
+  // The class goes on although one step has ended; a new heading keeps the waits; new steps without waits take them away
+  shift += 2 * DAY;
+  try {
+    r = await update({ wait: { before: "end", open: true } });
+    assert.deepEqual([r.status, await got()], [200, [true, true]]);
+  } finally { shift -= 2 * DAY; }
+  r = await update({ config: { title: "第13回 聴覚心理学", lang: "ja" } });
+  assert.deepEqual([r.json.config.title, r.json.config.waits.length], ["第13回 聴覚心理学", 2]);
+  r = await update({ pack: { steps } });
+  assert.ok(!("waits" in r.json.config));
+
+  // A pack at its limits, all in Japanese, fits in a request
+  const full = { steps: [], waits: [] };
+  for (let i = 0; i < PACK_LIMITS.steps; i++) {
+    const s = (await make("magnitude")).json.sid;
+    full.steps.push({ sid: s, title: "あ".repeat(PACK_LIMITS.stepTitle) });
+    full.waits.push({ before: s, note: "あ".repeat(PACK_LIMITS.note), open: false });
+  }
+  full.waits.push({ before: "end", note: "あ".repeat(PACK_LIMITS.note), open: false });
+  full.riape = { mode: "page", url: "https://example.com/" + "a".repeat(PACK_LIMITS.url - 20), label: "あ".repeat(PACK_LIMITS.label) };
+  r = await update({ pack: full, config: { title: "あ".repeat(PACK_LIMITS.title), lang: "ja" } });
+  assert.deepEqual([r.status, r.json.config.waits.length], [200, PACK_LIMITS.steps + 1]);
+  assert.equal((await update({ pack: { ...full, pad: "あ".repeat(6000) } })).status, 413, "there is still a limit");
+  assert.equal((await update({ config: { title: "あ".repeat(700), lang: "ja" } })).status, 413, "and without a pack in it, the one of all updates");
 });
 
 test("pasted reaction papers: a result on a line of its own inside a cell is read", () => {

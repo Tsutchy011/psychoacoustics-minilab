@@ -6,6 +6,8 @@
 //                              reaction paper, the teacher URL (with every step's key after #: it never reaches a server)
 //   #open=<step>&pack=<pack>   a step's results (js/share.js), under the pack's tabs (mountTabs)
 // A pack is a session with exp "pack" (js/lesson-pack.js); its steps keep their own codes, keys and results.
+// Between the steps there may be waiting pages (its waits): students see 「しばらくお待ちください」 until the teacher
+// presses ［②を開く］, on the pack's page or in the tabs above a step's results.
 
 import { t, tIn, lang, plain, fmtDate } from "./i18n.js";
 import { el, put, copyable, toast } from "./util.js";
@@ -16,8 +18,8 @@ import { SITE_ROOT } from "../config.js";
 import { SURVEY, cleanForm, FormError } from "./survey/form.js";
 import { readLibrary } from "../survey/saved.js";
 import { readSets } from "../survey/sets.js";
-import { PACK, PACK_LIMITS, cleanRiape, riapeLink, readPrefill, gformUrl, stepKind, packConfig, line, readHandout } from "./lesson-pack.js";
-import { lessonUrl, markOf } from "./lesson-bar.js";
+import { PACK, PACK_LIMITS, END, cleanRiape, riapeLink, readPrefill, gformUrl, stepKind, packConfig, line, waitPos, nextWait, readHandout } from "./lesson-pack.js";
+import { lessonUrl, markOf, endName } from "./lesson-bar.js";
 import { prefillGuide, typedFor } from "./gform-guide.js";
 import { addSurveyWords } from "./survey/words.js";
 
@@ -32,6 +34,7 @@ const ICON = {
   up: svg('<path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9"/>'),
   down: svg('<path d="M10 4.5v11M5.5 11 10 15.5 14.5 11"/>'),
   x: svg('<path d="M6 6l8 8M14 6l-8 8"/>'),
+  pause: svg('<path d="M7.5 5.5v9M12.5 5.5v9"/>'),
 };
 function iconBtn(icon, label, onclick, { disabled = false, testid = null } = {}) {
   const b = el("button", { type: "button", class: "icon-btn pack-icon", "aria-label": label, title: label, disabled, onclick, "data-testid": testid });
@@ -81,27 +84,62 @@ function noticeOf(p, pack) {
   ].map(plain).join("\n");
 }
 
+// ---------------------------------------------------------------- waiting pages
+
+/** What a wait stands before, as its button says it: "②", or the name of the end (「リアペ提出」). */
+const waitName = (pack, w) => { const i = waitPos(pack, w); return i < pack.steps.length ? markOf(i) : endName(pack); };
+
+/** Let students go on (or wait there again) → the pack as it is now; null when it did not work (said in a toast). */
+async function openWait(p, key, pack, w, open, ctx) {
+  try {
+    const now = packConfig((await api.update(p, key, { wait: { before: w.before, open } })).config);
+    toast(t(open ? "pack.wait.opened" : "pack.wait.closed", { name: waitName(pack, w) }), open ? 5000 : 2600);
+    return now;
+  } catch (e) {
+    toast(ctx.errorText(e));
+    return null;
+  }
+}
+
+/** ［②を開く］ for the wait that comes next (null: there is none): above a step's results. */
+function goNode(p, key, pack, ctx, again) {
+  const w = nextWait(pack);
+  if (!w) return null;
+  const name = waitName(pack, w);
+  const btn = el("button", { class: "btn primary", type: "button", "data-testid": "pack-tab-open", onclick: async () => {
+    btn.disabled = true;
+    const now = await openWait(p, key, pack, w, true, ctx);
+    if (now) again(now); else btn.disabled = false;
+  } }, t("pack.wait.open", { name }));
+  return el("div", { class: "pack-go" }, btn, el("p", { class: "hint", text: t("pack.wait.openNote", { name }) }));
+}
+
 // ---------------------------------------------------------------- the tabs above a step's results
 
-/** Over a step's results (#open=<step>&pack=<pack>): the pack's steps as tabs, and what students get. */
-export async function mountTabs(nav, p, sid) {
+/** Over a step's results (#open=<step>&pack=<pack>): the pack's steps as tabs, the button that opens the next step
+ *  when students wait for it, and what students get. */
+export async function mountTabs(nav, p, sid, ctx) {
   const mine = findSession(p);
   nav.hidden = true;
   if (!mine) return false;
   let pack = null;
   try { pack = packConfig((await api.results(p, mine.key, NO_ITEMS)).config); } catch { return false; }
+  drawTabs(nav, p, mine.key, sid, pack, ctx);
+  nav.hidden = false;
+  return true;
+}
+function drawTabs(nav, p, key, sid, pack, ctx) {
   const l = lang();
-  nav.replaceChildren(
+  put(nav,
     el("div", { class: "pack-tabs-row", role: "list" },
       el("a", { class: "pack-tab home", role: "listitem", href: "#open=" + p, "data-testid": "pack-tab-home" }, t("pack.tabs.home")),
       pack.steps.map((s, i) => el("a", {
         class: "pack-tab" + (s.sid === sid ? " here" : ""), role: "listitem", href: `#open=${s.sid}&pack=${p}`,
         "aria-current": s.sid === sid ? "page" : null, "data-testid": `pack-tab-${i + 1}`,
       }, `${markOf(i)} ${nameIn(l, s, i)}`))),
+    goNode(p, key, pack, ctx, now => drawTabs(nav, p, key, sid, now, ctx)),
     el("p", { class: "hint", text: t("pack.tabs.note", { title: pack.title || plain(t("lesson.untitledPack")) }) }));
   nav.setAttribute("aria-label", plain(t("pack.tabs.label")));
-  nav.hidden = false;
-  return true;
 }
 
 // ---------------------------------------------------------------- the pack's page
@@ -127,7 +165,7 @@ export async function renderPack(root, p, ctx) {
     root.replaceChildren();
     return;
   }
-  const pack = packConfig(r.config);
+  let pack = packConfig(r.config);
   updateSession(p, { title: pack.title, expires_at: r.expires_at });
   for (const s of pack.steps) if (findSession(s.sid)) updateSession(s.sid, { pack: p });
   const url = lessonUrl(p), title = pack.title || plain(t("lesson.untitledPack"));
@@ -136,11 +174,9 @@ export async function renderPack(root, p, ctx) {
   const urlNode = el("p", { class: "url", "data-testid": "pack-url", text: url });
   const notice = copyable(el("pre", { class: "notice" }), noticeOf(p, pack));
   const adminNode = el("p", { class: "url", hidden: true });
-  const counts = new Map();
-  const rows = pack.steps.map((s, i) => {
-    const m = findSession(s.sid);
-    const count = el("span", { class: "pack-count muted" });
-    counts.set(s.sid, count);
+  const counts = new Map(pack.steps.map(s => [s.sid, el("span", { class: "pack-count muted" })]));
+  const stepRow = (s, i) => {
+    const m = findSession(s.sid), count = counts.get(s.sid);
     return el("li", { class: "pack-row" },
       el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
       el("span", { class: "stack tight pack-row-text" },
@@ -148,7 +184,31 @@ export async function renderPack(root, p, ctx) {
         el("span", { class: "muted small pack-row-line" }, el("span", {}, `${kindWord(s.exp)} · ${t("home.code")} ${s.sid}`), count)),
       m ? el("a", { class: "btn tint", href: `#open=${s.sid}&pack=${p}`, "data-testid": `pack-open-${i + 1}` }, t("pack.openResults"))
         : el("span", { class: "hint pack-nokey", text: t("pack.noKey") }));
-  });
+  };
+  // A waiting page, where it stands between the steps: ［②を開く］ lets the class go on
+  const waitRow = w => {
+    const name = waitName(pack, w), id = w.before === END ? "end" : waitPos(pack, w) + 1;
+    const btn = el("button", { class: "btn" + (w.open ? " soft" : w === nextWait(pack) ? " primary" : ""), type: "button", "data-testid": `pack-wait-open-${id}`,
+      "aria-label": w.open ? plain(t("pack.wait.closeOf", { name })) : null, onclick: async () => {
+        btn.disabled = true;
+        const now = await openWait(p, mine.key, pack, w, !w.open, ctx);
+        if (now) { pack = now; drawRows(); } else btn.disabled = false;
+      } }, t(w.open ? "pack.wait.close" : "pack.wait.open", { name }));
+    return el("li", { class: "pack-wait" + (w.open ? " open" : ""), "data-testid": `pack-wait-${id}` },
+      waitMark(),
+      el("span", { class: "stack tight pack-row-text" },
+        el("span", { class: "row tight-row" }, el("b", { text: t("pack.wait.before", { name }) }),
+          el("span", { class: "chip " + (w.open ? "ok" : "mute"), text: t(w.open ? "pack.wait.isOpen" : "pack.wait.isClosed") })),
+        w.note ? el("span", { class: "muted small ugc", text: w.note }) : null),
+      btn);
+  };
+  const rowsBox = el("ol", { class: "pack-rows pack-steps-live", "data-testid": "pack-steps" });
+  const drawRows = () => {
+    const at = i => (pack.waits || []).filter(w => waitPos(pack, w) === i).map(waitRow);
+    put(rowsBox, pack.steps.map((s, i) => [at(i), stepRow(s, i)]).flat(2), at(pack.steps.length));
+  };
+  drawRows();
+  const keptNote = el("p", { class: "hint", "data-testid": "pack-kept" });
   const loadCounts = async () => {
     await Promise.all(pack.steps.map(async s => {
       const m = findSession(s.sid), node = counts.get(s.sid);
@@ -245,7 +305,8 @@ export async function renderPack(root, p, ctx) {
       el("div", { class: "row between" },
         el("h2", { id: "packStepsHead", class: "h-md", text: t("pack.stepsHead") }),
         el("button", { class: "btn", type: "button", onclick: loadCounts }, t("pack.refresh"))),
-      el("ol", { class: "pack-rows", "data-testid": "pack-steps" }, rows)),
+      pack.waits ? el("p", { class: "hint", text: t("pack.wait.liveNote") }) : null,
+      rowsBox),
     el("section", { class: "card", "aria-labelledby": "packRiapeHead" },
       el("h2", { id: "packRiapeHead", class: "h-sm", text: t("pack.riapeHead") }),
       el("p", { "data-testid": "pack-riape", text: riapeText() }),
@@ -270,11 +331,19 @@ export async function renderPack(root, p, ctx) {
 
 // ---------------------------------------------------------------- making or changing a pack
 
+/** The mark of a waiting page in the lists of steps. */
+function waitMark() {
+  const m = el("span", { class: "pack-wait-mark", "aria-hidden": "true" });
+  m.innerHTML = ICON.pause;
+  return m;
+}
+
 const N = {};
 function freshState() {
   Object.assign(N, {
     edit: "", key: "", title: "", lang: lang(), days: 30,
-    steps: [],              // { src: "mine" | "exp" | "survey", sid?, exp, form?, title, label }
+    steps: [],              // { src: "mine" | "exp" | "survey", sid?, exp, form?, title, label, wait?: { note, open } }
+    endWait: null,          // the waiting page before the end: { note, open }, or null (as a step's wait)
     picking: "",            // the list open under the steps: "" | "mine" | "exp" | "survey" | "paste"
     paste: "", pasteMsg: null,          // what was pasted to add a handout of another browser, and what came of it
     riape: { mode: "none", prefill: "", form: "", entries: [], url: "", includeSurvey: "summary" },
@@ -330,7 +399,9 @@ export async function renderNew(root, ctx, editCode = "") {
       const r = await api.results(editCode, mine.key, NO_ITEMS);
       const pack = packConfig(r.config);
       Object.assign(N, { edit: editCode, key: mine.key, title: pack.title, lang: pack.lang });
-      N.steps = pack.steps.map(s => ({ src: "mine", sid: s.sid, exp: s.exp, title: s.title, label: (findSession(s.sid) || {}).title || "" }));
+      const waitAt = before => { const w = (pack.waits || []).find(x => x.before === before); return w ? { note: w.note, open: w.open } : null; };
+      N.steps = pack.steps.map(s => ({ src: "mine", sid: s.sid, exp: s.exp, title: s.title, label: (findSession(s.sid) || {}).title || "", wait: waitAt(s.sid) }));
+      N.endWait = waitAt(END);
       const rp = pack.riape;
       N.riape.mode = rp.mode;
       N.riape.includeSurvey = rp.includeSurvey;
@@ -363,15 +434,35 @@ function drawNew(root, ctx) {
 
   const say = text => { msg.hidden = !text; msg.textContent = text || ""; };
 
-  // ---- the steps
+  // ---- the steps, and the waiting pages between them
+  const endWord = () => plain(t(N.riape.mode !== "none" ? "lesson.end.riape" : "lesson.end.plain"));
+  /** The place before step i (the number of steps: before the end): its waiting page, or the button that adds one. */
+  const gapRow = i => {
+    const isEnd = i === N.steps.length, id = isEnd ? "end" : i + 1, name = isEnd ? endWord() : markOf(i);
+    const w = isEnd ? N.endWait : N.steps[i].wait;
+    const set = (v, focus) => {
+      if (isEnd) N.endWait = v; else N.steps[i].wait = v;
+      drawSteps();
+      stepsBox.querySelector(`[data-testid="${focus}-${id}"]`)?.focus();
+    };
+    if (!w) return el("li", { class: "pack-gap" }, el("button", { type: "button", class: "btn pill", "aria-label": plain(t("pack.wait.addOf", { name })), title: plain(t("pack.wait.addOf", { name })),
+      "data-testid": `pack-wait-add-${id}`, onclick: () => set({ note: "", open: false }, "pack-wait-note") }, t("pack.wait.add")));
+    const note = el("input", { type: "text", class: "pack-name", maxlength: String(PACK_LIMITS.note), value: w.note, placeholder: t("pack.wait.notePh"),
+      "aria-label": plain(t("pack.wait.noteOf", { name })), "data-testid": `pack-wait-note-${id}` });
+    note.addEventListener("input", () => { w.note = note.value; });
+    return el("li", { class: "pack-wait", "data-testid": `pack-wait-${id}` },
+      waitMark(),
+      el("span", { class: "stack tight pack-row-text" }, el("b", { text: t("pack.wait.before", { name }) }), note),
+      iconBtn("x", plain(t("pack.wait.removeOf", { name })), () => set(null, "pack-wait-add"), { testid: `pack-wait-${id}-remove` }));
+  };
   const drawSteps = () => {
     const n = N.steps.length;
     stepsBox.replaceChildren(
-      n ? el("ol", { class: "pack-rows pack-edit", "data-testid": "pack-edit-steps" }, N.steps.map((s, i) => {
+      n ? el("ol", { class: "pack-rows pack-edit", "data-testid": "pack-edit-steps" }, N.steps.flatMap((s, i) => {
         const name = el("input", { type: "text", class: "pack-name", maxlength: String(PACK_LIMITS.stepTitle), value: s.title,
           placeholder: defaultName(s), "aria-label": plain(t("pack.stepName", { n: i + 1 })), "data-testid": `pack-step-${i + 1}-name` });
         name.addEventListener("input", () => { s.title = name.value; drawPreview(); });
-        return el("li", { class: "pack-row" },
+        return [gapRow(i), el("li", { class: "pack-row" },
           el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
           el("span", { class: "stack tight pack-row-text" },
             el("span", { class: "row tight-row" }, el("span", { class: "tag", text: kindWord(s.exp) }),
@@ -380,8 +471,11 @@ function drawNew(root, ctx) {
           el("span", { class: "row pack-acts" },
             iconBtn("up", plain(t("pack.up", { n: i + 1 })), () => move(i, -1), { disabled: i === 0 }),
             iconBtn("down", plain(t("pack.down", { n: i + 1 })), () => move(i, 1), { disabled: i === n - 1 }),
-            iconBtn("x", plain(t("pack.remove", { n: i + 1 })), () => { N.steps.splice(i, 1); drawSteps(); drawPick(); drawPreview(); }, { testid: `pack-step-${i + 1}-remove` })));
-      })) : el("p", { class: "muted", text: t("pack.stepsNone") }),
+            iconBtn("x", plain(t("pack.remove", { n: i + 1 })), () => { N.steps.splice(i, 1); drawSteps(); drawPick(); drawPreview(); }, { testid: `pack-step-${i + 1}-remove` })))];
+      }), gapRow(n), el("li", { class: "pack-row pack-end" },
+        el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(n) }),
+        el("span", { class: "pack-row-text", "data-testid": "pack-edit-end" }, el("b", { text: endWord() }), " ", el("span", { class: "muted small", text: t("pack.endNote") }))))
+        : el("p", { class: "muted", text: t("pack.stepsNone") }),
       el("div", { class: "row" },
         ["mine", "exp", "survey", "paste"].map(k => el("button", {
           class: "btn" + (N.picking === k ? " tint" : ""), type: "button", "aria-expanded": String(N.picking === k), "data-testid": `pack-add-${k}`,
@@ -498,7 +592,7 @@ function drawNew(root, ctx) {
     const r = N.riape;
     const radio = (name, value, label, on) => {
       const i = el("input", { type: "radio", name, value, checked: on, "data-testid": `pack-${name}-${value}` });
-      i.addEventListener("change", () => { if (name === "riape") r.mode = value; else r.includeSurvey = value; drawRiape(); drawPreview(); });
+      i.addEventListener("change", () => { if (name === "riape") r.mode = value; else r.includeSurvey = value; drawRiape(); if (name === "riape") drawSteps(); drawPreview(); });
       return el("label", { class: "choice" }, i, el("span", { text: label }));
     };
     const parts = [
@@ -601,6 +695,7 @@ function drawNew(root, ctx) {
     el("section", { class: "card stack", "aria-labelledby": "packStepsTitle" },
       el("h2", { id: "packStepsTitle", class: "h-md", text: t("pack.steps") }),
       el("p", { class: "hint", text: t("pack.stepsNote", { n: PACK_LIMITS.steps }) }),
+      el("p", { class: "hint", text: t("pack.wait.about") }),
       stepsBox, pickBox),
     el("section", { class: "card stack" }, riapeBox, preview),
     el("div", { class: "card stack" },
@@ -640,9 +735,14 @@ async function publish(ctx, { go, say }) {
       s.sid = r.sid;
       s.src = "mine";
     }
-    const pack = { steps: N.steps.map(s => ({ sid: s.sid, title: line(s.title, PACK_LIMITS.stepTitle) })), riape: o.riape };
+    const waits = [...N.steps.map(s => [s.sid, s.wait]), [END, N.endWait]].filter(([, w]) => w)
+      .map(([before, w]) => ({ before, note: line(w.note, PACK_LIMITS.note), open: w.open }));
+    const pack = { steps: N.steps.map(s => ({ sid: s.sid, title: line(s.title, PACK_LIMITS.stepTitle) })), waits, riape: o.riape };
     let p = N.edit;
     if (N.edit) {
+      // Opened (or closed) meanwhile on another page: as it is now
+      const now = waits.length ? packConfig((await api.results(N.edit, N.key, NO_ITEMS)).config).waits || [] : [];
+      for (const w of waits) { const x = now.find(y => y.before === w.before); if (x) w.open = x.open; }
       const r = await api.update(N.edit, N.key, { config: { title: config.title, lang: config.lang }, pack });
       updateSession(N.edit, { title: r.config.title, expires_at: r.expires_at });
     } else {
