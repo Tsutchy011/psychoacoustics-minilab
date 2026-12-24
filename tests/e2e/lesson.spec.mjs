@@ -325,6 +325,42 @@ test("the heading over the stepper: written on the pack's page at any time, 「�
   expect(await heading()).not.toContain("授業パック");
 });
 
+test("adding what another browser handed out: a code, a teacher URL, and what is not one", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL, { exp: "survey", form: SURVEY, config: CONFIG });
+  const ex = await handOut(page, baseURL, { exp: "magnitude", config: CONFIG });
+  await page.goto("share.html#exp=pack");
+  await page.locator("[data-testid=pack-add-paste]").click();
+  const box = page.locator("[data-testid=pack-paste]"), add = page.locator("[data-testid=pack-paste-add]"), msg = page.locator("[data-testid=pack-paste-msg]");
+  await box.fill("聴覚心理学");
+  await add.click();
+  await expect(msg).toHaveClass(/err-text/);
+  await box.fill("zzzzzzz");
+  await add.click();
+  await expect.poll(() => plainText(msg)).toContain("参加コード zzzzzzz の配布が見つかりません");
+  await expect(page.locator("[data-testid=pack-edit-steps]")).toHaveCount(0);
+
+  // The student link of the survey: a step, named after the survey, without its results in this browser
+  await box.fill(new URL(`survey/?s=${sv.sid}`, baseURL).href);
+  await add.click();
+  await expect(page.locator("[data-testid=pack-step-1-name]")).toHaveValue("第11回 ふりかえり");
+  expect(await plainText(page.locator("[data-testid=pack-edit-steps] .pack-row").first())).toContain("このブラウザでは集計を開けません");
+  await box.fill(sv.sid.toUpperCase());
+  await add.click();
+  await expect.poll(() => plainText(msg)).toContain("すでにステップに入っています");
+  // The teacher URL of the experiment: its results open here too
+  await box.fill(new URL(`share.html#s=${ex.sid}&k=${"x".repeat(22)}`, baseURL).href);
+  await add.click();
+  await expect.poll(() => plainText(msg)).toContain("管理URLが正しくありません");
+  await box.fill(new URL(`share.html#s=${ex.sid}&k=${ex.key}`, baseURL).href);
+  await add.click();
+  await expect(page.locator("[data-testid=pack-step-2-name]")).toHaveAttribute("placeholder", "ラウドネスのマグニチュード推定");
+
+  await page.locator("[data-testid=pack-publish]").click();
+  await expect(page.locator("[data-testid=pack-steps]")).toBeVisible();
+  await expect(page.locator("[data-testid=pack-open-1]")).toHaveCount(0);
+  await expect(page.locator("[data-testid=pack-open-2]")).toBeVisible();
+});
+
 test("no page shows an empty part as the word 'null'", async ({ page, baseURL }) => {
   const words = () => page.evaluate(() => document.body.innerText.match(/\b(null|undefined)\b/g) || []);
   const sv = await handOut(page, baseURL, { exp: "survey", form: SURVEY, config: CONFIG });

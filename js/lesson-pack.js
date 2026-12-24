@@ -133,6 +133,30 @@ export function packConfig(raw) {
   return { title: line(c.title, PACK_LIMITS.title), lang: c.lang === "en" ? "en" : "ja", steps, riape: cleanRiape(c.riape) };
 }
 
+// ---------------------------------------------------------------- adding what was handed out in another browser
+
+const KEY_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+/**
+ * What a teacher pastes to add a handout made elsewhere: a class code, a student link, or the teacher URL
+ * (share.html#s=…&k=…), also inside other words → { sid, key }, or null when there is no code in it.
+ * key "": the step can be added, but its results do not open with it.
+ */
+export function readHandout(raw) {
+  const s = String(raw == null ? "" : raw).normalize("NFKC").trim();
+  const at = name => { const m = s.match(new RegExp(`[?#&]${name}=([^&#\\s]+)`)); return m ? m[1] : ""; };
+  const code = v => { const c = v.toLowerCase().replace(/[^0-9a-z]/g, ""); return SID_RE.test(c) ? c : ""; };
+  const inLink = ["s", "open", "p"].map(at).find(Boolean);        // of a step opened in a pack (s, p): the step
+  if (inLink) {
+    const sid = code(inLink), key = at("k");
+    return sid ? { sid, key: at("s") && KEY_RE.test(key) ? key : "" } : null;
+  }
+  // Typed by hand (K7M 3X9P), or a line such as 「参加コード：k7m3x9p」
+  const words = [...new Set(s.toLowerCase().split(/[^0-9a-z]+/).filter(w => SID_RE.test(w)))];
+  const sid = code(s) || (words.length === 1 ? words[0] : "");
+  return sid ? { sid, key: "" } : null;
+}
+
 /** A step's kind: "survey" or "exp" (a mini experiment). */
 export const stepKind = step => (step && step.exp === "survey" ? "survey" : "exp");
 

@@ -13,7 +13,7 @@ import ja from "../../locales/ja.js";
 import en from "../../locales/en.js";
 import {
   PACK, PACK_LIMITS, PackError, cleanPack, cleanRiape, packConfig, surveySummary, riapeTexts, riapeLink, readPrefill,
-  guessWhat, gformUrl,
+  guessWhat, gformUrl, readHandout,
 } from "../../js/lesson-pack.js";
 
 ensureWebCrypto();
@@ -95,6 +95,20 @@ test("checking a pack: steps, codes and the reaction paper's settings", () => {
   // Reading a stored pack never throws: what is wrong is left out.
   assert.deepEqual(packConfig({ title: 5, lang: "fr", steps: [{ sid }, { sid }, { sid: "nope" }], riape: { mode: "gform" } }),
     { title: "", lang: "ja", steps: [{ sid, exp: "", title: "" }], riape: { mode: "none", includeSurvey: "summary" } });
+});
+
+test("what a teacher pastes to add a handout: a code, a student link, a teacher URL, or a line of a notice", () => {
+  const key = "Ab3_-".repeat(4) + "xy", site = "https://tsutchy011.github.io/psychoacoustics-minilab/";
+  const code = { sid: "k7m3x9p", key: "" };
+  for (const s of ["k7m3x9p", " K7M3X9P ", "k7m 3x9p", "k7m-3x9p", "ｋ７ｍ３ｘ９ｐ", "参加コード：k7m3x9p", "参加コード「K7M3X9P」を入力してください。",
+    `${site}survey/?s=k7m3x9p`, `${site}experiments/magnitude/?s=k7m3x9p&lang=ja`, `${site}survey/?s=k7m3x9p&p=pack234`,
+    `第11回のアンケートです。\n${site}survey/?s=k7m3x9p\nスマホで開いてください。`, `${site}share.html#open=k7m3x9p`, `${site}lesson.html?p=k7m3x9p`]) {
+    assert.deepEqual(readHandout(s), code, s);
+  }
+  assert.deepEqual(readHandout(`${site}share.html#s=k7m3x9p&k=${key}`), { sid: "k7m3x9p", key });
+  assert.deepEqual(readHandout(`集計はこちら ${site}share.html#k=${key}&s=k7m3x9p です`), { sid: "k7m3x9p", key });
+  assert.deepEqual(readHandout(`${site}share.html#s=k7m3x9p&k=short`), code, "a key cut short is no key");
+  for (const s of ["", null, "聴覚心理学", "k7m3x9", "k7m3x9p q4r8tz2", `${site}share.html`, `${site}survey/?s=k7`, "https://example.com/abc"]) assert.equal(readHandout(s), null, String(s));
 });
 
 test("a survey's answers in one short line, numbered as in the editor", () => {

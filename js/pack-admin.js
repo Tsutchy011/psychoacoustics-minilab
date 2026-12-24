@@ -16,7 +16,7 @@ import { SITE_ROOT } from "../config.js";
 import { SURVEY, cleanForm, FormError } from "./survey/form.js";
 import { readLibrary } from "../survey/saved.js";
 import { readSets } from "../survey/sets.js";
-import { PACK, PACK_LIMITS, cleanRiape, riapeLink, readPrefill, gformUrl, stepKind, packConfig, line } from "./lesson-pack.js";
+import { PACK, PACK_LIMITS, cleanRiape, riapeLink, readPrefill, gformUrl, stepKind, packConfig, line, readHandout } from "./lesson-pack.js";
 import { lessonUrl, markOf } from "./lesson-bar.js";
 import { prefillGuide, typedFor } from "./gform-guide.js";
 import { addSurveyWords } from "./survey/words.js";
@@ -275,7 +275,8 @@ function freshState() {
   Object.assign(N, {
     edit: "", key: "", title: "", lang: lang(), days: 30,
     steps: [],              // { src: "mine" | "exp" | "survey", sid?, exp, form?, title, label }
-    picking: "",            // the list open under the steps: "" | "mine" | "exp" | "survey"
+    picking: "",            // the list open under the steps: "" | "mine" | "exp" | "survey" | "paste"
+    paste: "", pasteMsg: null,          // what was pasted to add a handout of another browser, and what came of it
     riape: { mode: "none", prefill: "", form: "", entries: [], url: "", includeSurvey: "summary" },
     guide: { split: false, open: true },      // the drawings of how to make the form's link (js/gform-guide.js)
     busy: false, msg: null,
@@ -374,7 +375,7 @@ function drawNew(root, ctx) {
           el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
           el("span", { class: "stack tight pack-row-text" },
             el("span", { class: "row tight-row" }, el("span", { class: "tag", text: kindWord(s.exp) }),
-              el("span", { class: "muted small", text: s.src === "mine" ? t("pack.src.mine", { code: s.sid }) : t("pack.src.new") })),
+              el("span", { class: "muted small", text: s.src !== "mine" ? t("pack.src.new") : t(findSession(s.sid) ? "pack.src.mine" : "pack.src.noKey", { code: s.sid }) })),
             name),
           el("span", { class: "row pack-acts" },
             iconBtn("up", plain(t("pack.up", { n: i + 1 })), () => move(i, -1), { disabled: i === 0 }),
@@ -382,7 +383,7 @@ function drawNew(root, ctx) {
             iconBtn("x", plain(t("pack.remove", { n: i + 1 })), () => { N.steps.splice(i, 1); drawSteps(); drawPick(); drawPreview(); }, { testid: `pack-step-${i + 1}-remove` })));
       })) : el("p", { class: "muted", text: t("pack.stepsNone") }),
       el("div", { class: "row" },
-        ["mine", "exp", "survey"].map(k => el("button", {
+        ["mine", "exp", "survey", "paste"].map(k => el("button", {
           class: "btn" + (N.picking === k ? " tint" : ""), type: "button", "aria-expanded": String(N.picking === k), "data-testid": `pack-add-${k}`,
           disabled: n >= PACK_LIMITS.steps, onclick: () => { N.picking = N.picking === k ? "" : k; drawSteps(); drawPick(); },
         }, t("pack.add." + k)))));
@@ -406,9 +407,53 @@ function drawNew(root, ctx) {
   const pickRow = (label, sub, onAdd, testid) => el("li", { class: "pack-pick-row" },
     el("span", { class: "stack tight" }, el("span", { class: "ugc", text: label }), sub ? el("span", { class: "muted small", text: sub }) : null),
     el("button", { class: "btn tint", type: "button", "aria-label": plain(t("pack.pick.addOf", { name: label })), "data-testid": testid, onclick: onAdd }, t("pack.pick.add")));
+  /** Add what another browser handed out: its code, student link or teacher URL, pasted (js/lesson-pack.js readHandout). */
+  const pasteForm = () => {
+    const box = el("input", { type: "text", autocapitalize: "none", autocomplete: "off", spellcheck: "false", value: N.paste, placeholder: t("pack.paste.ph"), "data-testid": "pack-paste" });
+    const addBtn = el("button", { class: "btn tint", type: "submit", "data-testid": "pack-paste-add" }, t("pack.pick.add"));
+    const state = el("p", { class: "hint", role: "status", "data-testid": "pack-paste-msg" });
+    const tell = (text, bad = false) => { N.pasteMsg = text ? { text, bad } : null; state.textContent = text || ""; state.className = "hint" + (text ? bad ? " err-text" : " ok-text" : ""); };
+    if (N.pasteMsg) tell(N.pasteMsg.text, N.pasteMsg.bad);
+    box.addEventListener("input", () => { N.paste = box.value; tell(""); });
+    return el("form", { class: "stack tight", onsubmit: async ev => {
+      ev.preventDefault();
+      const h = readHandout(box.value);
+      if (!h) { tell(t("pack.paste.bad"), true); box.focus(); return; }
+      if (N.steps.some(s => s.sid === h.sid)) { tell(t("pack.paste.same", { code: h.sid }), true); return; }
+      addBtn.disabled = true;
+      tell("");
+      try {
+        const info = await api.get(h.sid);
+        if (info.exp === PACK) { tell(t("pack.paste.isPack"), true); return; }
+        const own = (info.form && info.form.title) || "", cls = (info.config && info.config.title) || "";
+        if (info.exp !== SURVEY && !(byId(info.exp) && byId(info.exp).collect)) { tell(t("pack.paste.bad"), true); return; }
+        if (h.key) {
+          // The teacher URL: this browser keeps the key, so that the results open here too
+          const r = await api.results(h.sid, h.key, NO_ITEMS), known = findSession(h.sid);
+          rememberSession({ ...known, sid: h.sid, key: h.key, exp: info.exp, title: cls || own, expires_at: r.expires_at, created_at: known ? known.created_at : Date.now(), n: r.devices });
+        }
+        if (N.steps.some(s => s.sid === h.sid)) return;
+        const name = info.exp === SURVEY ? own || plain(t("sv.name")) : plain(t(`exp.${info.exp}.title`));
+        N.paste = "";
+        N.pasteMsg = { text: t(findSession(h.sid) ? "pack.paste.done" : "pack.paste.doneNoKey", { name }), bad: false };
+        add({ src: "mine", sid: h.sid, exp: info.exp, title: info.exp === SURVEY ? line(own, PACK_LIMITS.stepTitle) : "", label: cls });
+        pickBox.querySelector("[data-testid=pack-paste]")?.focus();
+      } catch (e) {
+        tell(e.code === "not_found" ? t("pack.paste.none", { code: h.sid }) : e.code === "bad_key" ? t("pack.paste.badKey") : ctx.errorText(e), true);
+      } finally { addBtn.disabled = false; }
+    } },
+      el("label", { class: "field" }, el("span", { text: t("pack.paste.label") }), el("span", { class: "row pack-paste-row" }, box, addBtn)), state);
+  };
   const drawPick = () => {
     pickBox.hidden = !N.picking;
     if (!N.picking) { pickBox.replaceChildren(); return; }
+    if (N.picking === "paste") {
+      pickBox.replaceChildren(
+        el("div", { class: "row between" }, el("p", { class: "hint", text: t("pack.paste.note") }),
+          el("button", { class: "btn quiet", type: "button", onclick: () => { N.picking = ""; N.pasteMsg = null; drawSteps(); drawPick(); } }, t("pack.pick.close"))),
+        pasteForm());
+      return;
+    }
     const used = new Set(N.steps.map(s => s.sid).filter(Boolean));
     let note = "", items = [];
     if (N.picking === "mine") {
