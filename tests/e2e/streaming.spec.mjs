@@ -110,7 +110,7 @@ test("four differences: the grid lies as in textbooks, fits narrow screens, and 
     ["", "63", "80", "100", "125", "160"],
   ]);
   // Both languages, also in a wide font: nothing sticks out of the page, a button or a cell of the grid
-  for (const [width, font] of [[375, ""], [375, WIDE], [320, ""]]) {
+  for (const [width, font] of [[375, ""], [375, WIDE], [320, ""], [320, WIDE]]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(f => { f ? document.documentElement.style.setProperty("--font-body", f) : document.documentElement.style.removeProperty("--font-body"); }, font);
     for (const l of ["en", "ja"]) {
