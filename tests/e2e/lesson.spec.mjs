@@ -284,6 +284,16 @@ test("the drawn guide to the Google Form's link: one field or two, and the words
   await expect(page.locator("[data-testid=pack-entry-444444]")).toHaveValue("survey");
 });
 
+test("この授業の流れ: the steps are there to read, and one button goes on", async ({ page, baseURL }) => {
+  const { sv, pk } = await lesson(page, baseURL, { mode: "none" });
+  await page.goto(`lesson.html?p=${pk.sid}`);
+  const list = page.locator("[data-testid=lesson-steps]");
+  await expect(list.locator("li")).toHaveCount(3);
+  await expect(list.locator("a, button")).toHaveCount(0);
+  await expect(page.locator("#app a, #app button")).toHaveCount(1);
+  await expect(page.locator("[data-testid=lesson-go]")).toHaveAttribute("href", new RegExp(`/survey/\\?s=${sv.sid}&p=${pk.sid}$`));
+});
+
 test("no page shows an empty part as the word 'null'", async ({ page, baseURL }) => {
   const words = () => page.evaluate(() => document.body.innerText.match(/\b(null|undefined)\b/g) || []);
   const sv = await handOut(page, baseURL, { exp: "survey", form: SURVEY, config: CONFIG });

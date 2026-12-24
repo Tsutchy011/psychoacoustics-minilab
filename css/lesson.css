@@ -5,16 +5,16 @@
 .lesson h1 { font-size: var(--step-3); line-height: 1.3; margin: 0; }
 .lesson .card > p { margin: 0; }
 
-/* How the class goes: one row per step */
-.lesson-steps, .lesson-done { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+/* How the class goes: one row per step, to read (no links: the button under the list and the stepper go to them) */
+.lesson-steps, .lesson-done { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .lesson-step {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.75rem;
-  padding: 0.75rem 0.9rem; border: 1.5px solid var(--line); border-radius: var(--radius-sm);
-  color: var(--ink); text-decoration: none; background: var(--paper);
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0.75rem;
+  padding: 0.8rem 0.1rem; border-bottom: 1px solid var(--hair);
 }
-.lesson-step:hover { border-color: var(--navy); }
-.lesson-step.done { border-color: transparent; background: var(--ok-soft); }
-.lesson-step.end { border-style: dashed; }
+.lesson-step .lesson-mark { line-height: 1.3; }
+.lesson-step-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.9rem; }
+.lesson-step:first-child { border-top: 1px solid var(--hair); }
+.lesson-step.done .lesson-mark { color: var(--ok); }
 .lesson-mark { font-size: var(--step-2); font-weight: 700; color: var(--navy); line-height: 1; }
 .lesson-step-text { min-width: 0; }
 .lesson-step-name { font-weight: 700; }
@@ -38,8 +38,8 @@
 .lesson-msg .row { margin-top: 0.4rem; }
 
 @media (max-width: 560px) {
-  .lesson-step, .lesson-done > li { grid-template-columns: auto minmax(0, 1fr); }
-  .lesson-step .lesson-state, .lesson-done > li > :last-child { grid-column: 2; justify-self: start; }
+  .lesson-done > li { grid-template-columns: auto minmax(0, 1fr); }
+  .lesson-done > li > :last-child { grid-column: 2; justify-self: start; }
 }
 
 /* ---- Teachers: making a pack and its page (share.html, js/pack-admin.js) ---- */

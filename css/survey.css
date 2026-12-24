@@ -25,6 +25,12 @@
   .sv-bar { grid-template-columns: 1fr auto; }
   .sv-bar-label { grid-column: 1 / -1; }
 }
+/* One set of columns for all bars of a question: they start and end on the same lines, however wide the numbers are */
+@supports (grid-template-columns: subgrid) {
+  .sv-bars { display: grid; grid-template-columns: minmax(6rem, 2fr) minmax(5rem, 3fr) auto; column-gap: 0.75rem; }
+  .sv-bar { grid-column: 1 / -1; grid-template-columns: subgrid; }
+  @media (max-width: 30rem) { .sv-bars { grid-template-columns: 1fr auto; } }
+}
 @media (prefers-reduced-motion: reduce) { .sv-bar-fill { transition: none; } }
 
 .sv-tag { display: inline-block; padding: 0 0.45rem; border-radius: 999px; font-size: var(--step--1); font-weight: 700; line-height: 1.6; white-space: nowrap; }

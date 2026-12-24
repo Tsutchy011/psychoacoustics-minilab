@@ -63,17 +63,15 @@ function drawIntro() {
   const steps = S.pack.steps;
   const first = steps.findIndex(s => !S.done[s.sid]);
   const any = steps.some(s => S.done[s.sid]);
-  const rows = steps.map((s, i) => el("li", {},
-    el("a", { class: "lesson-step" + (S.done[s.sid] ? " done" : ""), href: stepUrl(P, S.pack, i), "data-testid": `lesson-step-${i + 1}` },
-      el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
-      el("span", { class: "stack tight lesson-step-text" },
-        el("span", { class: "lesson-step-name ugc", text: stepName(S.pack, i) }),
-        el("span", { class: "lesson-step-meta muted", text: stepMeta(s) })),
-      stateNode(s))));
-  rows.push(el("li", {},
-    el("a", { class: "lesson-step end", href: lessonUrl(P, { end: true }), "data-testid": `lesson-step-${steps.length + 1}` },
-      el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(steps.length) }),
-      el("span", { class: "stack tight lesson-step-text" }, el("span", { class: "lesson-step-name", text: endName(S.pack) })))));
+  // To read, not to press: the button below goes on with the class, and the stepper above opens any step.
+  const rows = steps.map((s, i) => el("li", { class: "lesson-step" + (S.done[s.sid] ? " done" : ""), "data-testid": `lesson-step-${i + 1}` },
+    el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
+    el("span", { class: "stack tight lesson-step-text" },
+      el("span", { class: "lesson-step-name ugc", text: stepName(S.pack, i) }),
+      el("span", { class: "lesson-step-line" }, el("span", { class: "lesson-step-meta muted", text: stepMeta(s) }), stateNode(s)))));
+  rows.push(el("li", { class: "lesson-step", "data-testid": `lesson-step-${steps.length + 1}` },
+    el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(steps.length) }),
+    el("span", { class: "stack tight lesson-step-text" }, el("span", { class: "lesson-step-name", text: endName(S.pack) }))));
   const go = first < 0
     ? el("a", { class: "btn primary big wide", href: lessonUrl(P, { end: true }), "data-testid": "lesson-go" }, t(hasRiape() ? "lesson.intro.toRiape" : "lesson.intro.toEnd"), el("span", { "aria-hidden": "true", text: " →" }))
     : el("a", { class: "btn primary big wide", href: stepUrl(P, S.pack, first), "data-testid": "lesson-go" },

@@ -13,8 +13,11 @@
 .sva-note .btn.quiet { min-height: 2.25rem; }
 .sva-msg h1 { font-size: var(--step-3); }
 
-/* ---------- title card and section headings ---------- */
-.sva-head { border-top: 6px solid var(--navy); }
+/* ---------- title and section headings ---------- */
+/* The survey's title stands on the page itself, as on the experiment pages (.xhead): only questions are cards. */
+/* Its words start where the words of the questions start. */
+.sva .card.sva-head { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0.5rem 1.2rem 0.15rem; }
+.sva-head h1 { color: var(--navy); }
 .sva-head h1 { font-size: clamp(1.375rem, 1.1rem + 1.3vw, var(--step-3)); line-height: 1.4; }
 .sva-desc { line-height: 1.85; }
 .sva-quiznote { font-size: var(--step-0); border-left: 4px solid var(--navy); padding: 0.15rem 0 0.15rem 0.7rem; }
@@ -49,35 +52,46 @@
 /* A floated legend sits inside the card like a heading, not on its border line. */
 .sva-q > legend { float: left; width: 100%; padding: 0; margin: 0 0 0.7rem; }
 .sva-q > legend + * { clear: both; margin-top: 0; }
-.sva-qtitle {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.55rem;
-  font-size: var(--step-1); font-weight: 700; line-height: 1.6; color: var(--ink);
-}
-.sva-req {
-  flex: none; padding: 0 0.5rem; border-radius: 999px; background: var(--err-soft); color: var(--err);
-  font-size: var(--step--1); font-weight: 700; line-height: 1.7; white-space: nowrap;
-}
+.sva-qtitle { display: block; font-size: var(--step-1); font-weight: 700; line-height: 1.6; color: var(--ink); }
+.sva-req { color: var(--err); font-weight: 700; }
 .sva-qdesc { color: var(--muted); font-size: var(--step-0); line-height: 1.8; }
 .sva-hint { color: var(--muted); font-size: var(--step--1); }
 .sva-btitle { font-size: var(--step-1); color: var(--ink); }
 .sva-bdesc { line-height: 1.8; }
 
-/* problems: a red edge on the card and the message under it; a summary at the top of the page */
-.sva-q.invalid { border-color: var(--err); box-shadow: inset 4px 0 0 var(--err), var(--shadow); }
+/* problems: a red line around the card and the message under it; a summary at the top of the page */
+.sva-q.invalid { border-color: var(--err); box-shadow: 0 0 0 1px var(--err); }
 .sva-err { display: flex; align-items: flex-start; gap: 0.45rem; color: var(--err); font-weight: 700; font-size: var(--step-0); line-height: 1.6; }
 .sva-err::before {
   content: "!"; flex: none; display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; margin-top: 0.17rem;
   border-radius: 50%; background: var(--err); color: var(--paper); font-size: 0.8rem; line-height: 1;
 }
+/* answered since: the line stays, empty, so that nothing below it moves under the next tap (render.js setError) */
+.sva-err:empty::before { visibility: hidden; }
 .sva-summary:empty { display: none; }
+.sva-summary.done { display: block; visibility: hidden; }
 .sva-summary { border-left: 4px solid var(--err); background: var(--err-soft); padding: 0.6rem 0.9rem; border-radius: 6px; font-weight: 700; font-size: var(--step-0); }
-.sva-clear-row { display: flex; justify-content: flex-end; }
-.sva-clear { min-height: 2.25rem; font-size: var(--step--1); }
+/* "Clear selection" comes and goes in the corner under the choices: its place is always kept, so that nothing moves */
+.sva-q.can-clear { position: relative; padding-bottom: 2.6rem; }
+.sva-q .sva-clear { position: absolute; right: 0.75rem; bottom: 0.3rem; margin: 0; min-height: 2.25rem; font-size: var(--step--1); }
 
-/* ---------- typed answers ---------- */
+/* ---------- typed answers: a line to write on, as in Google Forms ---------- */
 .sva-field { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
 .sva-q input[type="text"], .sva-q textarea, .sva-q select { font-size: 1rem; }
-.sva-area { font-family: var(--font-body); line-height: 1.7; min-height: 5.75rem; resize: vertical; }
+.sva-q input[type="text"], .sva-q textarea {
+  border: 0; border-bottom: 1.5px solid var(--line); border-radius: 0; background: transparent; padding: 0.45rem 0;
+}
+.sva-q :is(input[type="text"], textarea):hover { border-color: var(--faint); }
+.sva-q :is(input[type="text"], textarea):focus { outline: none; border-color: var(--navy); box-shadow: 0 1.5px 0 var(--navy); }
+.sva-q :is(input[type="text"], textarea)::placeholder { color: var(--muted); opacity: 0.75; }
+.sva-area { font-family: var(--font-body); line-height: 1.7; min-height: 4.2rem; resize: none; }
+/* A list to choose from: a box with an arrow (the same on every phone) */
+.sva-q select {
+  appearance: none; -webkit-appearance: none; min-height: var(--tap); padding: 0.5rem 2.4rem 0.5rem 0.85rem; color: var(--ink);
+  background: var(--paper) var(--sva-arrow) no-repeat right 0.85rem center / 0.8rem; border: 1.5px solid var(--line); border-radius: var(--radius-sm);
+}
+:root { --sva-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23556070' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+:root[data-theme="dark"] { --sva-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23ACB6C4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .sva-q input[type="date"], .sva-q input[type="time"] {
   font: inherit; font-size: 1rem; color: var(--ink); background: var(--paper);
   border: 1.5px solid var(--line); border-radius: var(--radius-sm); padding: 0.45rem 0.65rem;
@@ -90,106 +104,104 @@
 .sva-count { align-self: flex-end; color: var(--muted); font-size: var(--step--1); }
 .sva-count.over { color: var(--err); font-weight: 700; }
 
-/* ---------- choices ---------- */
-.sva-opts { display: flex; flex-direction: column; gap: 0.4rem; }
+/* ---------- choices: a circle or a box and its words, no frame (as in Google Forms); the whole line answers ---------- */
+/* The circles and boxes are drawn here: the same size and colours in every browser */
+.sva-q :is(input[type="radio"], input[type="checkbox"]) {
+  appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box; display: grid; place-items: center;
+  width: 1.3rem; height: 1.3rem; margin: 0; border: 2px solid var(--faint); background: var(--paper); cursor: pointer;
+}
+.sva-q input[type="radio"] { border-radius: 50%; }
+.sva-q input[type="checkbox"] { border-radius: 4px; }
+.sva-q :is(input[type="radio"], input[type="checkbox"])::before { content: ""; visibility: hidden; }
+.sva-q input[type="radio"]::before { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--navy); }
+.sva-q input[type="checkbox"]::before {
+  width: 0.36rem; height: 0.68rem; margin-top: -0.14rem; border: solid var(--on-navy); border-width: 0 0.16rem 0.16rem 0; transform: rotate(45deg);
+}
+.sva-q :is(input[type="radio"], input[type="checkbox"]):checked { border-color: var(--navy); }
+.sva-q input[type="checkbox"]:checked { background: var(--navy); }
+.sva-q :is(input[type="radio"], input[type="checkbox"]):checked::before { visibility: visible; }
+.sva-q.invalid :is(input[type="radio"], input[type="checkbox"]) { border-color: var(--err); }
+@media (forced-colors: active) {
+  .sva-q :is(input[type="radio"], input[type="checkbox"]) { appearance: auto; -webkit-appearance: auto; }
+}
+.sva-opts { display: flex; flex-direction: column; }
+.sva-opt, .sva-pt, .sva-cell, .sva-star { cursor: pointer; }
 .sva-opt {
-  display: flex; align-items: flex-start; gap: 0.7rem; min-height: var(--tap); padding: 0.55rem 0.85rem;
-  border: 1.5px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); line-height: 1.6; cursor: pointer;
+  display: flex; align-items: baseline; gap: 0.75rem; min-height: var(--tap); padding: 0.6rem 0.5rem; margin-inline: -0.5rem;
+  border-radius: var(--radius-sm); line-height: 1.5;
 }
-.sva-opt:hover { border-color: var(--navy); }
-.sva-opt:has(input:checked) { border-color: var(--navy); background: var(--navy-soft); }
-.sva-opt input[type="radio"], .sva-opt input[type="checkbox"] {
-  flex: none; width: 1.2rem; height: 1.2rem; margin: 0.2rem 0 0; accent-color: var(--navy); cursor: pointer;
-}
+/* The circle's middle is at the middle of the characters (0.38 em above their baseline) in every font: Noto, Hiragino
+   and Yu Gothic sit at different heights in a line. The box's own baseline is the lower edge of its mark. */
+.sva-opt > input { font-size: inherit; position: relative; top: calc(0.325rem - 0.38em); }
+@media (hover: hover) { .sva-opt:not(.sva-other):hover, .sva-pt:hover, .sva-cell:hover { background: var(--soft); } }
 .sva-opt-text { min-width: 0; }
-.sva-other { flex-wrap: wrap; align-items: center; cursor: default; }
-.sva-other-label { display: inline-flex; align-items: center; gap: 0.7rem; min-height: 2rem; cursor: pointer; white-space: nowrap; }
-.sva-other-label input[type="radio"], .sva-other-label input[type="checkbox"] { margin-top: 0; }
-.sva-other .sva-other-text { flex: 1 1 12rem; min-width: 0; min-height: 2.5rem; }
+.sva-other { align-items: center; padding-block: 0; cursor: default; }
+.sva-other-label { display: inline-flex; align-items: center; gap: 0.75rem; min-height: 2rem; cursor: pointer; white-space: nowrap; border-radius: var(--radius-sm); }
+.sva-other .sva-other-text { flex: 1 1 6rem; min-width: 0; padding-block: 0.2rem; }
 
-/* ---------- linear scale: number tiles that wrap on phones ---------- */
-.sva-scale { display: flex; flex-direction: column; gap: 0.45rem; }
-.sva-ends { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; color: var(--muted); font-size: var(--step--1); line-height: 1.5; }
+/* ---------- linear scale: numbers over circles, in even columns ---------- */
+.sva-scale { display: flex; flex-direction: column; gap: 0.35rem; }
+.sva-ends { display: flex; justify-content: space-between; align-items: flex-end; gap: 1.5rem; color: var(--muted); font-size: var(--step--1); line-height: 1.5; }
 .sva-ends .hi { text-align: right; }
 .sva-ends b { color: var(--ink); }
-.sva-pts { display: grid; grid-template-columns: repeat(auto-fit, minmax(2.75rem, 1fr)); gap: 0.4rem; }
-/* Scale tiles and rating icons: the radio button covers the tile, invisible, so taps and the keyboard work as usual. */
-.sva-pt, .sva-star { position: relative; display: block; cursor: pointer; }
-.sva-pt input, .sva-star input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.sva-box {
-  display: grid; place-items: center; min-height: var(--tap);
-  border: 1.5px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); font-weight: 700;
-}
-.sva-pt:hover .sva-box { border-color: var(--navy); }
-.sva-pt input:checked + .sva-box { background: var(--navy); border-color: var(--navy); color: var(--on-navy); }
-.sva-pt input:focus-visible + .sva-box, .sva-star input:focus-visible + .sva-ico { outline: 3px solid var(--focus); outline-offset: 2px; }
-.sva-q.invalid .sva-box { border-color: var(--err); }
+.sva-pts { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.sva-pt { display: flex; flex-direction: column-reverse; align-items: center; justify-content: center; gap: 0.4rem; min-height: 4.1rem; border-radius: var(--radius-sm); }
+.sva-pt-n { color: var(--muted); line-height: 1; }
+.sva-pt input:checked + .sva-pt-n { color: var(--ink); font-weight: 700; }
+@media (max-width: 30rem) { .sva-pts.many { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 
 /* ---------- rating: stars, hearts or thumbs ---------- */
-.sva-rating { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; }
-.sva-stars { display: flex; flex-wrap: wrap; gap: 0.1rem; }
-.sva-star { width: var(--tap); height: var(--tap); }
+.sva-rating { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+.sva-stars { display: flex; flex-wrap: wrap; margin-inline: -0.45rem; }
+.sva-star { position: relative; display: block; width: var(--tap); height: var(--tap); }
+.sva-q .sva-star input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .sva-ico { display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--radius-sm); pointer-events: none; }
 .sva-ico svg { width: 1.9rem; height: 1.9rem; fill: none; stroke: var(--dot); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.sva-star input:focus-visible + .sva-ico { outline: 3px solid var(--focus); outline-offset: -2px; }
 .sva-star.on .sva-ico svg { fill: var(--navy); stroke: var(--navy); }
 @media (hover: hover) {
   /* while the pointer is over the icons: a preview up to the one under it */
   .sva-stars:hover .sva-star .sva-ico svg { fill: var(--navy-soft-hover); stroke: var(--navy); }
   .sva-stars:hover .sva-star:hover ~ .sva-star .sva-ico svg { fill: none; stroke: var(--dot); }
 }
-.sva-rate-val { color: var(--muted); font-weight: 700; font-size: var(--step-0); }
+/* what was chosen ("4 / 5"): in the space kept for "Clear selection", at its left (a required question has none) */
+.sva-rate-val { color: var(--muted); font-weight: 700; font-size: var(--step-0); line-height: 1.5; min-height: 1.5em; }
+.can-clear .sva-rate-val { position: absolute; left: 1.15rem; bottom: 0.65rem; }
 
-/* ---------- grids: rows as groups on phones, a table when there is room ---------- */
-.sva-grid-wrap { container-type: inline-size; min-width: 0; }
-.sva-grid { display: flex; flex-direction: column; gap: 0.5rem; }
-.sva-grid-head { display: none; }
-.sva-grid-row { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.6rem 0.75rem 0.7rem; border: 1px solid var(--line); border-radius: var(--radius-sm); min-width: 0; }
-.sva-grid-rlabel { font-weight: 700; line-height: 1.55; }
-.sva-cells { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.sva-cell {
-  position: relative; display: inline-flex; align-items: center; gap: 0.5rem; min-height: var(--tap); padding: 0.35rem 0.8rem;
-  border: 1.5px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); line-height: 1.5; cursor: pointer;
+/* ---------- grids (survey/render.js gridLayout): the buttons stand in columns, at every width ---------- */
+.sva-grid-wrap { min-width: 0; }
+.sva-grid { display: flex; flex-direction: column; }
+.sva-grid-rlabel { font-weight: 700; line-height: 1.5; }
+.sva-cell { display: flex; align-items: center; gap: 0.75rem; min-height: var(--tap); border-radius: var(--radius-sm); line-height: 1.5; }
+.sva-grid:not([data-layout="table"]) .sva-grid-head { display: none; }
+.sva-grid:not([data-layout="table"]) .sva-grid-row { padding-block: 0.7rem; }
+.sva-grid:not([data-layout="table"]) .sva-grid-row + .sva-grid-row { border-top: 1px solid var(--line); }
+/* one choice a line */
+.sva-grid[data-layout="list"] .sva-cell { padding: 0.45rem 0.5rem; margin-inline: -0.5rem; }
+/* columns with each name under its button */
+.sva-grid[data-layout="caps"] .sva-cells { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); margin-top: 0.35rem; }
+.sva-grid[data-layout="caps"] .sva-cell { flex-direction: column; justify-content: flex-start; gap: 0.35rem; padding: 0.5rem 0.1rem; text-align: center; font-size: var(--step--1); line-height: 1.35; }
+/* a table: the column names stay in sight while the rows go by */
+.sva-grid[data-layout="table"] :is(.sva-grid-head, .sva-grid-row) {
+  display: grid; grid-template-columns: minmax(var(--row, 3.25rem), 1fr) repeat(var(--cols), minmax(var(--col, 2.75rem), 1fr)); align-items: center;
 }
-.sva-cell:hover { border-color: var(--navy); }
-.sva-cell:has(input:checked) { border-color: var(--navy); background: var(--navy-soft); }
-.sva-cell input { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--navy); cursor: pointer; }
-/* Few columns from 28rem, up to 7 columns from 36rem; 8 or more stay as groups (the page is narrow). */
-@container (min-width: 28rem) {
-  .sva-grid.few { gap: 0; }
-  .sva-grid.few .sva-grid-head, .sva-grid.few .sva-grid-row {
-    display: grid; grid-template-columns: minmax(6rem, 1.6fr) repeat(var(--cols), minmax(2.75rem, 1fr));
-    align-items: center; gap: 0 0.25rem; padding: 0.1rem 0.5rem; border: 0; border-radius: var(--radius-sm);
-  }
-  .sva-grid.few .sva-grid-head { padding-bottom: 0.35rem; font-size: var(--step--1); font-weight: 700; color: var(--muted); text-align: center; line-height: 1.45; }
-  .sva-grid.few .sva-grid-row:nth-child(odd) { background: var(--soft); }
-  .sva-grid.few .sva-grid-rlabel { font-weight: 400; }
-  .sva-grid.few .sva-cells { display: contents; }
-  .sva-grid.few .sva-cell { justify-content: center; padding: 0; border: 0; background: transparent; border-radius: var(--radius-sm); }
-  .sva-grid.few .sva-cell:hover { background: var(--navy-soft); }
-  .sva-grid.few .sva-cell-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sva-grid[data-layout="table"] .sva-grid-head {
+  position: sticky; top: 0; z-index: 1; padding-block: 0.4rem; background: var(--paper); border-bottom: 1px solid var(--line);
+  font-size: var(--step--1); font-weight: 700; color: var(--muted); text-align: center; line-height: 1.35;
 }
-@container (min-width: 36rem) {
-  .sva-grid:not(.many) { gap: 0; }
-  .sva-grid:not(.many) .sva-grid-head, .sva-grid:not(.many) .sva-grid-row {
-    display: grid; grid-template-columns: minmax(6rem, 1.6fr) repeat(var(--cols), minmax(2.75rem, 1fr));
-    align-items: center; gap: 0 0.25rem; padding: 0.1rem 0.5rem; border: 0; border-radius: var(--radius-sm);
-  }
-  .sva-grid:not(.many) .sva-grid-head { padding-bottom: 0.35rem; font-size: var(--step--1); font-weight: 700; color: var(--muted); text-align: center; line-height: 1.45; }
-  .sva-grid:not(.many) .sva-grid-row:nth-child(odd) { background: var(--soft); }
-  .sva-grid:not(.many) .sva-grid-rlabel { font-weight: 400; }
-  .sva-grid:not(.many) .sva-cells { display: contents; }
-  .sva-grid:not(.many) .sva-cell { justify-content: center; padding: 0; border: 0; background: transparent; border-radius: var(--radius-sm); }
-  .sva-grid:not(.many) .sva-cell:hover { background: var(--navy-soft); }
-  .sva-grid:not(.many) .sva-cell-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-}
+.sva-grid[data-layout="table"] .sva-grid-row:nth-child(odd) { background: var(--soft); }
+.sva-grid[data-layout="table"] .sva-grid-rlabel { font-weight: 400; padding: 0.35rem 0.4rem 0.35rem 0.6rem; }
+.sva-grid[data-layout="table"] .sva-cells { display: contents; }
+.sva-grid[data-layout="table"] .sva-cell { justify-content: center; align-self: stretch; }
+.sva-grid[data-layout="table"] .sva-cell-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- dates, times, durations ---------- */
 .sva-parts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 1rem; }
 .sva-mini { display: flex; flex-direction: column; gap: 0.25rem; }
 .sva-mini-l { font-size: var(--step--1); font-weight: 700; color: var(--muted); }
-.sva-parts select { width: auto; min-width: 6.5rem; }
+.sva-parts select { width: auto; min-width: 6.8rem; }
 .sva-unit { display: inline-flex; align-items: center; gap: 0.45rem; }
-.sva-q .sva-dur-in { width: 4.6rem; text-align: right; }
+.sva-q .sva-dur-in { width: 4rem; text-align: right; }
 
 /* ---------- Back, page n of m, Next / Send ---------- */
 .sva-nav { display: flex; flex-direction: column; gap: 0.75rem; }
@@ -209,7 +221,6 @@
 .sva-status.err p { color: var(--err); font-weight: 700; }
 
 /* ---------- after sending ---------- */
-.sva-done { border-top: 6px solid var(--ok); }
 .sva-done h2 { display: flex; align-items: center; gap: 0.55rem; font-size: var(--step-2); color: var(--ink); }
 .sva-check {
   flex: none; display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%;
@@ -229,7 +240,6 @@
 }
 
 /* quiz marks */
-.sva-quiz { border-top: 6px solid var(--navy); }
 .sva-quiz h2, .sva-class h2 { font-size: var(--step-2); color: var(--ink); }
 .sva-score { font-size: var(--step-2); font-weight: 700; color: var(--navy); }
 .sva-marks { list-style: none; padding: 0; gap: 0.6rem; }
@@ -243,8 +253,7 @@
 .sva-explain { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.5rem 0.75rem; border-radius: 6px; background: var(--soft); }
 .sva-explain-h { font-size: var(--step--1); font-weight: 700; color: var(--muted); }
 
-/* class results (orange marks class results on this site) */
-.sva-class { border-top: 6px solid var(--accent); }
+/* class results (their bars and numbers are orange, as everywhere on this site) */
 .sva-meta { color: var(--muted); font-size: var(--step--1); font-weight: 700; }
 .sva-classscore { font-size: var(--step-1); font-weight: 700; }
 .sva-stopped { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
@@ -276,6 +285,9 @@
 /* ---------- phones ---------- */
 @media (max-width: 30rem) {
   .sva-q, .sva-block-media { padding: 0.9rem 0.9rem 1rem; }
+  .sva-q.can-clear { padding-bottom: 2.6rem; }
+  .can-clear .sva-rate-val { left: 0.9rem; }
   .sva-block-note { padding: 1rem 0.95rem; }
   .sva .card { padding: 1rem 0.95rem; }
+  .sva .card.sva-head { padding-inline: 0.95rem; }
 }

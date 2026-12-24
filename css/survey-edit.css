@@ -2,9 +2,9 @@
    Look: academic navy on a soft modern surface, on the skeleton of Google Forms — a slim see-through bar with the
    toolbar and the tabs (a pill segment), one centred column of cards, and a floating dock at the bottom.
    Navy (--navy) is the brand; light tints only mark states and kinds: quiz answers green, pure tones indigo,
-   sections pale navy. Accent bars (the title card's top, the selected card's left, a section's left) are drawn by
-   ::before inside a card with overflow: hidden, and the two corners on that edge are square, so that a bar is
-   perfectly straight. Buttons have 8 px corners; filled ones only for the main actions (hand out, add). */
+   sections pale navy. Accent bars (the selected card's left, a section's left) are drawn by ::before inside a card
+   with overflow: hidden, and the two corners on that edge are square, so that a bar is perfectly straight. The title
+   card has none: a plain card. Buttons have 8 px corners; filled ones only for the main actions (hand out, add). */
 
 :root {
   --sve-quiz-bg: #ECFDF5;
@@ -186,10 +186,8 @@ html.sve-modal-open { overflow: hidden; }
 /* ---- cards: 13 px corners, a hairline ring, a light shadow ---- */
 .sve .card { border: 0; border-radius: var(--sve-r); box-shadow: 0 0 0 1px var(--sve-card-line), var(--sve-shadow); }
 
-/* The title block: a straight navy bar along its top (square corners there) */
-.sve-form { position: relative; overflow: hidden; gap: 0.45rem; padding: calc(0.9rem + 4px) 1.25rem 1rem; border-radius: 0 0 var(--sve-r) var(--sve-r); }
-.sve .sve-form { border-radius: 0 0 var(--sve-r) var(--sve-r); }
-.sve-form::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--navy); }
+/* The title block: a plain card */
+.sve-form { gap: 0.45rem; padding: 1rem 1.25rem; }
 .sve .sve-ftitle { font-size: var(--step-3); font-weight: 700; line-height: 1.35; }
 .sve .sve-form textarea, .sve .sve-item textarea, .sve .sve-item input[type="text"], .sve .sve-item input[type="url"] { border-color: transparent; }
 .sve .sve-form textarea:hover, .sve .sve-item :is(textarea, input[type="text"], input[type="url"]):hover { border-color: var(--sve-field-line); }

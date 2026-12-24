@@ -30,7 +30,8 @@ export default {
   "preview.class": "Once handed out, the class results of the questions shown to students appear here.",
   "preview.quizNote": "Students see this after the teacher releases the answers.",
 
-  "reqNote": "Questions marked Required need an answer.",
+  "reqNote": "indicates a required question",
+  "ph": "Your answer",
   "required": "Required",
   "other": "Other:",
   "otherText": "Other (your answer)",

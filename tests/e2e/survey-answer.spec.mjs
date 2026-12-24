@@ -88,3 +88,81 @@ test("dark: the same roles, and the tint is not a card's colour", async ({ page 
   expect(note.bg).not.toBe(card.bg);
   expect([head.bg, head.shadow]).toEqual(["rgba(0, 0, 0, 0)", "none"]);
 });
+
+// ---------------------------------------------------------------- choices: as in Google Forms
+
+const CHOICES = {
+  v: 1, title: "選択肢の見た目", quiz: { on: false, show: "teacher" },
+  items: [
+    { id: "r1", type: "radio", title: "どちらが高く聞こえましたか。", required: true, vis: "teacher", options: opt("1番目", "2番目のほうが少しだけ高く聞こえた", "同じ") },
+    { id: "c1", type: "checkbox", title: "聞こえた音をすべて選んでください。", required: false, vis: "teacher", other: true, options: opt("足音", "時計") },
+    { id: "n1", type: "rating", title: "音のきれいさ", required: false, vis: "teacher", max: 5, icon: "star" },
+    { id: "g1", type: "grid", title: "それぞれの音の高さ", required: false, vis: "teacher",
+      rows: opt("1番", "2番"), cols: opt("高い", "同じ", "低い") },
+  ],
+};
+async function openChoices(page) {
+  await page.addInitScript(form => localStorage.setItem("pc.survey.preview", JSON.stringify(form)), CHOICES);
+  await page.goto("survey/?preview=1");
+  await expect(page.locator(".sva-q")).toHaveCount(4);
+}
+const q = (page, id) => page.locator(`.sva-q[data-qid="${id}"]`);
+
+test("choices stand without frames, their marks and texts each in one column, and answering moves nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 780 });
+  await openChoices(page);
+  for (const id of ["r1", "c1"]) {
+    const rows = await q(page, id).locator(".sva-opt:not(.sva-other)").evaluateAll(ns => ns.map(n => {
+      const c = getComputedStyle(n), mark = n.querySelector("input").getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(n.querySelector("input").nextElementSibling || n);
+      return { frame: parseFloat(c.borderTopWidth) && c.borderTopColor !== "rgba(0, 0, 0, 0)" ? c.borderTopWidth : 0, bg: c.backgroundColor, mark: Math.round(mark.left), text: Math.round(text.getBoundingClientRect().left) };
+    }));
+    expect(rows.length, id).toBeGreaterThan(1);
+    for (const r of rows) expect([r.frame, r.bg, r.mark, r.text], id).toEqual([0, "rgba(0, 0, 0, 0)", rows[0].mark, rows[0].text]);
+  }
+  // The stars of a rating: one line, inside their own question
+  const stars = await q(page, "n1").locator(".sva-star").evaluateAll(ns => ns.map(n => { const r = n.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.left), Math.round(r.bottom)]; }));
+  expect(new Set(stars.map(s => s[0])).size).toBe(1);
+  expect(stars.every((s, i) => !i || s[1] > stars[i - 1][1])).toBe(true);
+  expect(stars[0][2]).toBeLessThanOrEqual(await q(page, "n1").evaluate(n => n.getBoundingClientRect().bottom));
+
+  // Left empty: the message shows; answering takes it away without moving the questions under it
+  await page.locator(".sva-next").click();
+  await expect(q(page, "r1").locator(".sva-err")).toBeVisible();
+  const places = () => page.locator(".sva-q").evaluateAll(ns => ns.map(n => Math.round(n.getBoundingClientRect().top + scrollY)));
+  const before = await places();
+  await q(page, "r1").locator(".sva-opt").nth(1).click();
+  await q(page, "c1").locator(".sva-opt").nth(0).click();
+  await q(page, "n1").locator(".sva-star").nth(3).click();
+  await q(page, "g1").locator(".sva-cell").nth(1).click();
+  expect(await places()).toEqual(before);
+  await expect(q(page, "r1").locator("input").nth(1)).toBeChecked();
+  await expect(q(page, "n1").locator("input").nth(3)).toBeChecked();
+  await page.locator(".sva-next").click();
+  await expect(page.locator(".sva-done")).toBeVisible();
+});
+
+test("what is still missing: the line at the top goes without moving the page, and comes back at its own height", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 780 });
+  const form = { v: 1, title: "必須の質問", quiz: { on: false, show: "teacher" }, items: [
+    { id: "t1", type: "short", title: "聞こえた単語を書いてください。", required: true, vis: "teacher" },
+    { id: "t2", type: "short", title: "もう一度聞いて、書いてください。", required: true, vis: "teacher" }] };
+  await page.addInitScript(f => localStorage.setItem("pc.survey.preview", JSON.stringify(f)), form);
+  await page.goto("survey/?preview=1");
+  const summary = page.locator(".sva-summary"), box = id => q(page, id).locator("input");
+  const top = () => q(page, "t1").evaluate(n => Math.round(n.getBoundingClientRect().top + scrollY));
+  await page.locator(".sva-next").click();
+  await expect(summary).toBeVisible();
+  const said = await summary.textContent(), at = await top();
+  await box("t1").fill("時間");
+  await box("t2").fill("時間");
+  await expect(summary).toHaveText("");
+  expect(await top()).toBe(at);
+  // Emptied again, and sent: the same words, with nothing left of the kept height
+  await box("t1").fill("");
+  await box("t2").fill("");
+  await page.locator(".sva-next").click();
+  await expect(summary).toHaveText(said);
+  expect(await summary.evaluate(n => n.style.height)).toBe("");
+});

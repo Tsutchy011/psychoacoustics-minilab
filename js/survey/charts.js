@@ -21,7 +21,7 @@ function bar(t, { label, k, n, right = false, mine = false, tone = "" }) {
       label,
       right ? el("span", { class: "sv-tag ok", text: t("sv.res.right") }) : null,
       mine ? el("span", { class: "sv-tag mine", text: t("sv.res.mine") }) : null),
-    el("span", { class: "sv-bar-track", "aria-hidden": "true" }, el("span", { class: "sv-bar-fill", style: `width:${p}%` })),
+    el("span", { class: "sv-bar-track", "aria-hidden": "true" }, k ? el("span", { class: "sv-bar-fill", style: `width:${p}%` }) : null),
     el("span", { class: "sv-bar-val num", text: `${t("sv.res.people", { n: k })} · ${t("sv.res.share", { p })}` }));
 }
 

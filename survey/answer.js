@@ -263,7 +263,7 @@ function headCard(first) {
     el("h1", { class: f.title ? "ugc" : null, id: "formTitle", tabindex: "-1", text: f.title || t("sva.untitled") }));
   if (!first) return card;
   if (f.desc) card.append(el("p", { class: "sva-desc ugc", text: f.desc }));
-  if (questions(f).some(q => q.required)) card.append(el("p", { class: "hint", text: t("sva.reqNote") }));
+  if (questions(f).some(q => q.required)) card.append(el("p", { class: "hint" }, el("span", { class: "sva-req", text: "*" }), " " + t("sva.reqNote")));
   if (f.quiz.on) card.append(el("p", { class: "sva-quiznote", text: t(f.quiz.show === "submit" ? "sva.quiz.noteSubmit" : "sva.quiz.noteTeacher") }));
   return card;
 }
@@ -388,12 +388,16 @@ function paintStatus() {
   paintNav();
 }
 
-function paintSummary() {
+/** keep: the student is answering; when nothing is left to say, the line stays empty so that the page does not move. */
+function paintSummary({ keep = false } = {}) {
   if (!refs.summary) return;
   const n = [...nodes.keys()].filter(id => S.errors[id]).length;
   const parts = [];
   if (n) parts.push(t("sv.err.some", { n }));
   if (S.errors.form) parts.push(S.errors.form === "too_long" ? t("sv.err.form") : t("sv.err.bad"));
+  if (parts.length) refs.summary.style.height = "";
+  else if (keep && refs.summary.textContent) refs.summary.style.height = `${refs.summary.offsetHeight}px`;
+  refs.summary.classList.toggle("done", keep && !parts.length);
   refs.summary.textContent = parts.join(lang() === "ja" ? "" : " ");   // no space after 。
 }
 
@@ -442,8 +446,8 @@ function onAnswer(id, value) {
   if (S.errors[id] || S.errors.form) {
     delete S.errors[id];
     delete S.errors.form;
-    setError(nodes.get(id), "");
-    paintSummary();
+    setError(nodes.get(id), "", { keep: true });
+    paintSummary({ keep: true });
   }
   if (S.confirm) { S.confirm = false; paintConfirm(); }
   if (S.sendState === "bad" || S.sendState === "large") S.sendState = "idle";

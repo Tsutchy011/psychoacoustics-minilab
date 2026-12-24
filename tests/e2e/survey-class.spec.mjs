@@ -80,6 +80,27 @@ test("class results: one calm line until something is shared, then the shared ch
   await expect(card.locator("[data-testid=class-wait]")).toHaveCount(0);
 });
 
+test("the bars of one question start and end on the same lines, however long the labels and numbers are", async ({ page, baseURL }) => {
+  const sid = await makeSession(page, baseURL, REFLECTION);
+  const served = await serveView(page);
+  await answerAndSend(page, sid);
+  const form = cleanForm(REFLECTION);
+  const answers = [...Array.from({ length: 12 }, () => ({ answers: { q3: "o0" } })), { answers: { q3: "o1" } }];
+  served.view = { ok: true, pub_at: Date.now(), open: true, pub: studentView(form, aggregate(form, answers), { opened: { q3: true } }) };
+  const chart = page.locator(".sva-class .sva-res[data-qid=q3]");
+  await expect(chart).toBeVisible({ timeout: 15_000 });
+  await expect(chart.locator(".sv-bar-val").first()).toHaveText("12人 · 92%");
+
+  for (const width of [1000, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const boxes = await chart.locator(".sv-bar-track").evaluateAll(list => list.map(n => { const b = n.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right)].join("–"); }));
+    expect(boxes).toHaveLength(3);
+    expect(new Set(boxes).size, `${width} px: ${boxes.join(", ")}`).toBe(1);
+  }
+  // … and an option nobody chose has no bar at all
+  await expect(chart.locator(".sv-bar-fill")).toHaveCount(2);
+});
+
 test("a quiz before its answers are released: the same calm wording for the score and the class average", async ({ page, baseURL }) => {
   const sid = await makeSession(page, baseURL, QUIZ);
   await serveView(page);

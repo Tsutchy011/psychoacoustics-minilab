@@ -16,7 +16,7 @@
 // Styles: css/survey-answer.css (.sva-*).
 
 import { el, pad2 } from "../js/util.js";
-import { plain } from "../js/wrap-ja.js";
+import { plain, breakJa } from "../js/wrap-ja.js";
 import { OTHER_MARK, LIMITS, isOther } from "../js/survey/form.js";
 
 // ---------------------------------------------------------------- helpers without the DOM (tested in Node)
@@ -145,6 +145,32 @@ export function otherBlank(q, a) {
   return false;
 }
 
+/** About how wide a text is, in em (Latin letters are a little over half as wide as Japanese ones). */
+const ems = s => [...plain(s)].reduce((w, c) => w + (c.charCodeAt(0) < 0x250 ? 0.58 : 1), 0);
+/** The widest piece of a text that stays on one line, in em (js/wrap-ja.js marks where Japanese may break). */
+const widestPiece = s => Math.max(0, ...String(s).split(/[\u200b\s]+/).map(ems));
+
+/**
+ * How a grid fits a width (px inside the card), so that its buttons always stand in columns:
+ *   "table"  row names at the left, column names above, as in Google Forms (also on phones when it fits)
+ *   "caps"   each row's name on a line of its own, the buttons under it in columns, each with its name below
+ *   "list"   each row's name, then one choice a line (long or many column names)
+ * row, col: the least widths (px) of the table's row names and of one of its columns.
+ */
+export function gridLayout(q, width) {
+  const n = q.cols.length, S1 = 14, S0 = 16;                      // px: column names (small, bold), row names
+  const names = q.cols.map(c => breakJa(c.label || "—"));
+  const piece = Math.max(44, Math.max(...names.map(widestPiece)) * S1 + 8);     // a column's name, broken where it may
+  const line = Math.max(44, Math.max(...names.map(ems)) * S1 + 8);              // … and on one line
+  const rows = Math.max(...q.rows.map(r => ems(r.label || "—"))) * S0 + 18;
+  const row = Math.min(Math.max(52, rows), 112);
+  // Row names that would need more than about four lines beside the buttons go above them instead.
+  if (n * piece + row <= width && rows <= 4 * (width - n * piece)) {
+    return { layout: "table", row: Math.floor(row), col: Math.floor(Math.min(line, (width - row) / n)) };
+  }
+  return { layout: n * piece <= width ? "caps" : "list", row: 0, col: 0 };
+}
+
 // ---------------------------------------------------------------- one item of a page
 
 const idsOf = id => ({ box: `q-${id}`, title: `q-${id}-t`, desc: `q-${id}-d`, hint: `q-${id}-h`, err: `q-${id}-e`, ctl: `q-${id}-c` });
@@ -219,7 +245,9 @@ function questionNode(q, ctx) {
   const described = [q.desc ? id.desc : "", hint ? id.hint : "", id.err].filter(Boolean).join(" ");
   const title = [
     el("span", { class: "ugc", text: q.title || t("sva.noTitle") }),
-    q.required ? el("span", { class: "sva-req", text: t("sva.required") }) : null,
+    // A red asterisk right after the title, as in Google Forms (the note at the top says what it means); the space
+    // before it does not break. Screen readers get the word.
+    q.required ? el("span", { class: "sva-req", title: plain(t("sva.required")) }, el("span", { "aria-hidden": "true", text: "\u00a0*" }), el("span", { class: "sr-only", text: t("sva.required") })) : null,
   ];
   let clearBtn = null;
   const env = {
@@ -241,7 +269,7 @@ function questionNode(q, ctx) {
   paintClear();
 
   const box = el(group ? "fieldset" : "div", {
-    class: `sva-q sva-t-${q.type}`, id: id.box, "data-qid": q.id,
+    class: `sva-q sva-t-${q.type}${clearBtn ? " can-clear" : ""}`, id: id.box, "data-qid": q.id,
     role: radios ? "radiogroup" : null,
     "aria-labelledby": radios ? id.title : null,
     "aria-describedby": group ? described : null,
@@ -255,17 +283,23 @@ function questionNode(q, ctx) {
     q.media ? ctx.media(q.media) : null,
     hint ? el("p", { class: "sva-hint", id: id.hint, text: hint }) : null,
     part.node,
-    clearBtn ? el("div", { class: "sva-clear-row" }, clearBtn) : null,
-    el("p", { class: "sva-err", id: id.err, hidden: true }));
+    el("p", { class: "sva-err", id: id.err, hidden: true }),
+    clearBtn);
   return box;
 }
 
-/** Show a problem under a question (a string, or an element for the teacher's own words), or clear it with "". */
-export function setError(node, msg) {
+/**
+ * Show a problem under a question (a string, or an element for the teacher's own words), or clear it with "".
+ * keep: its line stays, empty, so that the questions below do not move while the student goes on answering.
+ */
+export function setError(node, msg, { keep = false } = {}) {
   const box = node && node.querySelector(".sva-err");
   if (!box) return;
+  const still = keep && !msg && !box.hidden;
+  if (still) box.style.minHeight = `${box.offsetHeight}px`;
+  else box.style.minHeight = "";
   box.replaceChildren(...(msg ? [msg] : []));
-  box.hidden = !msg;
+  box.hidden = !msg && !still;
   node.classList.toggle("invalid", !!msg);
   const marked = [...node.querySelectorAll("[data-inv]")];
   if (node.hasAttribute("data-inv")) marked.push(node);
@@ -288,11 +322,13 @@ export function focusQuestion(node, { scroll = true } = {}) {
 
 const textOf = v => (v == null ? "" : String(v));
 
-/** "12 / 300 characters" under a text box (red when over). */
-function counter(field, max, t) {
+/** "12 / 300 characters" under a text box (red when over). always: from the start (the teacher set a length); else
+ *  only once the text comes near the limit. */
+function counter(field, max, t, always = true) {
   const node = el("p", { class: "sva-count num" });
   const paint = () => {
     const n = [...field.value].length;
+    node.hidden = !always && n < max * 0.8;
     node.textContent = t("sva.count", { n, max });
     node.classList.toggle("over", n > max);
   };
@@ -322,6 +358,7 @@ const BUILD = {
       type: "text", id: env.id.ctl, class: "sva-text", autocomplete: "off", enterkeyhint: "done",
       inputmode: mode, autocapitalize: mode === "email" || mode === "url" ? "none" : null, spellcheck: mode ? "false" : null,
       "aria-describedby": env.described, "aria-required": q.required ? "true" : null, "data-inv": "",
+      placeholder: plain(env.t("sva.ph")),
     });
     inp.value = textOf(env.get());
     const count = v.kind === "length" && v.max != null ? counter(inp, v.max, env.t) : null;
@@ -333,11 +370,11 @@ const BUILD = {
     const v = q.valid || {};
     const max = v.kind === "length" && v.max != null ? v.max : LIMITS.paragraph;
     const ta = el("textarea", {
-      id: env.id.ctl, class: "sva-area", rows: "3",
+      id: env.id.ctl, class: "sva-area", rows: "2", placeholder: plain(env.t("sva.ph")),
       "aria-describedby": env.described, "aria-required": q.required ? "true" : null, "data-inv": "",
     });
     ta.value = textOf(env.get());
-    const count = counter(ta, max, env.t);
+    const count = counter(ta, max, env.t, v.kind === "length");
     // The box grows with the text (no inner scroll bar on phones).
     const grow = () => {
       if (!ta.isConnected) return;
@@ -374,7 +411,7 @@ const BUILD = {
       r.checked = cur === v;
       r.addEventListener("change", () => { if (r.checked) env.set(v); });
       radios.push(r);
-      tiles.push(el("label", { class: "sva-pt" }, r, el("span", { class: "sva-box num", "aria-hidden": "true", text: String(v) })));
+      tiles.push(el("label", { class: "sva-pt" }, r, el("span", { class: "sva-pt-n num", "aria-hidden": "true", text: String(v) })));
     }
     // The end labels (read out with the end tiles, so hidden from screen readers here)
     const ends = q.loLabel || q.hiLabel
@@ -383,7 +420,7 @@ const BUILD = {
         el("span", { class: "hi" }, q.hiLabel ? [el("span", { class: "ugc", text: q.hiLabel }), " ", el("b", { class: "num", text: String(q.hi) })] : null))
       : null;
     return {
-      node: el("div", { class: "sva-scale" }, ends, el("div", { class: "sva-pts" }, tiles)),
+      node: el("div", { class: "sva-scale" }, ends, el("div", { class: "sva-pts" + (tiles.length > 7 ? " many" : ""), style: `--n: ${tiles.length}` }, tiles)),
       clear: () => { for (const r of radios) r.checked = false; },
     };
   },
@@ -407,7 +444,7 @@ const BUILD = {
     radios.forEach((r, i) => r.addEventListener("change", () => { if (r.checked) { paint(i + 1); env.set(i + 1); } }));
     paint(Number.isInteger(cur) ? cur : 0);
     return {
-      node: el("div", { class: "sva-rating sva-" + (ICONS[q.icon] ? q.icon : "star") }, el("div", { class: "sva-stars" }, labs), val),
+      node: el("div", { class: "sva-rating" }, el("div", { class: "sva-stars" }, labs), val),
       clear: () => { for (const r of radios) r.checked = false; paint(0); },
     };
   },
@@ -556,8 +593,7 @@ function choices(q, env, kind) {
   };
 }
 
-/** A grid: one radio button (or several checkboxes) per row. A table on wide screens; on phones each row is
- *  a group of its own with the column names beside the buttons (css/survey-answer.css). */
+/** A grid: one radio button (or several checkboxes) per row, laid out to fit its card (gridLayout above). */
 function grid(q, env, multi) {
   const cur = env.get();
   const cols = q.cols;
@@ -600,10 +636,19 @@ function grid(q, env, multi) {
     env.set(setGridCell(q, env.get(), rowId, inp.value));
   }
 
-  // The wrapper is the box that the container queries of the stylesheet measure (a fieldset cannot be one).
-  const size = cols.length <= 4 ? " few" : cols.length >= 8 ? " many" : "";
+  const box = el("div", { class: "sva-grid", style: `--cols: ${cols.length}` }, head, rows);
+  const node = el("div", { class: "sva-grid-wrap" }, box);
+  const fit = width => {
+    if (!width) return;
+    const g = gridLayout(q, width);
+    box.dataset.layout = g.layout;
+    box.style.setProperty("--row", g.row + "px");
+    box.style.setProperty("--col", g.col + "px");
+  };
+  fit(Math.min(document.documentElement.clientWidth || 390, 736) - 64);     // about the card's inside, until it is measured
+  if (typeof ResizeObserver === "function") new ResizeObserver(es => fit(es[0].contentRect.width)).observe(node);
   return {
-    node: el("div", { class: "sva-grid-wrap" }, el("div", { class: "sva-grid" + size, style: `--cols:${cols.length}` }, head, rows)),
+    node,
     clear: () => { for (const inputs of byRow.values()) for (const x of inputs) x.checked = false; },
   };
 }

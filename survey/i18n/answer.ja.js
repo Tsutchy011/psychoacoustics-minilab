@@ -34,7 +34,8 @@ export default {
   "preview.quizNote": "学生には、教員が正解を公開した後に表示されます。",
 
   // questions
-  "reqNote": "［必須］の質問には回答が必要です。",
+  "reqNote": "は必須の質問です",
+  "ph": "回答を入力",
   "required": "必須",
   "other": "その他：",
   "otherText": "その他の内容",
