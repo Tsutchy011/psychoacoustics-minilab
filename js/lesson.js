@@ -6,7 +6,7 @@
 // The steps themselves are the survey and experiment pages (js/lesson-bar.js puts the same stepper on them).
 
 import { t, tIn, plain, lang, initLangButtons, fmtTime } from "./i18n.js";
-import { $, el, put, param, copyText, selectText } from "./util.js";
+import { $, el, put, param, copyText, copyable, selectText } from "./util.js";
 import { api, DEMO, HOME, normalizeCode } from "./api.js";
 import { byId, pageUrl } from "./experiments.js";
 import { SITE_ROOT } from "../config.js";
@@ -120,7 +120,7 @@ function drawEnd() {
   const missing = steps.map((s, i) => [s, i]).filter(([s]) => !S.done[s.sid]);
   const link = riapeLink(S.pack, riapeRows());
   const status = el("p", { class: "hint", role: "status", "aria-live": "polite", "data-testid": "lesson-copy-status" });
-  const textBox = el("pre", { class: "lesson-text", "data-testid": "lesson-text", tabindex: "0" }, link.text);
+  const textBox = copyable(el("pre", { class: "lesson-text", "data-testid": "lesson-text", tabindex: "0" }), link.text);
   const copy = async () => {
     if (await copyText(link.text)) { status.textContent = t("lesson.end.copied"); return true; }
     selectText(textBox);

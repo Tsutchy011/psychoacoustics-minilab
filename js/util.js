@@ -1,5 +1,7 @@
 // Small helpers shared by every page.
 
+import { breakJa } from "./wrap-ja.js";
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -21,6 +23,18 @@ export function el(tag, attrs = {}, ...kids) {
 /** Fill a node with these parts, leaving out the empty ones (replaceChildren alone writes null as the word "null"). */
 export function put(node, ...kids) {
   node.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
+  return node;
+}
+
+/** A text to read on the page and to copy from it, into a node: Japanese lines break between phrases only, and what
+ *  someone selects and copies by hand comes without the marks for that (copyText below leaves them out as well). */
+export function copyable(node, text) {
+  node.textContent = breakJa(text);
+  node.oncopy = e => {
+    if (!e.clipboardData) return;
+    e.clipboardData.setData("text/plain", String(getSelection()).replace(/[\u200b\u2060]/g, ""));
+    e.preventDefault();
+  };
   return node;
 }
 

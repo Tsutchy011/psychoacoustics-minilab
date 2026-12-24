@@ -8,7 +8,7 @@
 // survey's own results (js/survey/panel.js, loaded only for surveys); #exp=survey opens the editor.
 
 import { t, tIn, lang, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
-import { $, el, param, copyText, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
+import { $, el, param, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
 import { api, DEMO, HOME, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, updateSession, forgetSession, fixHomeLinks } from "./api.js";
 import { initThemeButton } from "./theme.js";
 import { byId, loadSpec, pageUrl } from "./experiments.js";
@@ -448,7 +448,7 @@ function fillLive() {
   $("#hideChart").textContent = S.hidden ? t("share.showChart") : t("share.hideChart");
   $("#expiry").textContent = t("share.expiry", { date: fmtDate(S.info.expires_at, { year: "numeric", month: "short", day: "numeric" }) });
   $("#peopleBox summary span").textContent = t(S.survey ? "svp.peopleN" : "share.peopleN", { n });
-  $("#noticeText").textContent = noticeText();
+  copyable($("#noticeText"), noticeText());
   renderPeople();
 }
 
@@ -607,7 +607,7 @@ $("#hideChart").addEventListener("click", () => { S.hidden = !S.hidden; fillLive
 
 $("#copyLink").addEventListener("click", () => copyFrom($("#studentUrl")));
 $("#copyNotice").addEventListener("click", () => {
-  $("#noticeText").textContent = noticeText();
+  copyable($("#noticeText"), noticeText());
   copyFrom($("#noticeText"));
 });
 $("#copyAdmin").addEventListener("click", async () => {

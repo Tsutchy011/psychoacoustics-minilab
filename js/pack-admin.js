@@ -8,7 +8,7 @@
 // A pack is a session with exp "pack" (js/lesson-pack.js); its steps keep their own codes, keys and results.
 
 import { t, tIn, lang, plain, fmtDate } from "./i18n.js";
-import { el, put, toast } from "./util.js";
+import { el, put, copyable, toast } from "./util.js";
 import { api, DEMO, HOME, SID_RE, mySessions, rememberSession, findSession, updateSession, forgetSession } from "./api.js";
 import { EXPERIMENTS, byId, loadSpec } from "./experiments.js";
 import { qrSvg } from "./qr.js";
@@ -134,7 +134,7 @@ export async function renderPack(root, p, ctx) {
   document.title = plain(`${t("pack.eyebrow")} ${p} | ${title}`);
 
   const urlNode = el("p", { class: "url", "data-testid": "pack-url", text: url });
-  const notice = el("pre", { class: "notice", text: noticeOf(p, pack) });
+  const notice = copyable(el("pre", { class: "notice" }), noticeOf(p, pack));
   const adminNode = el("p", { class: "url", hidden: true });
   const counts = new Map();
   const rows = pack.steps.map((s, i) => {
@@ -145,7 +145,7 @@ export async function renderPack(root, p, ctx) {
       el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
       el("span", { class: "stack tight pack-row-text" },
         el("span", { class: "lesson-step-name ugc", text: nameIn(lang(), s, i) }),
-        el("span", { class: "muted small" }, `${kindWord(s.exp)} · ${t("home.code")} ${s.sid}`, " ", count)),
+        el("span", { class: "muted small pack-row-line" }, el("span", {}, `${kindWord(s.exp)} · ${t("home.code")} ${s.sid}`), count)),
       m ? el("a", { class: "btn tint", href: `#open=${s.sid}&pack=${p}`, "data-testid": `pack-open-${i + 1}` }, t("pack.openResults"))
         : el("span", { class: "hint pack-nokey", text: t("pack.noKey") }));
   });
@@ -155,10 +155,10 @@ export async function renderPack(root, p, ctx) {
       if (!m || !node) return;
       try {
         const x = await api.results(s.sid, m.key, NO_ITEMS);
-        node.textContent = `· ${t("pack.count", { n: x.devices })} · ${t(x.open ? "share.isOpen" : "share.isClosed")}`;
+        node.textContent = `${t("pack.count", { n: x.devices })} · ${t(x.open ? "share.isOpen" : "share.isClosed")}`;
         updateSession(s.sid, { n: x.devices, expires_at: x.expires_at });
       } catch (e) {
-        node.textContent = e.code === "not_found" ? "· " + t("pack.stepGone") : "";
+        node.textContent = e.code === "not_found" ? t("pack.stepGone") : "";
       }
     }));
   };
@@ -494,7 +494,7 @@ function drawNew(root, ctx) {
     const link = riapeLink(pack, rows);
     put(preview,
       el("h3", { class: "h-sm", text: t("pack.preview") }),
-      el("pre", { class: "lesson-text", "data-testid": "pack-preview" }, rows.length ? link.text : "—"),
+      copyable(el("pre", { class: "lesson-text", "data-testid": "pack-preview" }), rows.length ? link.text : "—"),
       el("p", { class: "hint", text: t("pack.previewNote") }),
       riape.mode === "gform" && link.url ? el("p", { class: "hint" + (link.level ? " warn-text" : ""), "data-testid": "pack-length",
         text: t(link.level ? "pack.lengthOver" : "pack.length", { n: num(link.url.length), max: num(PACK_LIMITS.urlBudget) }) }) : null);

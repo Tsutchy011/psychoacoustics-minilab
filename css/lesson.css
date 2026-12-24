@@ -31,7 +31,7 @@
 .lesson-warn { margin: 0; border-left: 4px solid var(--warn); background: var(--warn-soft); padding: 0.55rem 0.9rem; border-radius: 6px; }
 .lesson-text {
   margin: 0; padding: 0.8rem 0.9rem; border-radius: var(--radius-sm); background: var(--soft); border: 1px solid var(--line);
-  font-family: var(--font-body); font-size: var(--step-0); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
+  font-family: var(--font-body); font-size: var(--step-0); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 22rem; overflow: auto;
 }
 .lesson-acts { gap: 0.6rem; }
@@ -51,6 +51,7 @@
   padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper);
 }
 .pack-row-text { min-width: 0; }
+.pack-row-line { display: flex; flex-wrap: wrap; gap: 0.1rem 0.9rem; }      /* the numbers whole: beside the code or under it */
 .pack-row .tight-row { gap: 0.4rem; }
 .pack-name { width: 100%; }
 .pack-acts { gap: 0.25rem; flex-wrap: nowrap; }

@@ -6,7 +6,8 @@
 //   kanji, katakana, a letter or a digit (端末の|音量を|調整して…);  and inside a run of hiragana, only at
 //   a few sure places: after を, before どうか, after だけ and もう一度, and before ください / います after
 //   a long piece (周波数を|もう一度選択してください, 聞き取れるか|どうか, 聞き取りやすくなって|います).
-// No break: after the prefixes お/ご; after a verb stem in a compound word (聞き分ける, 絞り込む,
+// No break: after the prefixes お/ご (after a particle the line may break before them: 案内を|お願いします,
+// 開くまで|お待ちください); after a verb stem in a compound word (聞き分ける, 絞り込む,
 // 読み込み, 使い方, べき指数 — hiragana ending in い, き, り, み, し, …); after ・ when a word of one or two
 // characters follows (配布・集計, スマホ・PC, 正面・右45°…); inside a short ［…］ (button names such as
 // ［コードで参加］); after a closing bracket before a particle while the piece is short (（ギャップ）を; a longer
@@ -60,9 +61,12 @@ const SHORT = 8;   // pieces up to this width may keep a particle after a bracke
 const SET = ["もう一度", "もう一方", "もう少し", "もう1回", "もう一つ", "その他"];   // set phrases kept whole (see KEEP)
 const ahead = (cs, i, n) => cs.slice(i, i + n).join("");
 
+const PARTICLE = "をにがはでともてのかやへ";   // お or ご after one of these is a prefix (not the end of いちご, たまご, なお)
+
 /** Between two hiragana: the few places where a phrase surely ends (piece = width since the last break). */
 function hiraganaBreak(cs, i, a, piece) {
   if (a === "を") return true;                                                     // 周波数を|もう一度
+  if ("おご".includes(cs[i]) && PARTICLE.includes(a) && i + 1 < cs.length && kind(cs[i + 1]) === "C") return true;   // 開くまで|お待ちください
   if ((a === "て" || a === "で") && piece >= 6
       && (ahead(cs, i, 4) === "ください" || /^い(ます|る|ない|た)/.test(ahead(cs, i, 3)))) return true;   // 聞き取りやすくなって|います
   if (a === "か" && ahead(cs, i, 3) === "どうか") return true;                      // 聞き取れるか|どうか
@@ -83,7 +87,7 @@ function breakBefore(cs, i, a0, a, piece) {
   if (ka === "E") return kb === "H" ? piece > SHORT : kb !== "P" && kb !== "E";   // （ギャップ）を, but （localStorage）|にだけ
   if (kb === "O") return ka !== "O";
   if (ka === "H" && (kb === "C" || kb === "K" || kb === "A")) {
-    if ((a === "お" || a === "ご") && (!a0 || kind(a0) !== "H")) return false;   // お知らせ, ご確認
+    if ((a === "お" || a === "ご") && (!a0 || kind(a0) !== "H" || PARTICLE.includes(a0))) return false;   // お知らせ, ご確認, 案内をお願い
     if (a === "け" && a0 === "だ") return true;                                  // どれだけ|変わるか
     if (STEM.includes(a)) return false;                                          // 聞き分ける, 絞り込む
     return true;
