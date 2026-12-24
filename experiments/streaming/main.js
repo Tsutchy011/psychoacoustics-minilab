@@ -1,34 +1,24 @@
-// Stream segregation boundaries. The sounds and steps are in logic.js: sine tones in a low–high–low–pause gallop,
-// low 500 Hz, high 2/4/8/12 semitones above, on one ladder of 8 tempo steps. For each frequency difference the
-// segregation series gets faster (panel 2) and the fusion series gets slower (panel 3). The two are measured in
-// panels of their own: with both in one panel, people lost track of which one they were answering.
-// The class version (exp_streaming.html) works the same way.
+// Stream segregation. The sounds and steps are in logic.js: sine tones in a low–high–low–pause gallop, low 500 Hz,
+// high 2/4/8/12 semitones above, at five tempos. After each step of about 5 s the student chooses how it sounded:
+// one sequence, two streams, or either; the answer starts the next step. The result is a grid in the orientation of
+// the figure in textbooks. The class version (exp_streaming.html) works the same way.
 
-import { t, lang, initLangButtons, plain, richText } from "../../js/i18n.js";
+import { t, initLangButtons, plain, richText, lang } from "../../js/i18n.js";
 import { $, el, store } from "../../js/util.js";
 import { loadSpec } from "../../js/experiments.js";
 import { joinClass, classBanner, sendBox, demoBackLink } from "../../js/exp-client.js";
 import { DEMO, fixHomeLinks } from "../../js/api.js";
-import { palette } from "../../js/charts.js";
 import {
-  SEMIS, SERIES, LADDER, N_STEP, LEVEL, RAMP, TONE, TEST_MS, TEST_SEMI,
-  gain, rateOf, dirOf, stepsOf, noneOf, beyond, boundaryOf, slotFreq, seriesPlan, akey, cleanAnswers, resultString, remaining, rowsOf,
+  SEMIS, STEPS, N_STEP, ANSWERS, LEVEL, RAMP, TONE, STEP_SEC, NEXT_MS, TEST_MS, TEST_SEMI,
+  gain, rateOf, slotFreq, stepPlan, cleanAnswers, remaining, answerAt, resultString,
 } from "./logic.js";
 
 const KEY = "pc.exp.streaming";
-const FONT = "Hiragino Sans, Yu Gothic UI, Meiryo, sans-serif";
-// Words per series (written out in full so that every key can be found in the dictionaries)
+// Words per answer (written out in full so that every key can be found in the dictionaries)
 const WORDS = {
-  split: {
-    text: "streaming.split.text", playing: "streaming.split.playing", hint: "streaming.split.hint", none: "streaming.split.none",
-    mark: "streaming.split.mark", markAll: "streaming.split.markAll", markNone: "streaming.split.markNone",
-    done: "streaming.done.split", label: "streaming.series.split",
-  },
-  fuse: {
-    text: "streaming.fuse.text", playing: "streaming.fuse.playing", hint: "streaming.fuse.hint", none: "streaming.fuse.none",
-    mark: "streaming.fuse.mark", markAll: "streaming.fuse.markAll", markNone: "streaming.fuse.markNone",
-    done: "streaming.done.fuse", label: "streaming.series.fuse",
-  },
+  one: { name: "streaming.ans.one", sub: "streaming.sub.one", cell: "streaming.cell.one" },
+  either: { name: "streaming.ans.either", sub: "streaming.sub.either", cell: "streaming.cell.either" },
+  two: { name: "streaming.ans.two", sub: "streaming.sub.two", cell: "streaming.cell.two" },
 };
 
 await loadSpec("streaming");
@@ -39,16 +29,14 @@ $("#demoBanner").hidden = !DEMO;
 demoBackLink($("#demoBack"), cls);
 classBanner($("#classBanner"), cls);
 
-// ---- saved answers: { last: { "split:2": the last step with the first percept, … }, updated } ----
-// (until 2026-12-24 the page saved boundaries under "bound", measured with other steps: those are not read)
-let st = { last: cleanAnswers((store.get(KEY, null) || {}).last) };
+// ---- saved answers: { ans: { 2: "11111", … }, updated } ----
+// (until 2026-12-24 the page measured boundaries and saved them under "last" or "bound": those are not read)
+let st = { ans: cleanAnswers((store.get(KEY, null) || {}).ans) };
 const save = () => { st.updated = new Date().toISOString(); store.set(KEY, st); };
-const answerOf = (sr, sm) => st.last[akey(sr.id, sm)];
 
 // ---- audio ----
 let ctx = null, timer = null, beatTimer = null, nextAt = 0, slot = 0, firstAt = 0;
-let srcs = [], seqTimers = [];
-let testOn = false, playing = null;      // playing: the panel whose series is being played
+let srcs = [], stepTimer = null, testOn = false;
 
 function audio() {
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -72,7 +60,10 @@ function beep(when, f, dur) {
   o.start(when);
   o.stop(when + dur + 0.02);
 }
+/** Stop every tone, and forget the timer that waits for the end of a step or for the next one. */
 function silence() {
+  clearTimeout(stepTimer);
+  stepTimer = null;
   for (const o of srcs) {
     try { o.stop(); } catch { /* already stopped */ }
     try { o.disconnect(); } catch { /* already disconnected */ }
@@ -80,7 +71,7 @@ function silence() {
   srcs = [];
 }
 
-// The test sound: the gallop at 120 ms per tone, scheduled a little ahead, until stopped
+// ---- step 1: the test sound, a gallop at 120 ms per tone, scheduled a little ahead, until stopped ----
 function scheduler() {
   const d = TEST_MS / 1000;
   while (nextAt < ctx.currentTime + 0.25) {
@@ -90,12 +81,11 @@ function scheduler() {
     slot++;
   }
 }
-function lamps() {
-  const k = Math.floor((ctx.currentTime - firstAt) * 1000 / TEST_MS) % 4;
+function lamps(k = Math.floor((ctx.currentTime - firstAt) * 1000 / TEST_MS) % 4) {
   for (let i = 0; i < 4; i++) $("#b" + i).classList.toggle("on", i === k && i !== 3);
 }
 function startTest() {
-  stopAll();
+  if (busy()) halt("streaming.testInstead");      // a step waiting for its answer stays open
   audio();
   testOn = true;
   nextAt = firstAt = ctx.currentTime + 0.1;
@@ -105,285 +95,196 @@ function startTest() {
   scheduler();
   paintTest();
 }
-/** Stop every sound and drop a choice or an answer that was still open. */
-function stopAll() {
-  seqTimers.forEach(clearTimeout);
-  seqTimers = [];
-  silence();
+function stopTest() {
+  if (!testOn) return;
   clearInterval(timer);
-  timer = null;
   clearInterval(beatTimer);
-  beatTimer = null;
+  timer = beatTimer = null;
   testOn = false;
-  playing = null;
-  for (let i = 0; i < 4; i++) $("#b" + i).classList.remove("on");
-  for (const p of panels) {
-    p.sm = p.at = null;
-    p.asking = false;
-    say(p, idle(p));
-  }
+  silence();
+  lamps(-1);
   paintTest();
-  paintPanels();
 }
-
-// ---- step 1 ----
-$("#testBtn").addEventListener("click", () => { if (testOn) stopAll(); else startTest(); });
+$("#testBtn").addEventListener("click", () => { if (testOn) stopTest(); else startTest(); });
 function paintTest() {
   $("#testBtn").textContent = t(testOn ? "streaming.step1.stop" : "streaming.step1.play");
   $("#testInfo").textContent = testOn ? t("streaming.test.info", { ms: TEST_MS, rate: rateOf(TEST_MS).toFixed(1) }) : "";
 }
 
-// ---- steps 2 (segregation) and 3 (fusion) ----
-// Steps of fixed tempo are played in order, and the answer is up to which step the first percept lasted
-// (as in other class experiments). Adjusting a tempo by hand let people go back and forth around the boundary.
-// Panel state: sm = the chosen frequency difference, at = the step being played, asking = an answer is awaited,
-// msg = the words shown, as [key, vars] pairs, so that they can be drawn again in the other language.
-const panels = SERIES.map(sr => {
-  const by = name => $(`#${name}-${sr.id}`);
-  return {
-    sr, words: WORDS[sr.id], sm: null, at: null, asking: false, msg: [],
-    text: by("text"), fcs: by("fcs"), beads: by("beads"), now: by("now"), play: by("play"), stop: by("stop"), status: by("status"), counts: by("counts"),
-  };
+// ---- step 2: one frequency difference at a time, step by step ----
+// phase: idle → play (sounding) → ask (waiting for the answer) → wait (a moment before the next step) → play …
+// got: the answers so far at this frequency difference. They are kept once all steps have one; a series that is
+// stopped starts again at step 1.
+const run = { sm: remaining(st.ans)[0] || null, got: "", phase: "idle" };
+let msg = [];                              // the words shown, as [key, vars] pairs, to draw them again in the other language
+const busy = () => run.phase === "play" || run.phase === "wait";
+const stepNow = () => (run.phase === "idle" ? 0 : run.got.length + (run.phase === "wait" ? 0 : 1));
+
+function say(...m) { msg = m; paintMsg(); }
+function paintMsg() { $("#status").textContent = msg.map(([key, vars]) => t(key, vars)).join(lang() === "ja" ? "" : " "); }
+
+const fcs = SEMIS.map(sm => el("button", { class: "btn fc", type: "button", onclick: () => choose(sm) },
+  el("span", { class: "lab", text: String(sm) }), el("span", { class: "mark" })));
+$("#fcs").replaceChildren(...fcs);
+const beads = STEPS.map((ms, i) => el("span", { text: String(i + 1) }));
+$("#beads").replaceChildren(...beads);
+const answers = ANSWERS.map(a => {
+  const b = el("button", { class: `btn ${a.name}`, type: "button" }, el("span", { class: "name" }), el("span", { class: "how" }));
+  b.addEventListener("click", () => answer(a.id, b));
+  return b;
 });
+$("#answers").replaceChildren(...answers);
 
-function say(p, ...msg) { p.msg = msg; paintMsg(p); }
-function paintMsg(p) { p.status.textContent = p.msg.map(([key, vars]) => t(key, vars)).join(lang() === "ja" ? "" : " "); }
-/** What to do next in a panel that is neither playing nor waiting for an answer. */
-function idle(p) {
-  const left = remaining(st.last, p.sr).length;
-  if (left) return left === SEMIS.length ? ["streaming.choose"] : ["streaming.more", { n: left }];
-  return panels.every(q => !remaining(st.last, q.sr).length) ? ["streaming.done.all"] : [p.words.done];
-}
-/** An answer in words: "one up to step 3", "one to the end", "two from step 1". */
-function answerWords(p, last) {
-  if (last === noneOf(p.sr)) return t(p.words.markNone, { from: p.sr.from });
-  return last === p.sr.to ? t(p.words.markAll) : t(p.words.mark, { i: last });
-}
-
-function buildPanels() {
-  for (const p of panels) {
-    const { sr } = p;
-    p.fcs.replaceChildren(...SEMIS.map(sm => {
-      const b = el("button", { class: "btn fc", type: "button" }, el("span", { class: "lab" }), el("span", { class: "mark" }));
-      b.addEventListener("click", () => choose(p, sm));
-      return b;
-    }));
-    p.beads.replaceChildren(...Array.from({ length: N_STEP }, (_, i) => el("span", { text: String(i + 1) })));
-    p.counts.replaceChildren(...[noneOf(sr), ...stepsOf(sr)].map((last, i) => {
-      const b = el("button", { class: "btn" + (i ? "" : " none"), type: "button", text: i ? String(last) : "" });
-      b.addEventListener("click", () => answer(p, last));
-      return b;
-    }));
-    p.play.addEventListener("click", () => playSeries(p));
-    p.stop.addEventListener("click", () => {
-      const busy = playing || panels.some(q => q.sm != null);
-      stopAll();
-      if (busy) say(p, ["streaming.stopped"]);
-    });
-  }
-}
-function paintPanels() {
-  for (const p of panels) {
-    const { sr, words } = p, steps = stepsOf(sr);
-    p.text.innerHTML = richText(t(words.text, { from: sr.from, to: sr.to }));
-    [...p.fcs.children].forEach((b, i) => {
-      const v = answerOf(sr, SEMIS[i]);
-      b.classList.toggle("done", v != null);
-      b.setAttribute("aria-pressed", String(p.sm === SEMIS[i]));
-      b.disabled = !!playing;
-      b.querySelector(".lab").textContent = t("streaming.chart.cond", { v: SEMIS[i] });
-      b.querySelector(".mark").textContent = v == null ? "—" : answerWords(p, v);
-    });
-    [...p.beads.children].forEach((s, i) => {
-      const k = i + 1;
-      s.classList.toggle("on", k === p.at);
-      s.classList.toggle("past", p.at != null && steps.includes(k) && (k - p.at) * dirOf(sr) < 0);
-      s.classList.toggle("out", !steps.includes(k));
-    });
-    p.now.textContent = p.at == null ? "" : t("streaming.stepNow", { i: p.at, ms: LADDER[p.at - 1] });
-    p.play.disabled = p.sm == null || !!playing;
-    p.play.textContent = t(p.asking ? "streaming.again" : "streaming.play");
-    [...p.counts.children].forEach((b, i) => {
-      b.disabled = !p.asking;
-      if (!i) b.textContent = t(words.none, { from: sr.from });
-      else b.setAttribute("aria-label", plain(answerWords(p, steps[i - 1])));
-    });
-  }
-}
-function choose(p, sm) {
-  if (playing) return;
-  stopAll();
-  audio();
-  p.sm = sm;
-  paintPanels();
-  say(p, ["streaming.chosen", { n: sm }]);
-}
-function playSeries(p) {
-  if (p.sm == null || playing) return;
-  audio();
-  silence();
-  playing = p;
-  p.at = null;
-  p.asking = false;
-  paintPanels();
-  say(p, [p.words.playing]);
-  const plan = seriesPlan(p.sr, p.sm, ctx.currentTime);
-  for (const q of plan.tones) beep(q.t, q.f, q.dur);
-  const later = (at, fn) => seqTimers.push(setTimeout(fn, Math.max(0, (at - ctx.currentTime) * 1000)));
-  for (const s of plan.steps) later(s.at, () => { p.at = s.k; paintPanels(); });
-  later(plan.end, () => {
-    playing = null;
-    srcs = [];
-    seqTimers = [];
-    p.at = null;
-    p.asking = true;
-    paintPanels();
-    say(p, [p.words.hint, { to: p.sr.to }]);
+function paintRun() {
+  const on = run.phase !== "idle", k = stepNow();
+  fcs.forEach((b, i) => {
+    const done = !!st.ans[SEMIS[i]];
+    b.classList.toggle("done", done);
+    b.setAttribute("aria-pressed", String(run.sm === SEMIS[i]));
+    b.setAttribute("aria-label", plain(t("streaming.semi", { v: SEMIS[i] }) + (done ? " " + t("streaming.done") : "")));
+    b.disabled = on;                       // no other choice while a series is under way
+    b.querySelector(".mark").textContent = done ? "✓" : "—";
+  });
+  beads.forEach((s, i) => {
+    s.classList.toggle("on", on && i + 1 === k);
+    s.classList.toggle("past", on && i + 1 < k);
+  });
+  $("#now").textContent = on ? t("streaming.stepNow", { i: k, ms: STEPS[k - 1] }) : "";
+  $("#playBtn").disabled = run.sm == null || busy();
+  $("#playBtn").textContent = t(run.phase === "ask" ? "streaming.again" : "streaming.play");
+  // While an answer is awaited the second button goes back to step 1: a way out after a wrong press
+  const back = run.phase === "ask" && run.got !== "";
+  $("#stopBtn").textContent = t(back ? "streaming.back" : "streaming.stopSound");
+  $("#stopBtn").disabled = !back && !busy();
+  answers.forEach((b, i) => {
+    const w = WORDS[ANSWERS[i].name];
+    // aria-disabled, not disabled: the keyboard stays on the button from step to step
+    b.setAttribute("aria-disabled", String(run.phase !== "ask"));
+    b.classList.remove("picked");
+    b.querySelector(".name").textContent = t(w.name);
+    b.querySelector(".how").textContent = t(w.sub);
   });
 }
-function answer(p, last) {
-  if (!p.asking || p.sm == null) return;
-  const sm = p.sm;
-  st.last[akey(p.sr.id, sm)] = last;
-  save();
-  p.sm = null;
-  p.asking = false;
-  paint();
-  for (const q of panels) say(q, idle(q));       // the other panel's words may depend on this answer
-  say(p, ["streaming.saved", { n: sm }], idle(p));
+function choose(sm) {
+  if (run.phase !== "idle") return;
+  run.sm = sm;
+  paintRun();
+  say([st.ans[sm] ? "streaming.chosenAgain" : "streaming.chosen", { n: sm }]);
 }
+function playStep() {
+  stopTest();
+  audio();
+  silence();
+  run.phase = "play";
+  const plan = stepPlan(run.got.length + 1, run.sm, ctx.currentTime);
+  for (const q of plan.tones) beep(q.t, q.f, q.dur);
+  stepTimer = setTimeout(() => {
+    stepTimer = null;
+    srcs = [];
+    run.phase = "ask";
+    paintRun();
+    say(["streaming.answerNow"], ...(run.got.length < N_STEP - 1 ? [["streaming.thenNext"]] : []));
+  }, Math.max(0, (plan.end - ctx.currentTime) * 1000));
+  paintRun();
+  say(["streaming.playing"]);
+}
+function answer(id, b) {
+  if (run.phase !== "ask") return;
+  run.got += id;
+  if (run.got.length < N_STEP) {
+    run.phase = "wait";
+    paintRun();
+    b.classList.add("picked");             // shows the press until the next step starts
+    stepTimer = setTimeout(playStep, NEXT_MS);
+    return;
+  }
+  const sm = run.sm;
+  st.ans[sm] = run.got;
+  save();
+  Object.assign(run, { sm: remaining(st.ans)[0] || null, got: "", phase: "idle" });
+  paint();
+  if (run.sm == null) say(["streaming.done.all"]);
+  else say(["streaming.done.one", { n: sm, next: run.sm }]);
+}
+/** Stop in the middle of a series: it starts again at step 1. */
+function halt(why) {
+  silence();
+  Object.assign(run, { got: "", phase: "idle" });
+  paintRun();
+  say([why], ["streaming.fromStep1", { n: run.sm }]);
+}
+$("#playBtn").addEventListener("click", () => { if (run.sm != null && !busy()) playStep(); });
+$("#stopBtn").addEventListener("click", () => {
+  if (busy()) halt("streaming.stopped");
+  else if (run.phase === "ask") { run.got = ""; playStep(); }
+});
 
 // Clearing asks once more, inside the page
 $("#clearBtn").addEventListener("click", () => { $("#clearAsk").hidden = false; $("#clearNo").focus(); });
 $("#clearNo").addEventListener("click", () => { $("#clearAsk").hidden = true; });
 $("#clearYes").addEventListener("click", () => {
   $("#clearAsk").hidden = true;
-  st = { last: {} };
+  stopTest();
+  silence();
+  st = { ans: {} };
   save();
-  stopAll();
+  Object.assign(run, { sm: SEMIS[0], got: "", phase: "idle" });
   paint();
+  say(["streaming.start", { n: run.sm }]);
 });
 
-// ---- step 4 ----
-const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-// Rough text width for placing the legend (Latin letters and digits are narrower)
-const textW = (s, size) => [...plain(String(s))].reduce((w, ch) => w + (ch.charCodeAt(0) < 0x2000 ? 0.6 : 1) * size, 0);
+// ---- step 3: the grid, in the orientation of the textbook figure (fast to the left, large differences on top) ----
+const across = [...STEPS].reverse(), down = [...SEMIS].reverse();
+const cells = Object.fromEntries(down.map(sm => [sm, across.map(() => el("td"))]));
+$("#grid tbody").replaceChildren(...down.map(sm => el("tr", {}, el("th", { scope: "row", text: String(sm) }), cells[sm])));
+const ends = ["streaming.chart.fast", "streaming.chart.x", "streaming.chart.slow"].map(k => el("span", { dataset: { i18n: k }, class: k === "streaming.chart.x" ? "name" : null }));
+$("#grid tfoot").replaceChildren(
+  el("tr", {}, el("td"), across.map(ms => el("th", { scope: "col", text: String(ms) }))),
+  el("tr", {}, el("td"), el("th", { colspan: N_STEP }, el("div", { class: "ends" }, ends))));
+const nameOf = id => (ANSWERS.find(a => a.id === id) || {}).name || "";
 
-function paintPlot() {
-  const pel = $("#plot"), pal = palette();
-  const col = { split: pal.accent, fuse: pal.blue };
-  const cw = Math.round(pel.getBoundingClientRect().width) || 640;
-  const W = Math.max(280, Math.min(640, cw)), nar = W < 460;
-  const fT = nar ? 13 : 12, fA = 13, fN = 12;
-  const lines = panels.map(p => ({ sr: p.sr, label: t(p.words.label), data: rowsOf(st.last, p.sr) }));
-  const any = lines.some(l => l.data.length), out = lines.some(l => l.data.some(q => q.out));
-  // The legend goes under the axis (outside the plot); a row more when the labels do not fit side by side,
-  // and one for the triangles
-  const ml = nar ? 46 : 62, lx0 = ml + 4;
-  const lx1 = lx0 + Math.max(nar ? 118 : 142, 11 + textW(lines[0].label, fT) + 18);
-  const two = any && lx1 + 11 + textW(lines[1].label, fT) > W - 4;
-  const ex = (two ? 18 : 0) + (out ? 18 : 0);
-  const H = (nar ? 356 : 400) + ex;
-  const m = { l: ml, r: nar ? 14 : 20, t: nar ? 18 : 22, b: (nar ? 80 : 82) + ex };
-  // Horizontal: tempo (tones per second), covering the ladder and one step beyond either end
-  const lx = Math.log(rateOf(300)), hx = Math.log(rateOf(42));
-  const x = r => m.l + (Math.log(r) - lx) / (hx - lx) * (W - m.l - m.r);
-  const y = sm => m.t + (14 - sm) / 14 * (H - m.t - m.b);
-  let g = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}">`;
-  g += `<rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="${pal.chartBg}" stroke="${pal.line}"/>`;
-  for (const sm of [0, 2, 4, 6, 8, 10, 12, 14]) {
-    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(sm)}" y2="${y(sm)}" stroke="${pal.grid}"/>`;
-    g += `<text x="${m.l - 8}" y="${y(sm) + fT * 0.35}" font-size="${fT}" text-anchor="end" fill="${pal.muted}">${sm}</text>`;
-  }
-  for (const r of [4, 6, 8, 10, 15, 20]) {
-    g += `<line x1="${x(r)}" x2="${x(r)}" y1="${m.t}" y2="${H - m.b}" stroke="${pal.grid}"/>`;
-    g += `<text x="${x(r)}" y="${H - m.b + fT + 6}" font-size="${fT}" text-anchor="middle" fill="${pal.muted}">${r}</text>`;
-  }
-  if (any) {
-    g += `<text x="${W - m.r - 6}" y="${m.t + fN + 5}" font-size="${fN}" text-anchor="end" fill="${pal.muted}">${esc(t("streaming.own.two"))}</text>`;
-    g += `<text x="${m.l + 6}" y="${H - m.b - 7}" font-size="${fN}" fill="${pal.muted}">${esc(t("streaming.own.one"))}</text>`;
-  } else {
-    g += `<text x="${(m.l + W - m.r) / 2}" y="${(m.t + H - m.b) / 2}" font-size="${fA}" text-anchor="middle" fill="${pal.muted}">${esc(t("streaming.own.empty"))}</text>`;
-  }
-  // A point; a triangle pointing outward when the boundary lies outside the steps played
-  const point = (px, py, c, dir, r) => (!dir ? `<circle cx="${px}" cy="${py}" r="${r}" fill="${pal.chartBg}" stroke="${c}" stroke-width="2.5"/>`
-    : `<path d="M${px + dir * (r + 2)} ${py}L${px - dir * r} ${py - r - 1}V${py + r + 1}Z" fill="${pal.chartBg}" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/>`);
-  // Points of the two lines at the same place are set apart a little, up and down
-  const place = (l, q) => {
-    const same = lines.every(o => o.data.some(d => d.sm === q.sm && Math.abs(d.ms - q.ms) < 0.01));
-    return [x(rateOf(q.ms)), y(q.sm) + (same ? (l === lines[0] ? -5 : 5) : 0)];
-  };
-  for (const l of lines) {
-    if (l.data.length > 1) g += `<polyline fill="none" stroke="${col[l.sr.id]}" stroke-width="2.5" points="${l.data.map(q => place(l, q).join(",")).join(" ")}"/>`;
-  }
-  for (const l of lines) for (const q of l.data) g += point(...place(l, q), col[l.sr.id], q.out, 5.5);
-  if (any) {
-    let cy = H - 38 - ex;
-    lines.forEach((l, k) => {
-      if (k && two) cy += 18;
-      const cx = k && !two ? lx1 : lx0;
-      g += `<circle cx="${cx}" cy="${cy}" r="4.5" fill="${pal.chartBg}" stroke="${col[l.sr.id]}" stroke-width="2"/>`;
-      g += `<text x="${cx + 11}" y="${cy + 4}" font-size="${fT}" fill="${pal.ink}">${esc(l.label)}</text>`;
+function paintResult() {
+  for (const sm of down) {
+    across.forEach((ms, i) => {
+      const a = nameOf(answerAt(st.ans, sm, ms)), td = cells[sm][i];
+      td.className = a;
+      td.textContent = a ? t(WORDS[a].cell) : "—";
+      td.setAttribute("aria-label", a ? plain(t(WORDS[a].name)) : "—");
     });
-    if (out) {
-      cy += 18;
-      g += point(lx0, cy, pal.muted, 1, 3.5) + `<text x="${lx0 + 11}" y="${cy + 4}" font-size="${fT}" fill="${pal.ink}">${esc(t("streaming.own.out"))}</text>`;
-    }
   }
-  g += `<text x="${(m.l + W - m.r) / 2}" y="${H - 10}" font-size="${fA}" text-anchor="middle" fill="${pal.ink}">${esc(t("streaming.chart.y"))}</text>`;
-  g += `<text transform="translate(${fA + 2} ${(m.t + H - m.b) / 2}) rotate(-90)" font-size="${fA}" text-anchor="middle" fill="${pal.ink}">${esc(t("streaming.chart.x"))}</text>`;
-  pel.innerHTML = g + "</svg>";
-}
-function paintTable() {
-  // A boundary outside the steps played: under the fastest step's time, or over the slowest one's
-  const cell = (sr, sm) => {
-    const v = answerOf(sr, sm);
-    if (v == null) return "—";
-    const dir = beyond(sr, v);
-    if (!dir) return t("streaming.ms", { v: Math.round(boundaryOf(sr, v)) });
-    return t(dir > 0 ? "streaming.msUnder" : "streaming.msOver", { v: LADDER[Math.min(N_STEP, Math.max(1, v)) - 1] });
-  };
-  const rows = SEMIS.filter(sm => SERIES.some(sr => answerOf(sr, sm) != null)).map(sm => el("tr", {},
-    el("td", { text: t("streaming.chart.cond", { v: sm }) }),
-    ...SERIES.map(sr => el("td", { text: cell(sr, sm) }))));
-  $("#table tbody").replaceChildren(...rows);
-  $("#tableBox").hidden = !rows.length;
-  // What is still missing: with two panels, one is easily left out before sending
-  const left = panels.map(p => ({ p, semis: remaining(st.last, p.sr) })).filter(o => o.semis.length);
-  const [comma, dot] = lang() === "ja" ? ["、", "・"] : [", ", ", "];
-  $("#todo").textContent = rows.length && left.length ? t("streaming.todo", {
-    list: left.map(o => t("streaming.todo.item", { series: t(o.p.words.label), semis: o.semis.join(dot) })).join(comma),
-  }) : "";
+  ends.forEach(e => { e.textContent = t(e.dataset.i18n); });
+  $("#key").replaceChildren(...ANSWERS.map(a => el("span", {}, el("i", { class: a.name, text: t(WORDS[a.name].cell) }), t(WORDS[a.name].name))));
+  // How the answers usually fall is said only when all are in: not before the experiment
+  const left = remaining(st.ans), some = left.length < SEMIS.length;
+  $("#doneNote").hidden = left.length > 0;
+  $("#todo").hidden = !some || !left.length;
+  $("#todo").textContent = t("streaming.todo", { list: left.join(lang() === "ja" ? "・" : ", ") });
 }
 
-// The result can be sent as soon as one boundary is recorded (the format allows a part).
-const value = () => resultString(st.last) || null;
+// The result can be sent as soon as one frequency difference is finished.
+const value = () => resultString(st.ans) || null;
 
 let box = null;
 function paint() {
-  paintPanels();
-  paintPlot();
-  paintTable();
+  paintRun();
+  paintResult();
+  $("#step2Text").innerHTML = richText(t("streaming.step2.text", { n: N_STEP, sec: STEP_SEC }));
   if (box) box.update();
 }
 
 const setTitle = () => { document.title = plain(`${t("exp.streaming.title")} | ${t("site.name")}`); };
 setTitle();
-buildPanels();
 box = sendBox($("#send"), cls, value, { expId: "streaming" });
-for (const p of panels) say(p, idle(p));
 paintTest();
 paint();
+say(run.sm == null ? ["streaming.allDone"] : ["streaming.start", { n: run.sm }]);
 
-let rt = 0;
-addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(paintPlot, 150); });
 addEventListener("langchange", () => {
   setTitle();
   paintTest();
-  for (const p of panels) paintMsg(p);
   paint();
+  paintMsg();
 });
-matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", paintPlot);
 
 // Leaving the page stops the sound (browsers cut it anyway); playing again by itself would surprise people.
 document.addEventListener("visibilitychange", () => {
@@ -391,8 +292,6 @@ document.addEventListener("visibilitychange", () => {
     if (ctx && ctx.state !== "running") ctx.resume().catch(() => {});
     return;
   }
-  if (!playing && !testOn) return;               // a choice or an open answer stays as it is
-  const p = playing;
-  stopAll();
-  if (p) say(p, ["streaming.left"]);
+  stopTest();
+  if (busy()) halt("streaming.left");      // an answer still awaited stays open
 });

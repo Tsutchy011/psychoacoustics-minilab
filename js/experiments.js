@@ -31,7 +31,7 @@ export const EXPERIMENTS = [
     kw: "SRM マスキング解除 空間的マスキング解除 両耳 カクテルパーティー効果 単語 SN比 HRTF spatial release" },
   { id: "reverb", topic: "speech", minutes: 20, needs: "earphones", method: "speech", collect: true, ready: true,
     kw: "残響 変調雑音 ディップ聴取 語音 了解度 単語 マスキング解除 glimpsing reverberation intelligibility" },
-  { id: "streaming", topic: "scene", minutes: 20, needs: "earphones", method: "limits", collect: true, ready: true,
+  { id: "streaming", topic: "scene", minutes: 10, needs: "earphones", method: "limits", collect: true, ready: true,
     kw: "音脈分凝 ストリーミング 聴覚情景分析 ASA 交替音 テンポ van Noorden stream segregation" },
   { id: "reverb_time", topic: "room", minutes: 10, needs: "group", method: "schroeder", collect: false, ready: true,
     kw: "残響時間 RT60 T20 シュレーダー 室内音響 手拍子 録音 減衰曲線 reverberation time Schroeder" },

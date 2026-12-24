@@ -42,9 +42,20 @@ export const conds = ch => (ch.type === "cat" ? ch.cats.map(c => c.id) : ch.xs);
 /** A category's label: literal `text` (e.g. "1000/1200") or a dictionary key in `label`. */
 export const catLabel = (c, t) => (c.text != null ? c.text : t(c.label));
 
-/** Per series and condition: { x, label, n, v, ciLo, ciHi, min, max, miss }. */
+/**
+ * A grid of two conditions (chart.type "grid"), top row first, each row from left to right: { y, x, label, n, c },
+ * where c counts the people per answer, in the order of chart.answers. A record holds { grid: { y: { x: answer } } }.
+ */
+export const gridCells = (recs, ch, t) => ch.ys.flatMap(y => ch.xs.map(x => {
+  const got = recs.map(r => r.grid[y] && r.grid[y][x]);
+  const c = ch.answers.map(a => got.filter(v => v === a.id).length);
+  return { y, x, label: ch.condName(y, x, t), n: c.reduce((a, b) => a + b, 0), c };
+}));
+
+/** Per series and condition: { x, label, n, v, ciLo, ciHi, min, max, miss }. A grid has its cells in `grid`. */
 export function summarize(recs, spec, t) {
   const ch = spec.chart, out = {};
+  if (ch.type === "grid") return { grid: gridCells(recs, ch, t) };
   for (const s of ch.series) {
     const cs = s.single ? ["all"] : conds(ch);
     out[s.id] = cs.map(x => {

@@ -1,13 +1,15 @@
-// The stream segregation page (experiments/streaming/) in real browsers: the two boundaries in panels of their own,
-// the ladder of tempo steps up and down, the answers, and what is sent. The sounds themselves are planned in
-// logic.js (server/test/streaming.test.mjs); here a stand-in for Web Audio writes down the tones, and the test moves
-// the clock, so that a series of 20 s takes no time.   npm run test:e2e
+// The stream segregation page (experiments/streaming/) in real browsers: one step at a time with an answer after
+// each, the student's own grid, what is sent, and the class results on the teacher's page. The sounds themselves are
+// planned in logic.js (server/test/streaming.test.mjs); here a stand-in for Web Audio writes down the tones, and the
+// test moves the clock, so that a step of 5 s takes no time.   npm run test:e2e
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
-import { SEMIS, SERIES, LADDER, stepsOf, noneOf, boundaryOf, highOf, seriesPlan, resultString } from "../../experiments/streaming/logic.js";
+import { SEMIS, STEPS, N_STEP, ANSWERS, NEXT_MS, highOf, stepPlan, resultString } from "../../experiments/streaming/logic.js";
 
-const [split, fuse] = SERIES;
+const plain = s => s.replace(/[\u200b\u2060]/g, "").trim();
 const plainText = locator => locator.evaluate(n => n.textContent.replace(/[\u200b\u2060]/g, "").trim());
-const value = (sr, last) => Math.round(boundaryOf(sr, last));
+const WIDE = '"DejaVu Sans", Verdana, sans-serif';       // a wide system font, as on Linux and Windows
+const FULL = { 2: "11111", 4: "11332", 8: "13222", 12: "32222" };
 
 async function open(page, path = "experiments/streaming/") {
   await page.addInitScript(() => {
@@ -26,137 +28,225 @@ async function open(page, path = "experiments/streaming/") {
   });
   await page.clock.install();
   await page.goto(path);
-  await expect(page.locator("#counts-fuse button")).toHaveCount(1 + stepsOf(fuse).length);
+  await expect(page.locator("#answers button")).toHaveCount(3);
 }
-const pick = (page, sr, sm) => page.locator(`#fcs-${sr.id} button`).nth(SEMIS.indexOf(sm)).click();
-const length = (sr, sm) => Math.ceil(seriesPlan(sr, sm, 0).end * 1000) + 500;
-/** Choose a frequency difference, play its series to the end, and press an answer (the last step with the first percept). */
-async function measure(page, sr, sm, last) {
-  await pick(page, sr, sm);
-  await page.locator(`#play-${sr.id}`).click();
-  await page.clock.runFor(length(sr, sm));
-  await page.locator(`#counts-${sr.id} button`).nth([noneOf(sr), ...stepsOf(sr)].indexOf(last)).click();
+const fc = (page, sm) => page.locator("#fcs button").nth(SEMIS.indexOf(sm));
+const answers = page => page.locator("#answers button");
+/** The button of an answer ("1", "2", "3"): in the order of ANSWERS. */
+const button = (page, id) => answers(page).nth(ANSWERS.findIndex(a => a.id === id));
+const status = page => plainText(page.locator("#status"));
+const stepLength = (k, sm) => Math.ceil(stepPlan(k, sm, 0).end * 1000) + 60;
+const opened = page => expect(answers(page).first()).toHaveAttribute("aria-disabled", "false");
+const shut = page => expect(answers(page).first()).toHaveAttribute("aria-disabled", "true");
+
+/** Choose a frequency difference and answer its steps in turn (a row of digits, slow step first). */
+async function measure(page, sm, row) {
+  await fc(page, sm).click();
+  await page.locator("#playBtn").click();
+  for (let k = 1; k <= row.length; k++) {
+    await page.clock.runFor(stepLength(k, sm));
+    await opened(page);
+    await button(page, row[k - 1]).click();
+    if (k < N_STEP) await page.clock.runFor(NEXT_MS + 20);
+  }
 }
 
-test("segregation climbs the ladder in panel 2, fusion comes down in panel 3; answers open when the series ends", async ({ page }) => {
+test("one step at a time: each step plays, then one of three answers starts the next", async ({ page }) => {
   await open(page);
   const heads = page.locator(".step h2");
-  expect(await Promise.all([0, 1, 2, 3].map(i => plainText(heads.nth(i))))).toEqual(["1音量の調整", "2分凝の境界の測定", "3融合の境界の測定", "4結果"]);
-  for (const [sr, other] of [[split, fuse], [fuse, split]]) {
-    const steps = stepsOf(sr), play = page.locator(`#play-${sr.id}`), answers = page.locator(`#counts-${sr.id} button`);
-    expect((await answers.allTextContents()).slice(1)).toEqual(steps.map(String));
-    await expect(play).toBeDisabled();
-    await pick(page, sr, 8);
-    await expect(play).toBeEnabled();
-    await page.evaluate(() => { window.tones.length = 0; });
-    await play.click();
-    // While it plays: no other choice, no answer yet
-    await expect(page.locator(`#fcs-${other.id} button`).first()).toBeDisabled();
-    await expect(answers.nth(1)).toBeDisabled();
-    const seen = [];
-    for (let ms = 0; ms < length(sr, 8); ms += 500) {
-      await page.clock.runFor(500);
-      const now = await plainText(page.locator(`#now-${sr.id}`));
-      if (now && now !== seen.at(-1)) seen.push(now);
-    }
-    expect(seen).toEqual(steps.map(k => `${k} 段目（1音あたり ${LADDER[k - 1]} ms）`));
-    const tones = await page.evaluate(() => window.tones.map(q => [q.t, q.f]));
-    const plan = seriesPlan(sr, 8, 0).tones;
+  await expect(heads).toHaveCount(3);
+  expect(await Promise.all([0, 1, 2].map(i => plainText(heads.nth(i))))).toEqual(["1音量の調整", "2聞こえ方の判断", "3結果"]);
+  expect((await page.locator("#answers .name").allTextContents()).map(plain)).toEqual(["1つ", "どちらにも", "2つ"]);
+  expect(await status(page)).toContain("2 半音から始めます");
+  await shut(page);
+  await fc(page, 8).click();
+  await page.locator("#playBtn").click();
+  await expect(fc(page, 2)).toBeDisabled();
+  const row = "13322";
+  for (let k = 1; k <= N_STEP; k++) {
+    expect(await plainText(page.locator("#now"))).toBe(`${k} 段目（1音あたり ${STEPS[k - 1]} ms）`);
+    // Pressing an answer while the step sounds does nothing
+    await page.clock.runFor(stepLength(k, 8) - 700);
+    await shut(page);
+    await button(page, "2").evaluate(b => b.click());
+    await page.clock.runFor(700);
+    await opened(page);
+    const tones = await page.evaluate(() => window.tones.splice(0).map(q => [q.t, q.f]));
+    const plan = stepPlan(k, 8, 0).tones;
     expect(tones.length).toBe(plan.length);
     expect(new Set(tones.map(q => Math.round(q[1])))).toEqual(new Set([500, Math.round(highOf(8))]));
     tones.forEach((q, i) => expect(Math.abs((q[0] - tones[0][0]) - (plan[i].t - plan[0].t))).toBeLessThan(1e-6));
-    // Answer with a change between steps 4 and 5: the same boundary from both sides
-    await expect(answers.nth(1)).toBeEnabled();
-    await answers.nth(steps.indexOf(sr === split ? 4 : 5) + 1).click();
-    await expect(answers.nth(1)).toBeDisabled();
-  }
-  await expect(page.locator("#send .value")).toHaveText(`split8:${value(split, 4)}, fuse8:${value(fuse, 5)}`);
-  expect(value(split, 4)).toBe(value(fuse, 5));
-});
-
-test("four differences in each panel: the table, triangles for boundaries out of range, and nothing lost on reload", async ({ page }) => {
-  await open(page);
-  const ans = { "split:2": split.to, "split:4": split.to - 1, "split:8": 4, "split:12": noneOf(split), "fuse:2": noneOf(fuse), "fuse:4": 7, "fuse:8": 5, "fuse:12": fuse.to };
-  for (const sr of SERIES) {
-    for (const sm of SEMIS) await measure(page, sr, sm, ans[`${sr.id}:${sm}`]);
-    if (sr === split) {
-      expect(await plainText(page.locator("#status-split"))).toContain("手順3に進んでください");
-      expect(await plainText(page.locator("#todo"))).toBe("未測定：融合の境界（2・4・8・12 半音）");
+    await button(page, row[k - 1]).click();
+    await shut(page);
+    if (k < N_STEP) {
+      await expect(button(page, row[k - 1])).toHaveClass(/picked/);
+      await page.clock.runFor(NEXT_MS + 20);
+      await expect(page.locator("#answers .picked")).toHaveCount(0);
     }
   }
-  expect(await plainText(page.locator("#status-fuse"))).toContain("すべての測定が終わりました");
-  await expect(page.locator("#todo")).toBeEmpty();
-  await expect(page.locator("#send .value")).toHaveText(resultString(ans));
-  const rows = page.locator("#table tbody tr");
-  await expect(rows).toHaveCount(4);
-  await expect(rows.nth(0)).toContainText(`${LADDER[split.to - 1]} ms 未満`);
-  await expect(rows.nth(3)).toContainText(`${LADDER[0]} ms 超`);
-  await expect(rows.nth(3)).toContainText(`${LADDER[fuse.to - 1]} ms 超`);
-  await expect(page.locator("#plot path")).toHaveCount(4 + 1);     // four boundaries out of range, and one in the legend
-  // Narrow screens, both languages, also in a wide system font (Linux and Windows have them): nothing sticks out of
-  // the page or the chart, and the table fits its box (at 320 px it may scroll inside the box)
-  for (const [width, font] of [[375, ""], [375, '"DejaVu Sans", Verdana, sans-serif'], [320, ""]]) {
+  expect(await status(page)).toContain("8 半音が終わりました。次は 2 半音です");
+  await expect(page.locator("#send .value")).toHaveText("split8:13322");
+  await expect(fc(page, 8)).toHaveClass(/done/);
+  await expect(fc(page, 2)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("four differences: the grid lies as in textbooks, fits narrow screens, and is there after a reload", async ({ page }) => {
+  await open(page);
+  await expect(page.locator("#todo")).toBeHidden();
+  for (const sm of [2, 4, 8]) await measure(page, sm, FULL[sm]);
+  expect(await plainText(page.locator("#todo"))).toBe("未回答の周波数差：12 半音");
+  await expect(page.locator("#doneNote")).toBeHidden();      // how the answers usually fall is not told before the end
+  await measure(page, 12, FULL[12]);
+  await expect(page.locator("#todo")).toBeHidden();
+  await expect(page.locator("#doneNote")).toBeVisible();
+  expect(await status(page)).toContain("すべての周波数差が終わりました");
+  await expect(page.locator("#send .value")).toHaveText(resultString(FULL));
+  const grid = async () => (await page.locator("#grid tr").evaluateAll(rows => rows.map(r => [...r.cells].map(c => c.textContent)))).map(r => r.map(plain));
+  expect((await grid()).slice(0, 5)).toEqual([
+    ["12", "2", "2", "2", "2", "1・2"],
+    ["8", "2", "2", "2", "1・2", "1"],
+    ["4", "2", "1・2", "1・2", "1", "1"],
+    ["2", "1", "1", "1", "1", "1"],
+    ["", "63", "80", "100", "125", "160"],
+  ]);
+  // Both languages, also in a wide font: nothing sticks out of the page, a button or a cell of the grid
+  for (const [width, font] of [[375, ""], [375, WIDE], [320, ""]]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(f => { f ? document.documentElement.style.setProperty("--font-body", f) : document.documentElement.style.removeProperty("--font-body"); }, font);
     for (const l of ["en", "ja"]) {
       await page.locator(`[data-lang-btn=${l}]`).click();
       await page.clock.runFor(300);
-      const over = await page.evaluate(() => {
-        const box = document.querySelector("#plot svg").getBoundingClientRect(), wrap = document.querySelector("#tableBox");
-        const cut = [...document.querySelectorAll("#plot text")].filter(n => { const r = n.getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1; });
-        return { page: document.documentElement.scrollWidth - innerWidth, chart: cut.map(n => n.textContent), table: innerWidth < 375 || wrap.scrollWidth <= wrap.clientWidth };
-      });
-      expect(over, `${l} ${width} ${font}`).toEqual({ page: 0, chart: [], table: true });
+      const over = await page.evaluate(() => ({
+        page: document.documentElement.scrollWidth - innerWidth,
+        inside: [...document.querySelectorAll("#answers .btn, .run .btn, #fcs .btn, #grid td, #key i")].filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.textContent),
+        grid: Math.round(document.querySelector("#grid").getBoundingClientRect().right - document.querySelector("#step3").getBoundingClientRect().right) < 0,
+      }));
+      expect(over, `${l} ${width} ${font}`).toEqual({ page: 0, inside: [], grid: true });
     }
   }
   await page.reload();
-  await expect(page.locator("#send .value")).toHaveText(resultString(ans));
+  await expect(page.locator("#send .value")).toHaveText(resultString(FULL));
+  expect(await status(page)).toContain("すべての周波数差に回答済みです");
   // Clearing asks first
   await page.locator("#clearBtn").click();
   await page.locator("#clearNo").click();
-  await expect(rows).toHaveCount(4);
+  await expect(page.locator("#fcs .done")).toHaveCount(4);
   await page.locator("#clearBtn").click();
   await page.locator("#clearYes").click();
-  await expect(rows).toHaveCount(0);
-  await expect(page.locator("#fcs-split .done")).toHaveCount(0);
+  await expect(page.locator("#fcs .done")).toHaveCount(0);
+  expect((await grid()).slice(0, 4).every(r => r.slice(1).every(c => c === "—"))).toBe(true);
 });
 
-test("stopping or leaving the page ends the series without an answer; boundaries saved with other steps are not used", async ({ page }) => {
-  await page.addInitScript(() => { if (!sessionStorage.seeded) { sessionStorage.seeded = 1; localStorage.setItem("pc.exp.streaming", JSON.stringify({ bound: { "split:2": 60, "fuse:2": 20 } })); } });
+test("hearing a step again, going back to step 1, stopping, and leaving the page; earlier boundaries are not used", async ({ page }) => {
+  await page.addInitScript(() => { if (!sessionStorage.seeded) { sessionStorage.seeded = 1; localStorage.setItem("pc.exp.streaming", JSON.stringify({ last: { "split:2": 5 }, bound: { "split:2": 60 } })); } });
   await open(page);
-  await expect(page.locator("#fcs-split .done, #fcs-fuse .done")).toHaveCount(0);
-  await pick(page, split, 4);
-  await page.locator("#play-split").click();
-  await page.clock.runFor(4000);
-  await page.locator("#stop-split").click();
-  expect(await plainText(page.locator("#status-split"))).toContain("再生を停止しました");
-  expect(await page.evaluate(() => window.tones.every(q => q.o.cut))).toBe(true);
-  await pick(page, fuse, 4);
-  await page.locator("#play-fuse").click();
-  await page.clock.runFor(4000);
+  await expect(page.locator("#fcs .done")).toHaveCount(0);
+  const play = page.locator("#playBtn"), stop = page.locator("#stopBtn"), now = () => plainText(page.locator("#now"));
+  await expect(stop).toBeDisabled();
+  await play.click();
+  await page.clock.runFor(stepLength(1, 2));
+  await opened(page);
+  // Again: the same step, and the answer still counts once
+  expect(await plainText(play)).toBe("▶ もう一度聞く");
+  await expect(stop).toBeDisabled();
+  await play.click();
+  await shut(page);
+  expect(await now()).toContain("1 段目");
+  await page.clock.runFor(stepLength(1, 2));
+  await button(page, "2").click();
+  await page.clock.runFor(NEXT_MS + 20);
+  await page.clock.runFor(stepLength(2, 2));
+  await opened(page);
+  // A wrong press: back to step 1
+  expect(await plainText(stop)).toBe("1段目に戻る");
+  await stop.click();
+  expect(await now()).toContain("1 段目");
+  await page.clock.runFor(1000);
+  // Stopping while it sounds
+  expect(await plainText(stop)).toBe("再生を停止");
+  await stop.click();
+  expect(await status(page)).toBe("再生を停止しました。［▶ 再生］を押すと、2 半音を 1 段目からやり直します。");
+  expect(await page.evaluate(() => window.tones.slice(-3).every(q => q.o.cut))).toBe(true);
+  await page.clock.runFor(20000);
+  await expect(page.locator("#now")).toBeEmpty();
+  await shut(page);
+  // Leaving the page during a step
+  await play.click();
+  await page.clock.runFor(1000);
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  expect(await plainText(page.locator("#status-fuse"))).toContain("他の画面に移動したため");
-  await page.clock.runFor(30000);
-  await expect(page.locator("#now-fuse")).toBeEmpty();
-  for (const sr of SERIES) await expect(page.locator(`#counts-${sr.id} button:enabled`)).toHaveCount(0);
-  await expect(page.locator("#fcs-split button").first()).toBeEnabled();
+  expect(await status(page)).toContain("他の画面に移動したため");
+  await page.clock.runFor(20000);
+  await shut(page);
+  await expect(fc(page, 2)).toBeEnabled();
+  expect(await plainText(page.locator("#send .value"))).not.toContain("split");
 });
 
-test("in a class: a part of the measurements can be sent, and the page says what is missing", async ({ page, baseURL }) => {
+/** An experiment handed out on the local server (never the public one): { sid, key }. */
+async function handOut(page, baseURL) {
   const res = await page.request.post(new URL("v1/sessions", baseURL).href, {
     headers: { "Content-Type": "text/plain;charset=UTF-8" },
     data: JSON.stringify({ days: 1, exp: "streaming", config: { title: "第11回 聴覚心理学", lang: "ja", link: { mode: "none" } } }),
   });
   expect(res.ok()).toBe(true);
-  await open(page, `experiments/streaming/?s=${(await res.json()).sid}`);
+  return res.json();
+}
+
+test("in a class: a part of the answers can be sent, and the page says what is missing", async ({ page, baseURL }) => {
+  const { sid } = await handOut(page, baseURL);
+  await open(page, `experiments/streaming/?s=${sid}`);
   const send = page.locator("#send .btn.primary");
   await expect(send).toBeDisabled();
-  for (const sm of SEMIS) await measure(page, split, sm, 5);
-  await measure(page, fuse, 12, 4);
-  expect(await plainText(page.locator("#todo"))).toBe("未測定：融合の境界（2・4・8 半音）");
+  await measure(page, 2, FULL[2]);
+  await measure(page, 12, FULL[12]);
+  expect(await plainText(page.locator("#todo"))).toBe("未回答の周波数差：4・8 半音");
   await send.click();
   await expect(page.locator("#send [role=status]")).toContainText("送信しました");
+});
+
+test("class results: the grid, its table and CSV; results measured the earlier way are named, not mixed in", async ({ page, baseURL }) => {
+  const { sid, key } = await handOut(page, baseURL);
+  const submit = async (device, value) => expect((await page.request.post(new URL(`v1/sessions/${sid}/submit`, baseURL).href, {
+    headers: { "Content-Type": "text/plain;charset=UTF-8" }, data: JSON.stringify({ device, value }),
+  })).ok(), value).toBe(true);
+  await submit("device-before", "split2:45, fuse2:56, split4:112");
+  const link = `share.html#s=${sid}&k=${key}`;
+  await page.goto(link);
+  await expect(page.locator("#emptyMsg")).toBeVisible();
+  expect(await plainText(page.locator("#emptyMsg"))).toContain("以前の測定方法による結果が1件");
+  await submit("device-one", resultString(FULL));
+  await submit("device-two", resultString({ ...FULL, 8: "33222" }));
+  await submit("device-three", "split8:11222");
+  await page.goto("about:blank");
+  await page.goto(link);
+  await expect(page.locator("#chart svg g")).toHaveCount(20);
+  const rows = page.locator("#tbl tbody tr"), cells = async i => (await rows.nth(i).locator("td").allTextContents()).map(plain);
+  await expect(rows).toHaveCount(20);
+  expect(await cells(5)).toEqual(["8 半音・63 ms", "3", "0 人（0%）", "0 人（0%）", "3 人（100%）"]);
+  expect(await cells(9)).toEqual(["8 半音・160 ms", "3", "2 人（67%）", "1 人（33%）", "0 人（0%）"]);
+  expect(await cells(19)).toEqual(["2 半音・160 ms", "2", "2 人（100%）", "0 人（0%）", "0 人（0%）"]);
+  const note = await plainText(page.locator("#chartNote"));
+  expect(note).toContain("（n = 3）");
+  expect(note).toContain("以前の測定方法による結果が1件");
+  const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#saveCsv").click()]);
+  const csv = (await readFile(await file.path(), "utf8")).split("\r\n");
+  expect(csv).toContain("8,160,3,2,1,0,66.7,33.3,0.0");
+  expect(csv.filter(l => /^\d+,"?split8:11222"?,/.test(l))[0]).toMatch(/^\d+,split8:11222,,,,,,2つ,2つ,2つ,1つ,1つ,/);
+  await Promise.all([page.waitForEvent("download"), page.locator("#savePng").click()]);
+  // On a phone, in both languages and a wide font: every word of the chart is inside it
+  for (const font of ["", WIDE]) {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.evaluate(f => { f ? document.documentElement.style.setProperty("--font-body", f) : document.documentElement.style.removeProperty("--font-body"); }, font);
+    for (const l of ["en", "ja"]) {
+      await page.locator(`[data-lang-btn=${l}]`).first().click();
+      const over = await page.evaluate(() => {
+        const box = document.querySelector("#chart svg").getBoundingClientRect();
+        const cut = [...document.querySelectorAll("#chart text")].filter(n => { const r = n.getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1 || r.bottom > box.bottom + 1; });
+        return { page: document.documentElement.scrollWidth - innerWidth, chart: cut.map(n => n.textContent) };
+      });
+      expect(over, `${l} ${font}`).toEqual({ page: 0, chart: [] });
+    }
+  }
 });

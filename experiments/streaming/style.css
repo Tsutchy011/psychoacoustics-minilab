@@ -1,36 +1,52 @@
-/* Stream segregation page: the frequency-difference choice (with the answer under each), the ladder of tempo steps
-   and the answer buttons, once for the segregation panel and once for the fusion panel. Colours from css/tokens.css. */
-.fcs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
-@media (min-width: 36rem) { .fcs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.fc { flex-direction: column; gap: 0.05rem; padding: 0.4rem 0.5rem; font-variant-numeric: tabular-nums; }
-.fc[aria-pressed="true"] { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); font-weight: 700; }
-.fc .mark { font-size: var(--step--1); font-weight: 400; color: var(--muted); white-space: nowrap; }
-.fc.done .mark { color: var(--ok); }
+/* Stream segregation page: the frequency differences, the ladder of five tempo steps, the three answers after each
+   step, and the student's own grid of answers. Colours from css/tokens.css; one, either and two have the same colours
+   on the buttons, in the grid and in the class chart (js/charts.js gridSvg). */
+.mean { border-left: 6px solid var(--line); padding-left: 0.7rem; }
+.mean.one { border-color: var(--blue); }
+.mean.two { border-color: var(--accent); }
 
-/* Steps 1 (slow) to 8 (fast), the same ladder in both panels; the arrow shows which way the series runs */
-.beads { gap: 0.3rem; }
+.step .label { font-size: var(--step--1); color: var(--muted); margin-bottom: -0.35rem; }
+.fcs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.fc { flex-direction: column; gap: 0; padding: 0.3rem 0.2rem; font-variant-numeric: tabular-nums; }
+.fc[aria-pressed="true"] { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); font-weight: 700; }
+.fc .mark { font-size: var(--step--1); font-weight: 400; color: var(--muted); }
+.fc.done .mark { color: var(--ok); font-weight: 700; }
+
 .beads span { font-variant-numeric: tabular-nums; }
 .beads span.past { background: var(--soft); color: var(--ink); }
-.beads span.out { border-style: dashed; opacity: 0.55; }
-.ladder .ends { display: flex; justify-content: space-between; margin-top: 0.2rem; font-size: var(--step--1); color: var(--muted); }
+.ends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.4rem; white-space: nowrap; }
+.ladder .ends { margin-top: 0.2rem; font-size: var(--step--1); color: var(--muted); }
 .status.now { color: var(--ink); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 
-/* "Different from the first step" on a line of its own, then the steps in the order played */
+/* The answer buttons keep their place from step to step: the two buttons above them have fixed widths, and the line
+   of words has room for two lines */
+.run { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; width: 100%; max-width: 24rem; align-self: center; }
+.run .btn { padding-inline: 0.2rem; }
+.status.two { min-height: 3.2em; }
 .ask { font-weight: 700; }
-.counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.35rem; }
-@media (min-width: 36rem) { .counts { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
-.counts .btn { padding-inline: 0; font-variant-numeric: tabular-nums; }
-.counts .none { grid-column: 1 / -1; }
+.answers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+.answers .btn { flex-direction: column; justify-content: flex-start; gap: 0.1rem; padding: 0.45rem 0.15rem; border-top: 6px solid var(--line); line-height: 1.4; }
+.answers .btn.one { border-top-color: var(--blue); }
+.answers .btn.two { border-top-color: var(--accent); }
+.answers .name { font-size: clamp(0.85rem, 4.2vw, 1.0625rem); font-weight: 700; white-space: nowrap; }
+.answers .how { font-size: 0.75rem; color: var(--muted); text-align: center; }
+.answers .btn.picked { opacity: 1; background: var(--accent-soft); }
 
-/* The table fits a phone: long headings wrap. English is longer, and system fonts differ in width (Linux and Windows
-   have wide ones): there the boundary columns take only what they need, and the first column gets the rest */
-#table th { white-space: normal; }
-@media (max-width: 26rem) {
-  #table:lang(en) :is(th, td) { padding-inline: 0.35rem; }
-  #table:lang(en) :is(th, td):first-child { padding-left: 0.7rem; white-space: normal; }
-  #table:lang(en) :is(th, td):last-child { padding-right: 0.7rem; }
-  #table:lang(en) :is(th, td):not(:first-child) { width: 1px; }
-}
+/* The grid of the student's own answers */
+.own { border-collapse: separate; border-spacing: 3px; table-layout: fixed; width: 100%; max-width: 32rem; align-self: center; font-variant-numeric: tabular-nums; }
+.own caption { text-align: left; font-size: var(--step--1); color: var(--muted); }
+.own th { font-weight: 400; font-size: var(--step--1); color: var(--muted); padding: 0; }
+.own tbody th { width: 2em; text-align: right; padding-right: 0.3rem; }
+.own tbody td { height: 2.75rem; padding: 0; border-radius: 6px; background: var(--soft); color: var(--muted); text-align: center; white-space: nowrap; }
+.own .one, .key .one { background: var(--blue); color: var(--chart-bg); font-weight: 700; }
+.own .either, .key .either { background: var(--line); color: var(--ink); font-weight: 700; }
+.own .two, .key .two { background: var(--accent); color: var(--chart-bg); font-weight: 700; }
+.own .one, .own .two { font-size: 1.2rem; }
+.own .either { font-size: 0.875rem; }
+@media (max-width: 26rem) { .own .ends .name { order: 1; width: 100%; } }
+.key { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1rem; font-size: var(--step--1); }
+.key span { display: inline-flex; align-items: center; gap: 0.4rem; }
+.key i { font-style: normal; min-width: 3em; text-align: center; border-radius: 4px; padding: 0.1rem 0.25rem; }
 
 /* The result string: lines end between the values, not inside a number */
 .sendbox .value { word-break: normal; overflow-wrap: anywhere; }

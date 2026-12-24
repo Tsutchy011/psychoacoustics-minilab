@@ -545,6 +545,10 @@ function draw() {
   const recs = currentRecs();
   S.recs = recs;
   const has = recs.length > 0;
+  // Results the chart cannot use (sent before an experiment changed its measurement): say so, rather than drop them
+  const unread = S.view === "live" ? [...S.items.values()].filter(i => !i.omit).length - recs.length : 0;
+  const unreadNote = unread ? t("share.unread", { n: unread }) : "";
+  $("#emptyMsg").textContent = unreadNote || t("share.empty");
   $("#emptyMsg").hidden = has || S.hidden;
   $("#hiddenMsg").hidden = !S.hidden;
   $("#chartArea").hidden = !has || S.hidden;
@@ -558,10 +562,13 @@ function draw() {
   const ch = S.spec.chart;
   const statName = t("stat." + ch.stat);
   $("#chartNote").textContent = [
-    t(ch.type === "cat" ? "share.noteCat" : "share.noteXy", { stat: statName }),
-    t("share.noteCi", { stat: statName, how: t("ci." + ch.stat), dir: t(ch.swap ? "share.dirH" : "share.dirV") }),
-    ch.stat === "median" ? t("share.noteMedian") : "",
+    ...(ch.type === "grid" ? [t("share.noteGrid")] : [
+      t(ch.type === "cat" ? "share.noteCat" : "share.noteXy", { stat: statName }),
+      t("share.noteCi", { stat: statName, how: t("ci." + ch.stat), dir: t(ch.swap ? "share.dirH" : "share.dirV") }),
+      ch.stat === "median" ? t("share.noteMedian") : "",
+    ]),
     t("share.noteN", { n: recs.length }),
+    unreadNote,
   ].filter(Boolean).join(t("share.sp"));
   // Presented × answered (sound localization)
   const mxOn = !!ch.matrix;
@@ -575,7 +582,16 @@ function draw() {
   renderTable(st);
 }
 
+/** The table of a grid chart: how many people gave each answer in each condition. */
+function renderGrid(st) {
+  const ch = S.spec.chart, share = (v, n) => (n ? t("tbl.share", { n: v, p: Math.round(v / n * 100) }) : "—");
+  $("#tbl thead").replaceChildren(el("tr", {}, [t("tbl.cond"), t("tbl.n"), ...ch.answers.map(a => t(a.label))].map(h => el("th", { text: h }))));
+  $("#tbl tbody").replaceChildren(...st.grid.map(r => el("tr", {},
+    [r.label, String(r.n), ...r.c.map(v => share(v, r.n))].map(c => el("td", { text: c })))));
+}
+
 function renderTable(st) {
+  if (st.grid) return renderGrid(st);
   const ch = S.spec.chart, multi = ch.series.length > 1;
   const hasMiss = !!ch.missLabel, hasRef = ch.type === "cat" && ch.cats.some(c => c.ref);
   const head = [t("tbl.cond"), t("tbl.n"), t("tbl.value"), t("tbl.ci"), t("tbl.range")];
@@ -727,13 +743,25 @@ $("#saveCsv").addEventListener("click", () => {
   const st = summarize(recs, S.spec, t);
   const q = v => { const s = v == null ? "" : plain(String(v)); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const lines = [[t("csv.exp"), t(`exp.${S.exp}.title`)], [t("csv.n"), recs.length], [t("csv.when"), new Date().toISOString()], []];
-  lines.push([t("tbl.cond"), t("tbl.n"), t("tbl.value"), t("csv.stat"), t("csv.ciLo"), t("csv.ciHi"), t("csv.min"), t("csv.max")]);
-  for (const sr of S.spec.chart.series) for (const r of st[sr.id]) {
-    lines.push([sr.single ? t(sr.label) : (sr.label ? t(sr.label) + " · " : "") + r.label, r.n, r.v, t("stat." + (sr.stat || S.spec.chart.stat)), r.ciLo, r.ciHi, r.min, r.max]);
+  const ch = S.spec.chart, ans = ch.answers || [];
+  if (st.grid) {
+    lines.push([t(ch.yLabel), t(ch.xLabel), t("tbl.n"), ...ans.map(a => t(a.label)), ...ans.map(a => t(a.label) + " (%)")]);
+    for (const r of st.grid) lines.push([r.y, r.x, r.n, ...r.c, ...r.c.map(v => (r.n ? (v / r.n * 100).toFixed(1) : ""))]);
+  } else {
+    lines.push([t("tbl.cond"), t("tbl.n"), t("tbl.value"), t("csv.stat"), t("csv.ciLo"), t("csv.ciHi"), t("csv.min"), t("csv.max")]);
+    for (const sr of ch.series) for (const r of st[sr.id]) {
+      lines.push([sr.single ? t(sr.label) : (sr.label ? t(sr.label) + " · " : "") + r.label, r.n, r.v, t("stat." + (sr.stat || ch.stat)), r.ciLo, r.ciHi, r.min, r.max]);
+    }
   }
-  lines.push([], [t("csv.each")], [t("csv.no"), t("csv.value")]);
+  // One person per line: the result as sent, and for a grid each answer in words as well
+  const cells = st.grid || [];
+  const words = v => {
+    const rec = cells.length ? S.spec.parse(v) : null;
+    return cells.map(r => { const a = rec && ans.find(q => q.id === (rec.grid[r.y] || {})[r.x]); return a ? t(a.label) : ""; });
+  };
+  lines.push([], [t("csv.each")], [t("csv.no"), t("csv.value"), ...cells.map(r => r.label)]);
   const values = S.view === "paste" ? (S.pasteValues || []) : [...S.items.values()].filter(i => !i.omit).map(i => i.value);
-  values.forEach((v, i) => lines.push([i + 1, v]));
+  values.forEach((v, i) => lines.push([i + 1, v, ...words(v)]));
   const csv = "\ufeff" + lines.map(r => r.map(q).join(",")).join("\r\n") + "\r\n";
   saveBlob(new Blob([csv], { type: "text/csv" }), `${S.exp}_class_${stamp()}.csv`);
   toast(DEMO ? t("demo.saveNote") : t("share.saved"));

@@ -1,128 +1,123 @@
-// Tests for the stream segregation experiment (experiments/streaming/logic.js and spec.js): the ladder of tempo
-// steps, the two series (faster and faster, slower and slower), the boundary behind an answer, the result string,
-// and the words the page uses.   Run from the repository root:  npm test
+// Tests for the stream segregation experiment (experiments/streaming/logic.js and spec.js): the five tempo steps, the
+// sound of a step, the answers and the result string, the class chart (a grid of conditions), and the words the page
+// uses.   Run from the repository root:  npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  F_LOW, SEMIS, LADDER, N_STEP, SERIES, RAMP, TONE, GAP, STEP_SEC, dirOf, stepsOf, noneOf, msAt, boundaryOf, beyond,
-  highOf, seriesPlan, akey, cleanAnswers, resultString, remaining, rowsOf,
+  F_LOW, SEMIS, STEPS, N_STEP, ANSWERS, RAMP, TONE, STEP_SEC, LEAD,
+  highOf, stepPlan, cleanAnswers, remaining, answerAt, resultString, readResult,
 } from "../../experiments/streaming/logic.js";
 import spec from "../../experiments/streaming/spec.js";
 import ja from "../../experiments/streaming/i18n/ja.js";
+import en from "../../experiments/streaming/i18n/en.js";
 import { resultRegex } from "../../js/formats.js";
+import { summarize } from "../../js/stats.js";
+import { chartSvg, LIGHT } from "../../js/charts.js";
 
-const [split, fuse] = SERIES;
-const answers = sr => [noneOf(sr), ...stepsOf(sr)];
+const whole = new RegExp("^(?:" + resultRegex("streaming").source.replace(/^\^|\$$/g, "") + ")$");
+const wordsOf = dict => (key, vars) => (dict[key.replace("streaming.", "")] ?? key).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+const BEFORE = "split2:45, fuse2:56, split4:112, fuse4:63";      // a result of the earlier measurement (boundaries in ms)
 
-test("the ladder goes from slow to fast in even ratios, and even the shortest tone keeps its pitch", () => {
-  assert.equal(N_STEP, 8);
-  for (let k = 2; k <= N_STEP; k++) {
-    const ratio = msAt(k) / msAt(k - 1);
-    assert.ok(ratio > 0.77 && ratio < 0.82, `step ${k}: ${ratio.toFixed(3)}`);
+test("the steps go from slow to fast in even ratios, and even the shortest tone keeps its pitch", () => {
+  assert.equal(N_STEP, 5);
+  for (let i = 1; i < N_STEP; i++) {
+    const ratio = STEPS[i] / STEPS[i - 1];
+    assert.ok(ratio > 0.77 && ratio < 0.82, `step ${i + 1}: ${ratio.toFixed(3)}`);
   }
-  const shortest = Math.min(...LADDER) / 1000 * TONE;
-  assert.ok(shortest >= 0.04 - 1e-9, `the shortest tone lasts ${shortest * 1000} ms`);
-  assert.ok(shortest - 2 * RAMP >= 0.02, "with a steady part between its ramps");
+  const shortest = Math.min(...STEPS) / 1000 * TONE;
+  assert.ok(shortest >= 0.05 - 1e-9, `the shortest tone lasts ${shortest * 1000} ms`);
+  assert.ok(shortest - 2 * RAMP >= 0.03, "with a steady part between its ramps");
   // A tone's spectrum must stay narrower than the smallest frequency difference (2 semitones above 500 Hz)
   assert.ok(0.9 / (shortest - RAMP) < highOf(2) - F_LOW, "2 semitones stay two different tones");
 });
 
-test("the segregation series gets faster and the fusion series slower, on the same ladder", () => {
-  assert.deepEqual([split.id, fuse.id], ["split", "fuse"]);
-  assert.equal(dirOf(split), 1);
-  assert.equal(dirOf(fuse), -1);
-  assert.equal(split.from, 1, "segregation starts at the slowest step");
-  assert.equal(fuse.from, N_STEP, "fusion starts at the fastest step");
-  for (const sr of SERIES) {
-    const steps = stepsOf(sr);
-    assert.equal(steps.at(-1), sr.to);
-    for (let i = 1; i < steps.length; i++) assert.equal(steps[i] - steps[i - 1], dirOf(sr));
-  }
-});
-
-test("seriesPlan: low–high–low–pause in every step, in the order of the series, without overlaps", () => {
-  for (const sr of SERIES) {
-    const plan = seriesPlan(sr, 8, 10);
-    assert.deepEqual(plan.steps.map(s => s.k), stepsOf(sr));
-    plan.steps.forEach((s, i) => {
-      const end = i + 1 < plan.steps.length ? plan.steps[i + 1].at : plan.end;
-      const own = plan.tones.filter(q => q.t >= s.at - 1e-9 && q.t < end - 1e-9), d = s.ms / 1000;
-      assert.equal(s.ms, LADDER[s.k - 1]);
-      assert.ok(end - s.at - GAP >= STEP_SEC - 0.1 && end - s.at - GAP <= STEP_SEC + 0.7, `step ${s.k} lasts ${(end - s.at).toFixed(2)} s`);
-      own.forEach((q, j) => {
-        assert.ok(Math.abs(q.t - (s.at + (Math.floor(j / 3) * 4 + j % 3) * d)) < 1e-9, "on its slot");
-        assert.equal(q.f, j % 3 === 1 ? highOf(8) : F_LOW);
+test("a step repeats low–high–low–pause for about 5 s, long enough for the streams to form", () => {
+  for (const sm of SEMIS) {
+    STEPS.forEach((ms, i) => {
+      const { tones, end } = stepPlan(i + 1, sm, 10), d = ms / 1000;
+      assert.equal(tones[0].t, 10 + LEAD);
+      assert.ok(Math.abs(end - tones[0].t - STEP_SEC) <= 0.3, `step ${i + 1} lasts ${(end - tones[0].t).toFixed(2)} s`);
+      assert.equal(tones.length % 3, 0);
+      tones.forEach((q, j) => {
+        assert.ok(Math.abs(q.t - (10 + LEAD + (Math.floor(j / 3) * 4 + j % 3) * d)) < 1e-9, "on its slot");
+        assert.equal(q.f, j % 3 === 1 ? highOf(sm) : F_LOW);
         assert.ok(Math.abs(q.dur - TONE * d) < 1e-12);
       });
-      assert.equal(own.length % 3, 0);
+      assert.ok(end >= tones.at(-1).t + 2 * d - 1e-9, "the last pause belongs to the step");
     });
   }
 });
 
-test("the boundary lies between the last step with the first percept and the next one, the same from both sides", () => {
-  // A change between steps k and k + 1: "one" up to k when getting faster, "two" up to k + 1 when getting slower
-  for (let k = 1; k < N_STEP; k++) {
-    if (!stepsOf(split).includes(k) || !stepsOf(fuse).includes(k + 1)) continue;
-    assert.equal(boundaryOf(split, k), boundaryOf(fuse, k + 1));
-    assert.ok(boundaryOf(split, k) < msAt(k) && boundaryOf(split, k) > msAt(k + 1));
-  }
-  for (const sr of SERIES) {
-    const ms = answers(sr).map(v => boundaryOf(sr, v));
-    assert.equal(new Set(ms.map(Math.round)).size, ms.length, "every answer gives a value of its own");
-    for (let i = 1; i < ms.length; i++) assert.equal(Math.sign(ms[i - 1] - ms[i]), dirOf(sr));
-  }
+test("saved answers: only whole rows the page can give; what is still missing; the answer at a tempo", () => {
+  const good = { 2: "11111", 8: "13322" };
+  assert.deepEqual(cleanAnswers({ ...good, 3: "11111", 4: "1133", 12: 22222 }), good);
+  assert.deepEqual(cleanAnswers({ ...good, 4: "11345", 12: "222222" }), good);
+  for (const bad of [null, 3, "x", undefined, { last: { "split:2": 6 } }, { "split:2": 60 }]) assert.deepEqual(cleanAnswers(bad), {});
+  assert.deepEqual(remaining(good), [4, 12]);
+  assert.deepEqual(STEPS.map(ms => answerAt(good, 8, ms)), ["1", "3", "3", "2", "2"]);
+  assert.equal(answerAt(good, 4, 100), "");
+  assert.equal(answerAt(good, 8, 101), "");
 });
 
-test("a boundary outside the steps played is marked with its side", () => {
-  assert.equal(beyond(split, split.to), 1, "one sequence to the end: the boundary is faster");
-  assert.equal(beyond(split, noneOf(split)), -1, "two streams from the first step: slower");
-  assert.equal(beyond(fuse, fuse.to), -1, "two streams to the end: slower");
-  assert.equal(beyond(fuse, noneOf(fuse)), 1, "one sequence from the first step: faster");
-  for (const sr of SERIES) for (const v of stepsOf(sr).slice(0, -1)) assert.equal(beyond(sr, v), 0);
-});
-
-test("saved answers: only those the page can give; what is still missing; the points for the chart", () => {
-  const good = { "split:2": split.to, "fuse:2": noneOf(fuse), "split:8": 4, "fuse:12": fuse.to };
-  assert.deepEqual(cleanAnswers({ ...good, "split:3": 4, "split:4": 4.5, "fuse:4": 10, "fuse:8": "5", "split:12": null }), good);
-  for (const bad of [null, 3, "x", undefined, { bound: { "split:2": 60 } }]) assert.deepEqual(cleanAnswers(bad), {});
-  assert.deepEqual(remaining(good, split), [4, 12]);
-  assert.deepEqual(remaining(good, fuse), [4, 8]);
-  assert.deepEqual(rowsOf(good, split).map(r => [r.sm, r.out]), [[2, 1], [8, 0]]);
-});
-
-test("the result string has the class format and comes back as tones per second", () => {
+test("the result string keeps the known format and comes back; results of the earlier measurement stay apart", () => {
+  assert.equal(new Set(ANSWERS.map(a => a.id)).size, 3);
+  assert.deepEqual(ANSWERS.map(a => a.name), ["one", "either", "two"]);
   assert.equal(resultString({}), "");
-  const ans = { "split:2": split.to, "fuse:2": noneOf(fuse), "split:4": 4, "fuse:4": 5, "split:12": noneOf(split), "fuse:12": 4 };
-  const s = resultString(ans);
-  assert.match(s, new RegExp("^" + resultRegex("streaming").source.replace(/^\^|\$$/g, "") + "$"));
-  assert.match(s, /split4:112, fuse4:112/);
-  const o = spec.parse(s);
-  assert.deepEqual(Object.keys(o.split), ["2", "4", "12"]);
-  assert.equal(Math.round(o.split[4] * 10) / 10, 8.9);
-  // Every value the page can send lies inside the class chart
-  const [lo, hi] = spec.chart.yRange;
-  for (const sr of SERIES) for (const v of answers(sr)) {
-    const r = 1000 / Math.round(boundaryOf(sr, v));
-    assert.ok(r > lo && r < hi, `${sr.id} ${v}: ${r}`);
+  const ans = { 2: "11111", 4: "11331", 8: "13322", 12: "32222" };
+  assert.equal(resultString(ans), "split2:11111, split4:11331, split8:13322, split12:32222");
+  for (const part of [ans, { 8: "13322" }, { 2: "11111", 12: "32222" }]) {
+    assert.match(resultString(part), whole);
+    assert.deepEqual(readResult(resultString(part)), part);
   }
-  assert.equal(spec.parse("magnitude 1:2"), null);
+  assert.match(BEFORE, whole, "servers and form checks take both");
+  for (const s of [BEFORE, "split2:112", "split2:11145", "split2:111111", "magnitude 1:2", ""]) {
+    assert.equal(readResult(s), null, s);
+    assert.equal(spec.parse(s), null, s);
+  }
 });
 
-test("sample data: made-up students answer in the page's format; larger differences split at slower tempos", () => {
+test("the class chart: a grid laid out as in textbooks, counting the people per answer", () => {
+  const ch = spec.chart, t = wordsOf(ja);
+  assert.deepEqual(ch.xs, [63, 80, 100, 125, 160], "faster to the left");
+  assert.deepEqual(ch.ys, [12, 8, 4, 2], "larger differences on top");
+  const recs = ["split2:11111, split8:13322", "split2:11113, split8:33222", "split8:11222"].map(s => spec.parse(s));
+  const st = summarize(recs, spec, t), cell = (y, x) => st.grid.find(r => r.y === y && r.x === x);
+  assert.equal(st.grid.length, 20);
+  assert.deepEqual(st.grid.slice(0, 5).map(r => [r.y, r.x]), [[12, 63], [12, 80], [12, 100], [12, 125], [12, 160]]);
+  // counts in the order of the answers: one, either, two
+  assert.deepEqual([cell(8, 160).n, cell(8, 160).c], [3, [2, 1, 0]]);
+  assert.deepEqual([cell(8, 63).n, cell(8, 63).c], [3, [0, 0, 3]]);
+  assert.deepEqual([cell(2, 63).n, cell(2, 63).c], [2, [1, 1, 0]]);
+  assert.deepEqual([cell(4, 63).n, cell(4, 63).c], [0, [0, 0, 0]]);
+  assert.equal(cell(8, 100).label, "8 半音・100 ms");
+  for (const [dict, width] of [[ja, 300], [en, 375], [ja, 760], [en, 2000]]) {
+    const svg = chartSvg(recs, summarize(recs, spec, wordsOf(dict)), spec, { width, t: wordsOf(dict) });
+    assert.doesNotMatch(svg, /NaN|undefined|null/);
+    assert.equal(svg.match(/<title>/g).length, 20);
+    assert.ok(svg.includes(dict["chart.x"]) && svg.includes(dict["chart.y"]) && svg.includes(dict["ans.either"]));
+    // Each cell is filled as high as its people: the 8-semitone cell at 160 ms has two thirds "one"
+    const height = +svg.match(/viewBox="0 0 [\d.]+ ([\d.]+)"/)[1];
+    assert.ok(height > 300 && height < 500, `${width}: ${height}`);
+    for (const c of ["blue", "line", "accent"]) assert.ok(svg.includes(`fill="${LIGHT[c]}"`), c);
+  }
+});
+
+test("sample data: made-up students answer in the page's format; two streams with larger differences and faster tempos", () => {
   let seed = 7;
   const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const r = { normal: (m, sd) => m + sd * Math.sqrt(-2 * Math.log(rnd() || 1e-9)) * Math.cos(2 * Math.PI * rnd()) };
-  const sum = {};
-  for (let i = 0; i < 300; i++) {
-    const s = spec.sample(r), o = spec.parse(s);
-    assert.match(s, new RegExp("^(?:" + resultRegex("streaming").source.replace(/^\^|\$$/g, "") + ")$"));
-    for (const id of ["split", "fuse"]) for (const sm of SEMIS) sum[akey(id, sm)] = (sum[akey(id, sm)] || 0) + Math.log(o[id][sm]);
+  const made = Array.from({ length: 300 }, () => spec.sample(r));
+  for (const s of made) assert.match(s, whole);
+  const { grid } = summarize(made.map(s => spec.parse(s)), spec, wordsOf(en));
+  const two = (y, x) => grid.find(c => c.y === y && c.x === x).c[2], one = (y, x) => grid.find(c => c.y === y && c.x === x).c[0];
+  assert.ok(grid.every(c => c.n === 300));
+  for (const x of STEPS) for (let i = 1; i < SEMIS.length; i++) {
+    assert.ok(two(SEMIS[i], x) >= two(SEMIS[i - 1], x), `${SEMIS[i]} semitones, ${x} ms`);
+    assert.ok(one(SEMIS[i], x) <= one(SEMIS[i - 1], x), `${SEMIS[i]} semitones, ${x} ms`);
   }
-  for (const id of ["split", "fuse"]) {
-    for (let i = 1; i < SEMIS.length; i++) assert.ok(sum[akey(id, SEMIS[i])] < sum[akey(id, SEMIS[i - 1])], `${id}: ${SEMIS[i]} semitones`);
-  }
-  for (const sm of [4, 8, 12]) assert.ok(sum[akey("fuse", sm)] < sum[akey("split", sm)], "each percept lasts a little longer");
+  assert.ok(two(8, 63) > two(8, 160) + 100, "the tempo matters");
+  assert.ok(two(12, 63) > 280 && one(2, 160) > 200, "the corners are clear");
 });
 
 test("words: every key the page uses is in the list, and no key is left over", () => {

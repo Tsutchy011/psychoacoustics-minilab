@@ -1,5 +1,6 @@
 // Class charts as SVG strings. Ported from the class version (exp_class.html, 2026-11-27):
 // xy (conditions on a number axis), cat (conditions as items), and the presented × answered matrix.
+// grid (2026-12-24): two conditions as rows and columns; each cell shows how many people gave each answer.
 // Colours come from a palette: on screen it is read from the CSS tokens; saved images use LIGHT.
 
 import { erbN, signed, fmt, conds, catLabel } from "./stats.js";
@@ -32,9 +33,63 @@ const niceLog = (lo, hi) => {
   return out;
 };
 
+// About how wide a label is, for placing the next item of a legend: without the line-break marks of js/wrap-ja.js
+const widthOf = (label, size) => {
+  const bare = label.replace(/[\u200b\u2060]/g, "");
+  return bare.length * size * (/^[\x00-\x7f]*$/.test(bare) ? 0.57 : 1);
+};
+
+/**
+ * The grid chart. Each cell is one condition, filled from the bottom by the people who gave each answer (in the
+ * order of chart.answers); the number is the share of the most common answer (without its % sign in narrow cells).
+ * All numbers are in the table below it.
+ */
+function gridSvg(st, spec, { width, t, pal }) {
+  const ch = spec.chart, W = Math.max(300, Math.min(760, Math.round(width))), nar = W < 460;
+  const m = { l: nar ? 48 : 60, r: 6, t: 8, b: 92 }, gap = nar ? 5 : 8, fT = 12, fA = 13, fN = 19;
+  const nx = ch.xs.length, w = (W - m.l - m.r) / nx, h = nar ? 74 : 90, ph = h * ch.ys.length, H = m.t + ph + m.b;
+  // On blue and orange the background colour is the readable one (large, bold); on gray, the ink
+  const fill = a => pal[a.color], ink = a => (a.color === "line" ? pal.ink : pal.chartBg);
+  let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" role="img">`;
+  s += `<rect x="0" y="0" width="${W}" height="${H}" fill="${pal.chartBg}"/>`;
+  st.grid.forEach((r, k) => {
+    const x = m.l + (k % nx) * w + gap / 2, y0 = m.t + Math.floor(k / nx) * h + gap / 2, bw = w - gap, bh = h - gap;
+    const p = r.c.map(v => (r.n ? Math.round(v / r.n * 100) : 0)), top = r.c.indexOf(Math.max(...r.c));
+    s += `<g><title>${esc(r.label)}: ${ch.answers.map((a, i) => `${esc(t(a.label))} ${r.c[i]} (${p[i]}%)`).join(", ")}</title>`;
+    s += `<rect x="${x}" y="${y0}" width="${bw}" height="${bh}" fill="${r.n ? pal.chartBg : pal.grid}"/>`;
+    let y = y0 + bh;
+    ch.answers.forEach((a, i) => {
+      if (!r.c[i]) return;
+      const part = bh * r.c[i] / r.n, space = y < y0 + bh ? 2 : 0;       // 2 px of background between the colours
+      y -= part;
+      s += `<rect x="${x}" y="${y.toFixed(2)}" width="${bw}" height="${Math.max(1, part - space).toFixed(2)}" fill="${fill(a)}"/>`;
+      if (i !== top || part - space < fN + 1) return;
+      s += `<text x="${x + bw / 2}" y="${(y + (part - space) / 2 + fN * 0.36).toFixed(1)}" font-size="${fN}" font-weight="700" text-anchor="middle" fill="${ink(a)}">${p[i]}${bw < 64 ? "" : `<tspan font-size="12">%</tspan>`}</text>`;
+    });
+    s += "</g>";
+  });
+  const yb = m.t + ph, mid = m.l + nx * w / 2;
+  ch.ys.forEach((v, i) => { s += `<text x="${m.l - 6}" y="${m.t + (i + 0.5) * h + fT * 0.35}" font-size="${fT}" text-anchor="end" fill="${pal.muted}">${v}</text>`; });
+  ch.xs.forEach((v, i) => { s += `<text x="${m.l + (i + 0.5) * w}" y="${yb + fT + 4}" font-size="${fT}" text-anchor="middle" fill="${pal.muted}">${v}</text>`; });
+  // Under the numbers: what lies at each end of the axis; then its name, and the legend
+  s += `<text x="${m.l + gap / 2}" y="${yb + 33}" font-size="${fT}" fill="${pal.muted}">${esc(t(ch.xEnds[0]))}</text>`
+    + `<text x="${W - m.r - gap / 2}" y="${yb + 33}" font-size="${fT}" text-anchor="end" fill="${pal.muted}">${esc(t(ch.xEnds[1]))}</text>`
+    + `<text x="${mid}" y="${yb + 51}" font-size="${fA}" text-anchor="middle" fill="${pal.ink}">${esc(t(ch.xLabel))}</text>`
+    + `<text transform="translate(${fA + 2} ${m.t + ph / 2}) rotate(-90)" font-size="${fA}" text-anchor="middle" fill="${pal.ink}">${esc(t(ch.yLabel))}</text>`;
+  const items = ch.answers.map(a => ({ a, label: t(a.label) })), len = q => 20 + widthOf(q.label, fA) + 18;
+  let lx = mid - (items.reduce((sum, q) => sum + len(q), 0) - 18) / 2;
+  for (const q of items) {
+    s += `<rect x="${lx.toFixed(1)}" y="${yb + 68}" width="14" height="14" rx="2" fill="${fill(q.a)}"/>`
+      + `<text x="${(lx + 20).toFixed(1)}" y="${yb + 80}" font-size="${fA}" fill="${pal.ink}">${esc(q.label)}</text>`;
+    lx += len(q);
+  }
+  return s + "</svg>";
+}
+
 /** The class chart. `recs` are parsed results, `st` comes from summarize(). */
 export function chartSvg(recs, st, spec, { width = 700, t, pal = LIGHT } = {}) {
   const ch = spec.chart;
+  if (ch.type === "grid") return gridSvg(st, spec, { width, t, pal });
   const W = Math.max(300, Math.min(760, Math.round(width))), nar = W < 460;
   const H = nar ? 340 : 420, m = { l: nar ? 50 : 64, r: nar ? 14 : 22, t: nar ? 18 : 22, b: nar ? 74 : 78 };
   const fT = 12, fA = 13, fN = 11;

@@ -1,35 +1,32 @@
-// Stream segregation: the tone rate at which A-B-A splits into two streams when it gets faster ("split") and at which
-// it joins again when it gets slower ("fuse"), for four frequency differences. Values are tone intervals in ms; the
-// chart shows tones per second.
-import { SEMIS, SERIES, stepsOf, noneOf, msAt, akey, resultString } from "./logic.js";
+// Stream segregation: how a galloping rhythm sounds (one sequence, two streams, or either) at four frequency
+// differences and five tempos. The class chart is a grid of the 20 conditions, laid out as the figure in textbooks:
+// faster to the left, larger differences on top; each cell shows how many people gave each answer.
+import { SEMIS, STEPS, ANSWERS, answerAt, readResult, resultString } from "./logic.js";
+
+const LOOK = { 1: "blue", 3: "line", 2: "accent" };
 
 export default {
   id: "streaming",
   legacy: ["exp_streaming"],
   parse(c) {
-    const o = { split: {}, fuse: {} };
-    for (const m of c.matchAll(/(split|fuse)(\d+):(\d+)/g)) if (+m[3] > 0) o[m[1]][+m[2]] = 1000 / +m[3];
-    return Object.keys(o.split).length || Object.keys(o.fuse).length ? o : null;
+    const ans = readResult(c);
+    return ans && { grid: Object.fromEntries(SEMIS.map(sm => [sm, Object.fromEntries(STEPS.map(ms => [ms, answerAt(ans, sm, ms)]))])) };
   },
   chart: {
-    // The measured value (rate) across, the chosen condition (semitones) up, as on the experiment page.
-    type: "xy", swap: true, stat: "geo", xs: SEMIS, xScale: "lin", xRange: [0, 14], yScale: "log", yRange: [1000 / 300, 1000 / 42],
-    xTick: v => v, xLabel: "streaming.chart.x", yLabel: "streaming.chart.y",
-    series: [
-      { id: "split", label: "streaming.series.split", color: "accent" },
-      { id: "fuse", label: "streaming.series.fuse", color: "blue" },
-    ],
-    condName: (v, t) => t("streaming.chart.cond", { v }),
+    type: "grid", series: [], xs: [...STEPS].reverse(), ys: [...SEMIS].reverse(),
+    xLabel: "streaming.chart.x", yLabel: "streaming.chart.y", xEnds: ["streaming.chart.fast", "streaming.chart.slow"],
+    condName: (y, x, t) => t("streaming.chart.cond", { y, x }),
+    answers: ANSWERS.map(a => ({ id: a.id, label: `streaming.ans.${a.name}`, color: LOOK[a.id] })),
   },
-  /** One made-up student (sample data): boundaries near those in textbooks, each percept lasting a little longer. */
+  /**
+   * One made-up student (sample data): two boundaries near those in textbooks, moved a little for each person.
+   * Above the first the tones always split, below the second they never do.
+   */
   sample(r) {
-    const base = { 2: 42, 4: 68, 8: 125, 12: 165 }, person = r.normal(0, 0.06), ans = {};
+    const mine = r.normal(0, 1.2), low = r.normal(3, 0.7), ans = {};
+    const split = ms => 4.2 + Math.max(0, ms - 80) * 0.1 + mine;
     for (const sm of SEMIS) {
-      for (const sr of SERIES) {
-        const faster = sr.id === "split", b = base[sm] * Math.pow(10, person + (faster ? -0.04 : 0.04) + r.normal(0, 0.05));
-        const steps = stepsOf(sr), i = steps.findIndex(k => (msAt(k) > b) !== faster);   // the first step that sounds different
-        ans[akey(sr.id, sm)] = i < 0 ? sr.to : i === 0 ? noneOf(sr) : steps[i - 1];
-      }
+      ans[sm] = STEPS.map(ms => (sm > split(ms) + r.normal(0, 0.5) ? "2" : sm < low + r.normal(0, 0.4) ? "1" : "3")).join("");
     }
     return resultString(ans);
   },
