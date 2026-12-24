@@ -14,7 +14,7 @@
 // on a poor connection still shows them.
 
 import { t, plain, initLangButtons, fmtTime, lang } from "../js/i18n.js";
-import { $, el, param, store, randomId, sleep } from "../js/util.js";
+import { $, el, put, param, store, randomId, sleep } from "../js/util.js";
 import { api, DEMO, HOME, retryable } from "../js/api.js";
 import { joinClass, hideHomeLink, inSample, sampleStep } from "../js/exp-client.js";
 import { addSurveyWords, addPageWords } from "../js/survey/words.js";
@@ -248,7 +248,7 @@ function drawMessage() {
     ugc = !!S.form.title;
     text = t("sva.closed");
   }
-  app.replaceChildren(el("section", { class: "card sva-msg" },
+  put(app, el("section", { class: "card sva-msg" },
     el("h1", { class: ugc ? "ugc" : null, text: title }),
     el("p", { class: m === "loading" ? "status" : null, text }),
     acts.length ? el("div", { class: "row" }, acts) : null),
@@ -309,7 +309,7 @@ function drawForm({ focus = "" } = {}) {
     if (isQuestion(it)) nodes.set(it.id, node);
     page.append(node);
   }
-  app.replaceChildren(...[headCard(first), formNotes(), page, navBar()].filter(Boolean));
+  put(app, headCard(first), formNotes(), page, navBar());
   for (const [id, node] of nodes) if (S.errors[id]) setError(node, errorText(id));
   paintSummary();
   paintConfirm();
@@ -706,7 +706,7 @@ function drawDone({ focus = "" } = {}) {
   // The quiz marks and class results are painted again when new results arrive (a wrapper without a box).
   refs.results = el("div", { class: "sva-results" });
   // Inside a 授業パック: the way on, right under the confirmation.
-  app.replaceChildren(headCard(false), card, S.lesson ? S.lesson.next() : null, refs.results);
+  put(app, headCard(false), card, S.lesson ? S.lesson.next() : null, refs.results);
   paintResults();
   if (focus === "done") {
     window.scrollTo(0, 0);
@@ -730,7 +730,7 @@ function paintResults() {
   if (S.mode !== "done" || !refs.results) return;
   const sent = PREVIEW ? S.checked : S.sent;
   const mine = parseValue(sent && sent.value) || {};
-  refs.results.replaceChildren(...[quizCard(mine), classCard(mine)].filter(Boolean));
+  put(refs.results, quizCard(mine), classCard(mine));
 }
 
 /** The quiz keys this student may see: from the reply to sending, or once the teacher releases them. */

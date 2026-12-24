@@ -8,7 +8,7 @@
 // A pack is a session with exp "pack" (js/lesson-pack.js); its steps keep their own codes, keys and results.
 
 import { t, tIn, lang, plain, fmtDate } from "./i18n.js";
-import { el, toast } from "./util.js";
+import { el, put, toast } from "./util.js";
 import { api, DEMO, HOME, SID_RE, mySessions, rememberSession, findSession, updateSession, forgetSession } from "./api.js";
 import { EXPERIMENTS, byId, loadSpec } from "./experiments.js";
 import { qrSvg } from "./qr.js";
@@ -492,7 +492,7 @@ function drawNew(root, ctx) {
     if (run !== previewRun) return;
     const pack = { title: line(N.title, PACK_LIMITS.title), lang: l, steps: rows.map(r => r.step), riape };
     const link = riapeLink(pack, rows);
-    preview.replaceChildren(
+    put(preview,
       el("h3", { class: "h-sm", text: t("pack.preview") }),
       el("pre", { class: "lesson-text", "data-testid": "pack-preview" }, rows.length ? link.text : "—"),
       el("p", { class: "hint", text: t("pack.previewNote") }),

@@ -6,7 +6,7 @@
 // The steps themselves are the survey and experiment pages (js/lesson-bar.js puts the same stepper on them).
 
 import { t, tIn, plain, lang, initLangButtons, fmtTime } from "./i18n.js";
-import { $, el, param, copyText, selectText } from "./util.js";
+import { $, el, put, param, copyText, selectText } from "./util.js";
 import { api, DEMO, HOME, normalizeCode } from "./api.js";
 import { byId, pageUrl } from "./experiments.js";
 import { SITE_ROOT } from "../config.js";
@@ -78,7 +78,7 @@ function drawIntro() {
     ? el("a", { class: "btn primary big wide", href: lessonUrl(P, { end: true }), "data-testid": "lesson-go" }, t(hasRiape() ? "lesson.intro.toRiape" : "lesson.intro.toEnd"), el("span", { "aria-hidden": "true", text: " →" }))
     : el("a", { class: "btn primary big wide", href: stepUrl(P, S.pack, first), "data-testid": "lesson-go" },
       t(any ? "lesson.intro.resume" : "lesson.intro.start", { mark: markOf(first), name: stepName(S.pack, first) }), el("span", { "aria-hidden": "true", text: " →" }));
-  app.replaceChildren(staleNote() || "", el("section", { class: "card lesson-intro", "aria-labelledby": "introTitle" },
+  put(app, staleNote(), el("section", { class: "card lesson-intro", "aria-labelledby": "introTitle" },
     el("h1", { id: "introTitle", text: t("lesson.intro.title") }),
     el("p", { text: first < 0 ? t("lesson.intro.allDone") : t("lesson.intro.lead", { n: steps.length + 1 }) }),
     el("ol", { class: "lesson-steps", "data-testid": "lesson-steps" }, rows),
@@ -152,7 +152,7 @@ function drawEnd() {
   if (riape.mode === "gform" && link.over) notes.push(t("lesson.end.tooLong"));
   if (riape.mode !== "none") notes.push(t("lesson.end.nameNote"));
 
-  app.replaceChildren(staleNote() || "", el("section", { class: "card lesson-end", "aria-labelledby": "endTitle" },
+  put(app, staleNote(), el("section", { class: "card lesson-end", "aria-labelledby": "endTitle" },
     el("h1", { id: "endTitle", text: t(hasRiape() ? "lesson.end.titleRiape" : "lesson.end.titlePlain") }),
     el("p", { text: t(hasRiape() ? "lesson.end.lead" : "lesson.end.leadPlain") }),
     el("ol", { class: "lesson-done", "data-testid": "lesson-done" }, steps.map((s, i) => el("li", { class: S.done[s.sid] ? "done" : "todo" },

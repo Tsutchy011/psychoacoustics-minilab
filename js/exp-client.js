@@ -6,7 +6,7 @@
 // the send box once the result has arrived. In the example pack (見本を試す: ?preview=1&p=sample) nothing is sent.
 
 import { t, lang, chosen, setLang, fmtTime } from "./i18n.js";
-import { $, el, param, store, randomId, copyText, selectText, sleep } from "./util.js";
+import { $, el, put, param, store, randomId, copyText, selectText, sleep } from "./util.js";
 import { api, DEMO, SID_RE, retryable, normalizeCode } from "./api.js";
 
 const PENDING = "pc.pending";
@@ -106,7 +106,7 @@ export function sendBox(container, cls, getValue, { expId = "" } = {}) {
   const formLink = el("a", { class: "btn", target: "_blank", rel: "noopener", hidden: true });
   const teacher = el("p", { class: "hint" });
   const title = el("h3", { style: "font-size: var(--step-1);" });
-  container.replaceChildren(el("div", { class: "sendbox" }, title, valueEl,
+  put(container, el("div", { class: "sendbox" }, title, valueEl,
     sid ? sendBtn : null, status, el("div", { class: "row" }, retryBtn, formLink, copyBtn), sid ? null : teacher), nextBox);
 
   function paint() {

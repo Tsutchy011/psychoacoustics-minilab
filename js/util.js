@@ -18,6 +18,12 @@ export function el(tag, attrs = {}, ...kids) {
   return e;
 }
 
+/** Fill a node with these parts, leaving out the empty ones (replaceChildren alone writes null as the word "null"). */
+export function put(node, ...kids) {
+  node.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
+  return node;
+}
+
 /** Read a parameter from ?query, then from #hash (key=value pairs). */
 export function param(name) {
   const q = new URLSearchParams(location.search);

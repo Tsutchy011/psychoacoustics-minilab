@@ -283,3 +283,24 @@ test("the drawn guide to the Google Form's link: one field or two, and the words
   expect(new URL(await url.inputValue()).searchParams.get("entry.333333")).toBe("実験");
   await expect(page.locator("[data-testid=pack-entry-444444]")).toHaveValue("survey");
 });
+
+test("no page shows an empty part as the word 'null'", async ({ page, baseURL }) => {
+  const words = () => page.evaluate(() => document.body.innerText.match(/\b(null|undefined)\b/g) || []);
+  const sv = await handOut(page, baseURL, { exp: "survey", form: SURVEY, config: CONFIG });
+  const ex = await handOut(page, baseURL, { exp: "magnitude", config: CONFIG });
+  await page.goto(`survey/?s=${sv.sid}`);                                              // outside a pack
+  await page.locator(".sva-q").nth(0).locator("label").nth(3).click();
+  await page.locator(".sva-next").click();
+  await expect(page.locator(".sva-done")).toBeVisible();
+  expect(await words()).toEqual([]);
+  await page.goto(`experiments/magnitude/?s=${ex.sid}`);
+  for (const [i, v] of [3, 8, 1, 10, 5, 2, 7, 4, 9, 6].entries()) await page.locator("#a" + i).fill(String(v));
+  await expect(page.locator("#send .sendbox")).toBeVisible();
+  expect(await words()).toEqual([]);
+  await page.locator("#send .sendbox .btn.primary").click();
+  await expect(page.locator("#send .ok-text, #send [role=status]").first()).toBeVisible();
+  expect(await words()).toEqual([]);
+  await page.goto("share.html#exp=pack");
+  await expect(page.locator("[data-testid=pack-preview]")).toBeVisible();
+  expect(await words()).toEqual([]);
+});
