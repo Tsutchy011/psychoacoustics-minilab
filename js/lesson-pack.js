@@ -5,6 +5,7 @@
 //
 // A pack is a session with exp "pack". Its config, as the server keeps it and gives it to students:
 //   { title, lang, steps: [{ sid, exp, title }], riape: { mode, form?, entries?, url?, label?, includeSurvey } }
+//   title    the heading of the stepper on every student page ("" : 「授業パック」)
 //   steps    the class codes of surveys (exp "survey") and mini experiments, in order; `exp` is filled in by the server
 //   riape    mode "none" | "gform" (a Google Form, filled in in advance) | "page" (another page: copy, then open)
 //            entries (gform): [{ entry, what }], what "all" (everything in one field) | "exp" | "survey"

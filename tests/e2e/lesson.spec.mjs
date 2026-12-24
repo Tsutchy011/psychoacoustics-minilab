@@ -284,6 +284,13 @@ test("the drawn guide to the Google Form's link: one field or two, and the words
   await expect(page.locator("[data-testid=pack-entry-444444]")).toHaveValue("survey");
 });
 
+/** What the share page and the editor leave in a teacher's browser: the handouts, with their keys. */
+async function teacherHas(page, ...list) {
+  await page.goto("./");
+  await page.evaluate(l => localStorage.setItem("pc.sessions", JSON.stringify(l)), list.map(([r, exp, more = {}]) =>
+    ({ sid: r.sid, key: r.key, exp, title: CONFIG.title, created_at: Date.now(), expires_at: r.expires_at, n: 0, ...more })));
+}
+
 test("この授業の流れ: the steps are there to read, and one button goes on", async ({ page, baseURL }) => {
   const { sv, pk } = await lesson(page, baseURL, { mode: "none" });
   await page.goto(`lesson.html?p=${pk.sid}`);
@@ -292,6 +299,30 @@ test("この授業の流れ: the steps are there to read, and one button goes on
   await expect(list.locator("a, button")).toHaveCount(0);
   await expect(page.locator("#app a, #app button")).toHaveCount(1);
   await expect(page.locator("[data-testid=lesson-go]")).toHaveAttribute("href", new RegExp(`/survey/\\?s=${sv.sid}&p=${pk.sid}$`));
+});
+
+test("the heading over the stepper: written on the pack's page at any time, 「授業パック」 without one", async ({ page, baseURL, context }) => {
+  const { sv, ex } = await lesson(page, baseURL, { mode: "none" });
+  const pk = await handOut(page, baseURL, { exp: "pack", config: { title: "", lang: "ja" }, pack: { steps: [{ sid: sv.sid }, { sid: ex.sid }] } });
+  await teacherHas(page, [pk, "pack", { title: "" }]);
+  const student = await context.newPage(), heading = () => plainText(student.locator("[data-testid=lesson-bar]"));
+  await student.goto(`lesson.html?p=${pk.sid}`);
+  expect(await heading()).toContain("授業パック");
+
+  await page.goto(`share.html#open=${pk.sid}`);
+  const edit = page.locator("[data-testid=pack-title-edit]");
+  expect(await plainText(edit)).toBe("見出しを付ける");
+  await edit.click();
+  await page.locator("[data-testid=pack-title-input]").fill("第11回 聴覚心理学");
+  await page.locator("[data-testid=pack-title-save]").click();
+  await expect(page.locator("#pack h1")).toHaveText("第11回 聴覚心理学");
+  await expect(page.locator("[data-testid=pack-open-1]")).toHaveCount(0);             // no keys of the steps here: only the heading changed
+  await student.evaluate(() => sessionStorage.clear());
+  await student.goto(`survey/?s=${sv.sid}&p=${pk.sid}`);
+  await student.evaluate(p => localStorage.removeItem("pc.pack." + p), pk.sid);
+  await student.reload();
+  expect(await heading()).toContain("第11回 聴覚心理学");
+  expect(await heading()).not.toContain("授業パック");
 });
 
 test("no page shows an empty part as the word 'null'", async ({ page, baseURL }) => {

@@ -52,6 +52,10 @@
 }
 .pack-row-text { min-width: 0; }
 .pack-row-line { display: flex; flex-wrap: wrap; gap: 0.1rem 0.9rem; }      /* the numbers whole: beside the code or under it */
+.pack-title-row { align-items: baseline; gap: 0.1rem 0.8rem; }
+.pack-title-row .btn.quiet, .pack-pick .btn.quiet { padding-inline: 0; }
+.pack-title-edit { max-width: 40rem; padding: 0.8rem 0.9rem; border-radius: var(--radius-sm); background: var(--paper); border: 1px solid var(--line); }
+.pack-title-edit p { margin: 0; }
 .pack-row .tight-row { gap: 0.4rem; }
 .pack-name { width: 100%; }
 .pack-acts { gap: 0.25rem; flex-wrap: nowrap; }

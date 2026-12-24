@@ -1,7 +1,7 @@
 // 授業パック for teachers, in share.html (js/share.js loads this module only for packs):
 //   #exp=pack                  make a pack: its name, its steps (handed out already, or handed out with it), the
 //                              reaction paper
-//   #exp=pack&edit=<pack>      change one
+//   #exp=pack&edit=<pack>      change one (its heading alone: on its page)
 //   #open=<pack>               the pack: one student link and QR code, its steps and how many answered, the
 //                              reaction paper, the teacher URL (with every step's key after #: it never reaches a server)
 //   #open=<step>&pack=<pack>   a step's results (js/share.js), under the pack's tabs (mountTabs)
@@ -181,11 +181,38 @@ export async function renderPack(root, p, ctx) {
     } }, t("pack.delete")),
     el("button", { class: "btn", type: "button", onclick: () => { confirmBox.hidden = true; } }, t("share.cancel")));
 
+  // The heading of the students' stepper: changed here at any time, without opening the whole form
+  const titleBox = el("div", { class: "pack-title-edit", hidden: true });
+  const titleBtn = el("button", { class: "btn quiet", type: "button", "aria-expanded": "false", "data-testid": "pack-title-edit", onclick: () => {
+    titleBox.hidden = !titleBox.hidden;
+    titleBtn.setAttribute("aria-expanded", String(!titleBox.hidden));
+    if (titleBox.hidden) return;
+    const box = el("input", { type: "text", maxlength: String(PACK_LIMITS.title), value: pack.title, placeholder: t("pack.namePh"), "data-testid": "pack-title-input" });
+    const save = el("button", { class: "btn primary", type: "submit", "data-testid": "pack-title-save" }, t("pack.titleSave"));
+    put(titleBox, el("form", { class: "stack tight", onsubmit: async ev => {
+      ev.preventDefault();
+      save.disabled = true;
+      try {
+        const u = await api.update(p, mine.key, { config: { title: line(box.value, PACK_LIMITS.title), lang: pack.lang } });
+        updateSession(p, { title: u.config.title });
+        toast(t("pack.titleSaved"));
+        renderPack(root, p, ctx);
+      } catch (e) { toast(ctx.errorText(e)); save.disabled = false; }
+    } },
+      el("label", { class: "field" }, el("span", { text: t("pack.nameLabel") }), box),
+      el("p", { class: "hint", text: t("pack.nameNote") }),
+      el("div", { class: "row" }, save, el("button", { class: "btn", type: "button", onclick: () => titleBtn.click() }, t("share.cancel")))));
+    box.focus();
+    box.select();
+  } }, t(pack.title ? "pack.titleEdit" : "pack.titleAdd"));
+
   root.replaceChildren(
     el("div", { class: "live-head" },
       el("div", { class: "stack tight" },
         el("p", { class: "eyebrow" }, t("pack.liveEyebrow"), " · ", t("home.code"), " ", el("span", { class: "code", "data-testid": "pack-code", text: p })),
-        el("h1", { class: "ugc", text: title })),
+        el("div", { class: "row pack-title-row" }, el("h1", { class: "ugc", text: title }), titleBtn),
+        pack.title ? null : el("p", { class: "hint", text: t("pack.titleNone") }),
+        titleBox),
       el("div", { class: "row" },
         el("a", { class: "btn soft", href: url, target: "_blank", rel: "noopener" }, t("pack.studentView")),
         el("a", { class: "btn soft", href: `#exp=pack&edit=${p}`, "data-testid": "pack-change" }, t("pack.change")))),
@@ -521,7 +548,9 @@ function drawNew(root, ctx) {
       el("h1", { text: t(N.edit ? "pack.editTitle" : "pack.newTitle") }),
       el("p", { class: "lead", text: t("pack.lead") })),
     el("div", { class: "card stack pack-form" },
-      el("label", { class: "field" }, el("span", { text: t("pack.nameLabel") }), title),
+      el("div", { class: "stack tight" },
+        el("label", { class: "field" }, el("span", { text: t("pack.nameLabel") }), title),
+        el("p", { class: "hint", text: t("pack.nameNote") })),
       el("div", { class: "field" }, el("span", { text: t("share.langLabel") }), langSeg),
       N.edit ? null : el("label", { class: "field" }, el("span", { text: t("share.daysLabel") }), el("span", { class: "row" }, days, el("span", { text: t("share.daysUnit") })))),
     el("section", { class: "card stack", "aria-labelledby": "packStepsTitle" },
