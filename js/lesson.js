@@ -2,20 +2,23 @@
 //   lesson.html?p=<pack>        how the class goes: its steps (sent or not on this device) and where to go on
 //   lesson.html?p=<pack>&v=end  the summary: every step's result, and the class's reaction paper with all of it
 //                               (also shown when every step is done). #p=…&v=end in the trial version.
+//   lesson.html?preview=1       the example pack (the top page's 見本を試す, js/lesson-sample.js): nothing is sent
 // The steps themselves are the survey and experiment pages (js/lesson-bar.js puts the same stepper on them).
 
-import { t, tIn, plain, initLangButtons, fmtTime } from "./i18n.js";
+import { t, tIn, plain, lang, initLangButtons, fmtTime } from "./i18n.js";
 import { $, el, param, copyText, selectText } from "./util.js";
 import { api, DEMO, HOME, normalizeCode } from "./api.js";
 import { byId, pageUrl } from "./experiments.js";
 import { SITE_ROOT } from "../config.js";
 import { SURVEY, cleanForm, parseValue } from "./survey/form.js";
 import { stepKind, riapeLink, surveySummary } from "./lesson-pack.js";
-import { fetchPack, mountBar, doneOf, markDone, stepUrl, lessonUrl, stepName, endName, markOf } from "./lesson-bar.js";
+import { fetchPack, mountBar, mountSampleNote, doneOf, markDone, stepUrl, lessonUrl, stepName, endName, markOf } from "./lesson-bar.js";
+import { SAMPLE, samplePack } from "./lesson-sample.js";
 import { startUgc } from "./survey/ugc.js";
 
 const app = $("#app");
-const P = normalizeCode(param("p"));
+const TRYING = param("preview") === "1";       // the example pack
+const P = TRYING ? SAMPLE : normalizeCode(param("p"));
 const S = { pack: null, stale: false, done: {}, reading: false, note: "" };
 
 const allDone = () => S.pack.steps.every(s => S.done[s.sid]);
@@ -127,7 +130,11 @@ function drawEnd() {
     return false;
   };
   const acts = [];
-  if (riape.mode === "gform") {
+  if (TRYING) {
+    // The example has no form to open: say what the button does in class.
+    acts.push(el("button", { class: "btn primary big wide", type: "button", "data-testid": "lesson-riape", onclick: () => { status.textContent = t("lesson.sample.riape"); } },
+      t("lesson.end.gform"), el("span", { "aria-hidden": "true", text: " ↗" })));
+  } else if (riape.mode === "gform") {
     const a = el("a", { class: "btn primary big wide", href: link.url, target: "_blank", rel: "noopener", "data-testid": "lesson-riape" },
       t("lesson.end.gform"), el("span", { "aria-hidden": "true", text: " ↗" }));
     if (link.over) a.addEventListener("click", copy);
@@ -165,6 +172,10 @@ function drawEnd() {
 }
 
 function draw() {
+  if (TRYING) {
+    S.pack = samplePack(lang());               // written in both languages
+    mountSampleNote();
+  }
   setTitle();
   if (!S.pack) return;
   S.done = doneOf(P, S.pack);
@@ -176,11 +187,16 @@ function draw() {
 
 // ---------------------------------------------------------------- start
 
+if (TRYING) {
+  // A teacher trying the example can go back to the list (students' links leave this out: js/exp-client.js).
+  document.documentElement.classList.remove("class-link");
+  $("header.bar").prepend(el("a", { class: "crumb", href: HOME, "data-i18n": "nav.list" }));
+}
 initLangButtons();
 startUgc();            // teachers' names of steps: no line break inside a word (js/wrap-ja.js)
 $("#demoBanner").hidden = !DEMO;
 drawMessage("loading");
-const r = await fetchPack(P, { fresh: true });
+const r = TRYING ? { pack: samplePack(lang()) } : await fetchPack(P, { fresh: true });
 if (r.problem === "notPack") {
   // The code of a survey or an experiment: open its page.
   const s = r.info, u = s.exp === SURVEY ? new URL("survey/" + (DEMO ? "index.html" : ""), SITE_ROOT) : new URL(pageUrl(s.exp));
@@ -194,6 +210,7 @@ if (r.problem === "notPack") {
   draw();
 }
 addEventListener("langchange", () => (S.pack ? draw() : null));
+addEventListener("hashchange", () => (S.pack ? draw() : null));      // the trial version keeps &v=end in the hash
 // Back from a step in another tab: what was sent there shows here.
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.pack) draw(); });
 addEventListener("pageshow", e => { if (e.persisted && S.pack) draw(); });

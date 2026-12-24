@@ -16,6 +16,7 @@ import { pageUrl } from "./experiments.js";
 import { breakJa } from "./wrap-ja.js";
 import { SITE_ROOT } from "../config.js";
 import { PACK, packConfig, stepKind, surveySummary } from "./lesson-pack.js";
+import { SAMPLE, samplePack, sampleSurvey, sampleValue, sampleDone, sampleRecord, recordSample, resetSample } from "./lesson-sample.js";
 
 const PACK_KEY = "pc.pack.";
 const DONE_KEY = "pc.lesson.";
@@ -55,7 +56,7 @@ const withCodes = (u, codes) => {
 
 /** lesson.html for this pack; end: the summary and the reaction paper. */
 export function lessonUrl(p, { end = false } = {}) {
-  return withCodes(new URL("lesson.html", SITE_ROOT), end ? { p, v: "end" } : { p });
+  return withCodes(new URL("lesson.html", SITE_ROOT), { ...(p === SAMPLE ? { preview: "1" } : { p }), ...(end ? { v: "end" } : {}) });
 }
 
 /** The page of step i, inside the pack. */
@@ -63,7 +64,7 @@ export function stepUrl(p, pack, i) {
   const s = pack.steps[i];
   if (!s) return lessonUrl(p, { end: true });
   const base = stepKind(s) === "survey" ? new URL("survey/" + (DEMO ? "index.html" : ""), SITE_ROOT) : new URL(pageUrl(s.exp));
-  return withCodes(base, { s: s.sid, p });
+  return withCodes(base, p === SAMPLE ? { preview: "1", p } : { s: s.sid, p });
 }
 
 /** A step's name: as the teacher wrote it, else the experiment's name, else "ステップ 2". */
@@ -83,6 +84,7 @@ export const endName = pack => plain(t(pack.riape && pack.riape.mode !== "none" 
 /** { <step code>: { at, text, value?, key? } } for the steps sent from this device. text null: a survey sent outside
  *  the pack, whose summary needs its questions (js/lesson.js reads them). */
 export function doneOf(p, pack) {
+  if (p === SAMPLE) return sampleDone(pack);
   const rec = store.get(DONE_KEY + p, null);
   const mine = rec && rec.done && typeof rec.done === "object" ? rec.done : {};
   const out = {};
@@ -163,7 +165,7 @@ export function mountBar(p, pack, here) {
     if (old.hasAttribute("data-open")) { bar.setAttribute("data-open", ""); bar.querySelector(".lb-toggle").setAttribute("aria-expanded", "true"); }
     old.replaceWith(bar);
   } else {
-    const head = document.querySelector("header.bar");
+    const head = document.getElementById("sampleNote") || document.querySelector("header.bar");
     if (head) head.after(bar); else document.body.prepend(bar);
   }
   return bar;
@@ -206,5 +208,62 @@ export async function openLesson(p, sid) {
       paint();
     },
     surveyText: (form, answers, keys = null) => surveySummary(form, answers, { lang: pack.lang, keys }),
+  };
+}
+
+// ---------------------------------------------------------------- the example pack (js/lesson-sample.js)
+
+/**
+ * On every page of the example, above the stepper: that nothing is sent, a way on with an example answer (on the page
+ * of a step not done yet: kind "survey" or "exp"), from the start again (once a step is done), and making one's own.
+ */
+export function mountSampleNote(kind = "") {
+  const pack = samplePack(lang()), i = pack.steps.findIndex(s => stepKind(s) === kind), done = sampleRecord();
+  const go = url => (url === location.href ? location.reload() : location.assign(url));
+  const note = el("div", { id: "sampleNote", class: "banner sample", role: "note", "data-testid": "sample-note" },
+    el("p", { text: t("lesson.sample.note") }),
+    el("div", { class: "row" },
+      i < 0 || done[pack.steps[i].sid] ? null : el("button", { type: "button", class: "btn pill solid", "data-testid": "sample-skip", onclick: () => {
+        recordSample(pack.steps[i].sid, sampleValue(kind, pack.lang));
+        go(stepUrl(SAMPLE, pack, i + 1));
+      } }, t(kind === "survey" ? "lesson.sample.skipSurvey" : "lesson.sample.skipExp")),
+      Object.keys(done).length ? el("button", { type: "button", class: "btn pill", "data-testid": "sample-again", onclick: () => {
+        resetSample();
+        go(lessonUrl(SAMPLE));
+      } }, t("lesson.sample.again")) : null,
+      el("a", { class: "btn pill", href: new URL("share.html#exp=pack", SITE_ROOT).href, "data-testid": "sample-make" }, t("lesson.sample.make"))));
+  const old = document.getElementById("sampleNote"), head = document.querySelector("header.bar");
+  if (old) old.replaceWith(note);
+  else if (head) head.after(note);
+  else document.body.prepend(note);
+  return note;
+}
+
+/**
+ * For a step page of the example (?preview=1&p=sample): the note, the stepper, and what the page needs later.
+ *   next()                the "next" link for after "sending"
+ *   record()              what was "sent" here in this tab: { at, value }, or null
+ *   sentValue(value, at)  keep it (in this tab only) and tick the step
+ *   form()                the example's survey, in the page's language
+ */
+export function openSample(kind) {
+  let pack = samplePack(lang());
+  const index = pack.steps.findIndex(s => stepKind(s) === kind);
+  const paint = () => {
+    pack = samplePack(lang());
+    mountSampleNote(kind);
+    mountBar(SAMPLE, pack, index);
+  };
+  paint();
+  addEventListener("langchange", paint);
+  return {
+    p: SAMPLE, index,
+    next: () => nextNode(SAMPLE, pack, index),
+    record: () => sampleRecord()[pack.steps[index].sid] || null,
+    sentValue(value, at = Date.now()) {
+      recordSample(pack.steps[index].sid, value, at);
+      paint();
+    },
+    form: () => sampleSurvey(lang()),
   };
 }

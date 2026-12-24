@@ -16,7 +16,7 @@
 import { t, plain, initLangButtons, fmtTime, lang } from "../js/i18n.js";
 import { $, el, param, store, randomId, sleep } from "../js/util.js";
 import { api, DEMO, HOME, retryable } from "../js/api.js";
-import { joinClass, hideHomeLink } from "../js/exp-client.js";
+import { joinClass, hideHomeLink, inSample, sampleStep } from "../js/exp-client.js";
 import { addSurveyWords, addPageWords } from "../js/survey/words.js";
 import {
   SURVEY, FormError, cleanForm, sectionsOf, pathOf, shownQuestions, checkAnswers, scoreOf, parseValue,
@@ -33,6 +33,10 @@ addSurveyWords();
 addPageWords("sva.", ja, en);
 
 const PREVIEW = param("preview") === "1";
+// A step of the example 授業パック (the top page's 見本を試す: ?preview=1&p=sample, js/lesson-sample.js): a preview of the
+// example's own survey that looks as it does for students, sending included; nothing leaves this browser.
+const SAMPLE = inSample();
+const AS_PREVIEW = PREVIEW && !SAMPLE;      // the editor's preview: its own words after "sending"
 const PREVIEW_FORM = "pc.survey.preview";   // written by the editor
 const PENDING = "pc.pending";               // answers not sent yet (shared with js/exp-client.js)
 // The server takes at most LIMITS.submitBytes per "send" request (BODY_LIMIT.submit in server/src/index.js).
@@ -66,7 +70,7 @@ let nodes = new Map();   // question id → its element on the page now
 let refs = {};           // parts painted again without drawing the whole page
 let sending = false;
 
-const ansKey = () => "pc.survey.ans." + (PREVIEW ? "preview" : S.sid);
+const ansKey = () => "pc.survey.ans." + (SAMPLE ? "sample" : PREVIEW ? "preview" : S.sid);
 const sentKey = () => "pc.survey.sent." + S.sid;
 const onceQuiz = () => !!(S.form && S.form.quiz && S.form.quiz.on && S.form.quiz.show === "submit");
 const fingerprint = form => hashText(JSON.stringify(form)).toString(36);
@@ -153,7 +157,7 @@ function loadClass(c) {
 }
 
 function loadPreview() {
-  const raw = store.get(PREVIEW_FORM, null);
+  const raw = SAMPLE ? S.lesson && S.lesson.form() : store.get(PREVIEW_FORM, null);
   S.form = null;
   if (!raw) { S.mode = "nopreview"; return; }
   try {
@@ -169,6 +173,13 @@ function loadPreview() {
   S.fp = fingerprint(S.form);
   restore();
   S.mode = "form";
+  // The example pack: "sent" before in this tab, as a class survey that was sent
+  const sent = SAMPLE ? S.lesson.record() : null;
+  if (sent) {
+    S.checked = sent;
+    S.answers = parseValue(sent.value) || {};
+    S.mode = "done";
+  }
 }
 
 // ---------------------------------------------------------------- drawing
@@ -201,7 +212,7 @@ function paintBanner() {
 }
 
 function setupHeader(c) {
-  $("#previewBanner").hidden = !PREVIEW;
+  $("#previewBanner").hidden = !AS_PREVIEW;         // the example pack has its own note (js/lesson-bar.js)
   if (!DEMO) return;
   $("#demoBanner").hidden = false;
   // Inside the trial viewer, folders do not open their index.html by themselves.
@@ -539,6 +550,7 @@ async function goSend({ confirmed = false } = {}) {
   if (PREVIEW) {
     // The preview shows what students see after sending, but nothing leaves this browser.
     S.checked = { value: r.value, at: Date.now() };
+    if (SAMPLE) S.lesson.sentValue(S.checked.value, S.checked.at);
     S.mode = "done";
     saveNow();
     draw({ focus: "done" });
@@ -681,20 +693,20 @@ function drawDone({ focus = "" } = {}) {
   const card = el("section", { class: "card sva-done", "aria-labelledby": "doneTitle" },
     el("h2", { id: "doneTitle", tabindex: "-1" },
       el("span", { class: "sva-check", "aria-hidden": "true", text: "✓" }),
-      el("span", { text: PREVIEW ? t("sva.preview.doneTitle") : t("sva.done.title") })),
-    el("p", { text: PREVIEW ? t("sva.preview.doneNote") : t("sva.done.at", { time: fmtTime(sent.at) }) }),
+      el("span", { text: AS_PREVIEW ? t("sva.preview.doneTitle") : t("sva.done.title") })),
+    el("p", { text: AS_PREVIEW ? t("sva.preview.doneNote") : t("sva.done.at", { time: fmtTime(sent.at) }) }),
     !PREVIEW && !S.open ? el("p", { class: "hint", text: t("sva.done.closed") }) : null,
     !PREVIEW && S.open && onceQuiz() ? el("p", { class: "hint", text: t("sva.done.once") }) : null,
-    canEdit ? el("div", { class: "row" }, el("button", { class: "btn", type: "button", text: t(PREVIEW ? "sva.preview.edit" : "sva.done.edit"), onclick: startEdit })) : null,
-    canEdit && !PREVIEW ? el("p", { class: "hint", text: t("sva.done.editNote") }) : null,
+    canEdit ? el("div", { class: "row" }, el("button", { class: "btn", type: "button", text: t(AS_PREVIEW ? "sva.preview.edit" : "sva.done.edit"), onclick: startEdit })) : null,
+    canEdit && !AS_PREVIEW ? el("p", { class: "hint", text: t("sva.done.editNote") }) : null,
     mineList(mine),
-    PREVIEW ? el("details", { class: "sva-more" },
+    AS_PREVIEW ? el("details", { class: "sva-more" },
       el("summary", { text: t("sva.preview.value") }),
       el("pre", { class: "sva-json", text: sent.value })) : null);
   // The quiz marks and class results are painted again when new results arrive (a wrapper without a box).
   refs.results = el("div", { class: "sva-results" });
   // Inside a 授業パック: the way on, right under the confirmation.
-  app.replaceChildren(headCard(false), card, !PREVIEW && S.lesson ? S.lesson.next() : null, refs.results);
+  app.replaceChildren(headCard(false), card, S.lesson ? S.lesson.next() : null, refs.results);
   paintResults();
   if (focus === "done") {
     window.scrollTo(0, 0);
@@ -896,7 +908,7 @@ setupHeader(null);
 draw();
 
 const cls = PREVIEW ? null : await joinClass();
-S.lesson = cls && cls.lesson && cls.lesson.index >= 0 ? cls.lesson : null;
+S.lesson = SAMPLE ? await sampleStep("survey") : cls && cls.lesson && cls.lesson.index >= 0 ? cls.lesson : null;
 setupHeader(cls);
 if (PREVIEW) loadPreview();
 else loadClass(cls);
@@ -905,7 +917,11 @@ draw();
 if (S.mode === "done") startPoll();
 if (!PREVIEW && S.sid) setTimeout(flush, 800);
 
-addEventListener("langchange", () => draw());
+addEventListener("langchange", () => {
+  // The example pack's survey is written in both languages (the same questions and choices).
+  if (SAMPLE && S.form) { S.form = cleanForm(S.lesson.form()); S.fp = fingerprint(S.form); }
+  draw();
+});
 addEventListener("online", flush);
 addEventListener("pagehide", saveNow);
 document.addEventListener("visibilitychange", () => {
@@ -925,7 +941,7 @@ document.addEventListener("visibilitychange", () => {
 });
 // The preview follows the editor: a new form there is drawn here (answers that still fit are kept).
 addEventListener("storage", e => {
-  if (!PREVIEW || e.key !== PREVIEW_FORM) return;
+  if (!AS_PREVIEW || e.key !== PREVIEW_FORM) return;
   S.checked = null;
   S.errors = {};
   S.confirm = false;

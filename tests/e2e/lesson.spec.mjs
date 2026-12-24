@@ -1,6 +1,6 @@
 // 授業パック in real browsers: what students see (lesson.html and the steps' pages, js/lesson-bar.js) and what
 // teachers do (share.html, js/pack-admin.js), with surveys and experiments handed out on the local server. Also the
-// 「← 実験一覧」 link, which class links hide.   npm run test:e2e
+// 「← 実験一覧」 link, which class links hide, and the example pack (見本を試す).   npm run test:e2e
 import { test, expect } from "@playwright/test";
 
 // Text as read: the joins that js/wrap-ja.js puts between Japanese phrases (U+200B, U+2060) left out
@@ -130,6 +130,68 @@ test("lesson.html: the code of a survey opens the survey; an unknown code says s
   await expect(page).toHaveURL(new RegExp(`/survey/\\?s=${sv.sid}$`));
   await page.goto("lesson.html?p=zzzzzzz");
   expect(await plainText(page.locator("[data-testid=lesson-message]"))).toContain("この授業パックは見つかりません");
+});
+
+test("見本を試す: the example pack from the top page to the reaction paper, with nothing sent", async ({ page, context }) => {
+  const asked = [];
+  page.on("request", r => { if (/\/v1\//.test(r.url())) asked.push(`${r.method()} ${r.url()}`); });
+  await page.goto("./");
+  await page.locator("[data-testid=home-pack-try]").click();
+  await expect(page).toHaveURL(/\/lesson\.html\?preview=1$/);
+  await expect(page.locator("[data-testid=sample-note]")).toBeVisible();
+  expect(await plainText(page.locator("header .crumb"))).toBe("← 実験一覧");      // a teacher can go back
+  await expect(page.locator("[data-testid=sample-again]")).toHaveCount(0);
+
+  // ① answered by hand: what students see after sending
+  await page.locator("[data-testid=lesson-go]").click();
+  await expect(page).toHaveURL(/\/survey\/\?preview=1&p=sample$/);
+  await expect(page.locator("#previewBanner")).toBeHidden();
+  const qs = page.locator(".sva-q");
+  await qs.nth(0).locator("label").nth(2).click();
+  await qs.nth(1).locator("label").nth(1).click();
+  await page.locator(".sva-next").click();
+  await expect(page.locator("[data-testid=lesson-next]")).toBeVisible();
+  expect(await plainText(page.locator(".sva-done h2"))).toContain("回答を送信しました");
+  await expect(page.locator("[data-testid=lesson-chip-1]")).toHaveClass(/done/);
+  await expect(page.locator("[data-testid=sample-skip]")).toHaveCount(0);           // done: nothing to skip
+  await page.reload();
+  await expect(page.locator(".sva-done")).toBeVisible();                            // still "sent" in this tab
+
+  // ② not measured: an example result stands in
+  await page.locator("[data-testid=lesson-next]").click();
+  await expect(page).toHaveURL(/\/experiments\/magnitude\/\?preview=1&p=sample$/);
+  expect(await plainText(page.locator("[data-testid=lesson-pos]"))).toBe("ステップ 2 / 3");
+  await page.locator("[data-testid=sample-skip]").click();
+
+  // ③ everything together; the button says what it would do, and no form opens
+  await expect(page).toHaveURL(/\/lesson\.html\?preview=1&v=end$/);
+  expect(await plainText(page.locator("[data-testid=lesson-text]"))).toMatch(
+    /^見本の授業：音の大きさ\n① はじめのアンケート（アンケート）：送信 \d\d:\d\d\nQ1 3｜Q2 約2倍\n② ラウドネスのマグニチュード推定（ミニ実験）：送信 \d\d:\d\d\n[\d,]+$/);
+  await page.locator("[data-testid=lesson-riape]").click();
+  expect(await plainText(page.locator("[data-testid=lesson-copy-status]"))).toContain("フォームは開きません");
+  expect(context.pages()).toHaveLength(1);
+
+  // From the start again; the server was never asked, and the editor's preview was left alone
+  await page.locator("[data-testid=sample-again]").click();
+  await expect(page.locator("[data-testid=lesson-steps]")).toBeVisible();
+  await expect(page.locator("[data-testid=lesson-chip-1]")).toHaveClass(/todo/);
+  expect(asked).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("pc.survey.preview"))).toBe(null);
+});
+
+test("見本を試す: the experiment done by hand is ticked too, and the editor's own preview stays as it was", async ({ page }) => {
+  await page.goto("experiments/magnitude/?preview=1&p=sample");
+  for (const [i, v] of [3, 8, 1, 10, 5, 2, 7, 4, 9, 6].entries()) await page.locator("#a" + i).fill(String(v));
+  await page.locator("[data-testid=sample-send]").click();
+  await expect(page.locator("[data-testid=lesson-next]")).toBeVisible();
+  expect(await plainText(page.locator("#send [role=status]"))).toContain("実際には送信していません");
+  // Without a pack, an experiment tried on its own has neither the note nor the stepper
+  await page.goto("experiments/magnitude/");
+  await expect(page.locator("header .crumb")).toBeVisible();
+  await expect(page.locator("[data-testid=sample-note], [data-testid=lesson-bar]")).toHaveCount(0);
+  await page.goto("survey/?preview=1");
+  await expect(page.locator("#previewBanner")).toBeVisible();
+  await expect(page.locator("[data-testid=sample-note]")).toHaveCount(0);
 });
 
 test("a teacher makes a pack from what was handed out, gets one link, and moves between the steps' results", async ({ page, baseURL }) => {

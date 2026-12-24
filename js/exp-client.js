@@ -3,7 +3,7 @@
 // Without a class code the box only offers to copy the result.
 // Opened from a class link (?s=, or a 授業パック's ?p=), the page hides 「← 実験一覧」: students stay in the class.
 // Inside a pack (?p=), the stepper of js/lesson-bar.js takes the place of the notice, and a "next" link follows
-// the send box once the result has arrived.
+// the send box once the result has arrived. In the example pack (見本を試す: ?preview=1&p=sample) nothing is sent.
 
 import { t, lang, chosen, setLang, fmtTime } from "./i18n.js";
 import { $, el, param, store, randomId, copyText, selectText, sleep } from "./util.js";
@@ -17,6 +17,13 @@ export function hideHomeLink() {
   document.documentElement.classList.add("class-link");
   for (const a of document.querySelectorAll("header.bar .crumb")) a.hidden = true;
   return true;
+}
+
+/** A step of the example 授業パック (the top page's 見本を試す, js/lesson-sample.js): nothing is handed out or sent. */
+export const inSample = () => param("preview") === "1" && param("p") === "sample";
+/** Its note and stepper on this page ("survey" or "exp"), and what the page needs later (js/lesson-bar.js openSample). */
+export async function sampleStep(kind) {
+  try { return (await import("./lesson-bar.js")).openSample(kind); } catch { return null; }
 }
 
 /** The 授業パック this step page was opened in (?p=), with its stepper shown; null when there is none. */
@@ -34,6 +41,10 @@ async function lessonOf(sid) {
 /** The class this page was opened for, or null. Never throws. */
 export async function joinClass() {
   hideHomeLink();
+  if (inSample()) {
+    const lesson = await sampleStep("exp");
+    return lesson ? { sid: "", info: null, problem: "", lesson, sample: true } : null;
+  }
   const sid = normalizeCode(param("s"));
   if (!SID_RE.test(sid)) return null;
   let s = null, problem = "";
@@ -76,6 +87,7 @@ export function classBanner(node, cls) {
  * Call box.update() whenever the answers change.
  */
 export function sendBox(container, cls, getValue, { expId = "" } = {}) {
+  if (cls && cls.sample) return sampleBox(container, cls.lesson, getValue);
   const sid = cls && !cls.problem ? cls.sid : cls && cls.problem === "offline" ? cls.sid : "";
   const link = (cls && cls.info && cls.info.config && cls.info.config.link) || { mode: "none" };
   // Inside a 授業パック: no form of its own here (everything goes to the reaction paper at the end), and a link to
@@ -195,6 +207,37 @@ export function sendBox(container, cls, getValue, { expId = "" } = {}) {
   return { update: paint };
 }
 
+/** The send box in the example 授業パック: as in class, but pressing it only ticks the step in this tab. */
+function sampleBox(container, lesson, getValue) {
+  const valueEl = el("p", { class: "value" });
+  const status = el("p", { class: "hint", role: "status", "aria-live": "polite" });
+  const sendBtn = el("button", { class: "btn primary big wide", type: "button", "data-testid": "sample-send" });
+  const title = el("h3", { style: "font-size: var(--step-1);" });
+  const nextBox = el("div", { class: "lesson-nextbox", hidden: true });
+  container.replaceChildren(el("div", { class: "sendbox" }, title, valueEl, sendBtn, status), nextBox);
+  const paint = () => {
+    const v = getValue(), last = lesson.record();
+    const same = !!last && last.value === v;
+    title.textContent = t("send.title");
+    valueEl.textContent = v || t("send.notYet");
+    sendBtn.textContent = last && v && !same ? t("send.again") : t("send.button");
+    sendBtn.disabled = !v || same;
+    status.className = "hint" + (same ? " ok-text" : "");
+    status.textContent = t(same ? "lesson.sample.sent" : v ? "send.ready" : "send.notYet2");
+    nextBox.hidden = !last;
+    if (last) nextBox.replaceChildren(lesson.next());
+  };
+  sendBtn.addEventListener("click", () => {
+    const v = getValue();
+    if (!v) return;
+    lesson.sentValue(v);
+    paint();
+  });
+  addEventListener("langchange", paint);
+  paint();
+  return { update: paint };
+}
+
 function queue(sid, device, value) {
   const list = (store.get(PENDING, []) || []).filter(x => x.sid !== sid);
   list.push({ sid, device, value, at: Date.now() });
@@ -206,7 +249,7 @@ function unqueue(sid) {
 
 /** For the trial version: a link back to the teacher's screen. */
 export function demoBackLink(node, cls) {
-  if (!node || !DEMO || !cls) return;
+  if (!node || !DEMO || !cls || cls.sample) return;
   node.hidden = false;
   node.replaceChildren(el("a", { href: new URL(`../../share.html#open=${cls.sid}`, location.href).href, "data-i18n": "demo.back", text: t("demo.back") }));
   addEventListener("langchange", () => { const a = node.querySelector("a"); if (a) a.textContent = t("demo.back"); });

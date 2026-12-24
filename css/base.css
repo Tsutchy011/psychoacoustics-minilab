@@ -220,6 +220,13 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: var(--step-0); fo
   .lb-chip { display: flex; width: 100%; border-radius: var(--radius-sm); }
   .lb-name { white-space: normal; }
 }
+/* The example pack (見本を試す): its note above the stepper */
+.banner.sample { background: var(--navy-soft); border-color: var(--navy); flex-direction: column; align-items: stretch; gap: 0.6rem; }
+.banner.sample p { margin: 0; }
+.banner.sample .btn.pill { background: var(--paper); }
+.banner.sample .btn.pill:hover { background: var(--navy-soft-hover); }
+.banner.sample .btn.pill.solid { background: var(--navy); color: var(--on-navy); }
+.banner.sample .btn.pill.solid:hover { background: var(--navy-hover); color: var(--on-navy); }
 /* The way on, after a step has been sent */
 .lesson-next { display: flex; }
 .lesson-nextbox { margin-top: 1rem; }

@@ -9,6 +9,8 @@ import { initThemeButton } from "./theme.js";
 import { SURVEY, sampleForm } from "./survey/form.js";
 const PACK = "pack";     // a 授業パック (js/lesson-pack.js): its students open lesson.html
 import { SITE_ROOT } from "../config.js";
+import { lessonUrl } from "./lesson-bar.js";
+import { SAMPLE, resetSample } from "./lesson-sample.js";
 import ja from "../locales/ja.js";
 import en from "../locales/en.js";
 
@@ -167,6 +169,9 @@ $("#surveyTry").href = surveyUrl("", true);
 $("#surveyTry").addEventListener("click", () => {
   store.set("pc.survey.preview", sampleForm(document.documentElement.lang === "en" ? "en" : "ja"));
 });
+// The same for a 授業パック: the example pack from its first step to the reaction paper (nothing is sent), from the start.
+$("#packTry").href = lessonUrl(SAMPLE);
+$("#packTry").addEventListener("click", resetSample);
 
 // ---------------------------------------------------------------- joining with a code
 
