@@ -1,6 +1,7 @@
-// Stream segregation: the tone rate at which A-B-A splits into two streams ("split") and fuses back ("fuse"),
-// for four frequency differences. Values are tone intervals in ms; the chart shows tones per second.
-const STEPS = [2, 4, 8, 12];
+// Stream segregation: the tone rate at which A-B-A splits into two streams when it gets faster ("split") and at which
+// it joins again when it gets slower ("fuse"), for four frequency differences. Values are tone intervals in ms; the
+// chart shows tones per second.
+import { SEMIS, SERIES, stepsOf, noneOf, msAt, akey, resultString } from "./logic.js";
 
 export default {
   id: "streaming",
@@ -12,7 +13,7 @@ export default {
   },
   chart: {
     // The measured value (rate) across, the chosen condition (semitones) up, as on the experiment page.
-    type: "xy", swap: true, stat: "geo", xs: STEPS, xScale: "lin", xRange: [0, 14], yScale: "log", yRange: [1000 / 260, 1000 / 18],
+    type: "xy", swap: true, stat: "geo", xs: SEMIS, xScale: "lin", xRange: [0, 14], yScale: "log", yRange: [1000 / 300, 1000 / 42],
     xTick: v => v, xLabel: "streaming.chart.x", yLabel: "streaming.chart.y",
     series: [
       { id: "split", label: "streaming.series.split", color: "accent" },
@@ -20,11 +21,16 @@ export default {
     ],
     condName: (v, t) => t("streaming.chart.cond", { v }),
   },
+  /** One made-up student (sample data): boundaries near those in textbooks, each percept lasting a little longer. */
   sample(r) {
-    const base = { 2: 70, 4: 105, 8: 150, 12: 190 };
-    const out = [];
-    for (const s of STEPS) out.push(`split${s}:${Math.round(base[s] * Math.pow(10, r.normal(0, 0.08)))}`);
-    for (const s of STEPS) out.push(`fuse${s}:${Math.round(base[s] * 1.35 * Math.pow(10, r.normal(0, 0.08)))}`);
-    return out.join(", ");
+    const base = { 2: 42, 4: 68, 8: 125, 12: 165 }, person = r.normal(0, 0.06), ans = {};
+    for (const sm of SEMIS) {
+      for (const sr of SERIES) {
+        const faster = sr.id === "split", b = base[sm] * Math.pow(10, person + (faster ? -0.04 : 0.04) + r.normal(0, 0.05));
+        const steps = stepsOf(sr), i = steps.findIndex(k => (msAt(k) > b) !== faster);   // the first step that sounds different
+        ans[akey(sr.id, sm)] = i < 0 ? sr.to : i === 0 ? noneOf(sr) : steps[i - 1];
+      }
+    }
+    return resultString(ans);
   },
 };

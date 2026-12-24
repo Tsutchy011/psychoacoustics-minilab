@@ -36,35 +36,53 @@
   <section class="step" id="step1">
     <h2><span class="no">1</span><span data-i18n="streaming.step1.title"></span></h2>
     <p data-i18n-html="streaming.step1.text"></p>
-    <div class="row"><button class="btn" id="testBtn" type="button" data-i18n="streaming.step1.play"></button></div>
+    <div class="row"><button class="btn" id="testBtn" type="button"></button></div>
     <div class="lamps" aria-hidden="true"><span id="b0" data-i18n="streaming.lamp.low"></span><span id="b1" data-i18n="streaming.lamp.high"></span><span id="b2" data-i18n="streaming.lamp.low"></span><span id="b3" data-i18n="streaming.lamp.rest"></span></div>
     <p class="status" id="testInfo"></p>
   </section>
 
   <section class="step" id="step2">
-    <h2><span class="no">2</span><span data-i18n="streaming.step2.title"></span></h2>
-    <p data-i18n="streaming.step2.text"></p>
-    <p data-i18n-html="streaming.step2.text2"></p>
-    <div class="fcs" id="fcs" role="group" data-i18n-attr="aria-label:streaming.chart.x"></div>
-    <p class="status now" id="seqNow"></p>
-    <div class="lamps beads" id="beads" aria-hidden="true"></div>
+    <h2><span class="no">2</span><span data-i18n="streaming.split.title"></span></h2>
+    <p id="text-split"></p>
+    <p data-i18n-html="streaming.split.text2"></p>
+    <div class="fcs" id="fcs-split" role="group" data-i18n-attr="aria-label:streaming.chart.x"></div>
+    <div class="ladder" aria-hidden="true">
+      <div class="lamps beads" id="beads-split"></div>
+      <div class="ends"><span data-i18n="streaming.slow"></span><span>→</span><span data-i18n="streaming.fast"></span></div>
+    </div>
+    <p class="status now" id="now-split"></p>
     <div class="row">
-      <button class="btn primary" id="playBtn" type="button" disabled data-i18n="streaming.play"></button>
-      <button class="btn" id="stopBtn" type="button" data-i18n="streaming.stopSound"></button>
+      <button class="btn primary" id="play-split" type="button" disabled></button>
+      <button class="btn" id="stop-split" type="button" data-i18n="streaming.stopSound"></button>
     </div>
-    <p class="status" id="mStatus" aria-live="polite"></p>
-    <div class="counts" id="counts" role="group" data-i18n-attr="aria-label:streaming.count.aria"></div>
-    <div class="row"><button class="btn" id="clearBtn" type="button" data-i18n="streaming.clear"></button></div>
-    <div id="clearAsk" class="confirm" hidden>
-      <span data-i18n="streaming.clearAsk"></span>
-      <button id="clearYes" class="btn danger solid" type="button" data-i18n="streaming.clearYes"></button>
-      <button id="clearNo" class="btn" type="button" data-i18n="share.cancel"></button>
-    </div>
+    <p class="status" id="status-split" aria-live="polite"></p>
+    <p class="ask" data-i18n="streaming.split.ask"></p>
+    <div class="counts" id="counts-split" role="group" data-i18n-attr="aria-label:streaming.split.ask"></div>
   </section>
 
   <section class="step" id="step3">
-    <h2><span class="no">3</span><span data-i18n="streaming.step3.title"></span></h2>
-    <p data-i18n="streaming.step3.text"></p>
+    <h2><span class="no">3</span><span data-i18n="streaming.fuse.title"></span></h2>
+    <p id="text-fuse"></p>
+    <p data-i18n-html="streaming.fuse.text2"></p>
+    <div class="fcs" id="fcs-fuse" role="group" data-i18n-attr="aria-label:streaming.chart.x"></div>
+    <div class="ladder" aria-hidden="true">
+      <div class="lamps beads" id="beads-fuse"></div>
+      <div class="ends"><span data-i18n="streaming.slow"></span><span>←</span><span data-i18n="streaming.fast"></span></div>
+    </div>
+    <p class="status now" id="now-fuse"></p>
+    <div class="row">
+      <button class="btn primary" id="play-fuse" type="button" disabled></button>
+      <button class="btn" id="stop-fuse" type="button" data-i18n="streaming.stopSound"></button>
+    </div>
+    <p class="status" id="status-fuse" aria-live="polite"></p>
+    <p class="ask" data-i18n="streaming.fuse.ask"></p>
+    <div class="counts" id="counts-fuse" role="group" data-i18n-attr="aria-label:streaming.fuse.ask"></div>
+  </section>
+
+  <section class="step" id="step4">
+    <h2><span class="no">4</span><span data-i18n="streaming.step4.title"></span></h2>
+    <p data-i18n="streaming.step4.text"></p>
+    <p data-i18n="streaming.step4.text2"></p>
     <div class="chart" id="plot" role="img" data-i18n-attr="aria-label:streaming.own.aria"></div>
     <div class="tablewrap" id="tableBox" hidden>
       <table class="tbl" id="table">
@@ -72,7 +90,14 @@
         <tbody></tbody>
       </table>
     </div>
+    <p class="status" id="todo"></p>
     <div id="send"></div>
+    <div class="row"><button class="btn" id="clearBtn" type="button" data-i18n="streaming.clear"></button></div>
+    <div id="clearAsk" class="confirm" hidden>
+      <span data-i18n="streaming.clearAsk"></span>
+      <button id="clearYes" class="btn danger solid" type="button" data-i18n="streaming.clearYes"></button>
+      <button id="clearNo" class="btn" type="button" data-i18n="share.cancel"></button>
+    </div>
   </section>
 
   <p class="hint" data-i18n="streaming.stim"></p>

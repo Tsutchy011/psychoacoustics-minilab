@@ -1,5 +1,5 @@
-/* Stream segregation page: the frequency-difference choice (with the recorded boundaries under each),
-   the step lamps of a series and the answer buttons 0–6. Colours from css/tokens.css. */
+/* Stream segregation page: the frequency-difference choice (with the answer under each), the ladder of tempo steps
+   and the answer buttons, once for the segregation panel and once for the fusion panel. Colours from css/tokens.css. */
 .fcs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
 @media (min-width: 36rem) { .fcs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .fc { flex-direction: column; gap: 0.05rem; padding: 0.4rem 0.5rem; font-variant-numeric: tabular-nums; }
@@ -7,10 +7,23 @@
 .fc .mark { font-size: var(--step--1); font-weight: 400; color: var(--muted); white-space: nowrap; }
 .fc.done .mark { color: var(--ok); }
 
-.status.now { color: var(--ink); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+/* Steps 1 (slow) to 8 (fast), the same ladder in both panels; the arrow shows which way the series runs */
+.beads { gap: 0.3rem; }
 .beads span { font-variant-numeric: tabular-nums; }
 .beads span.past { background: var(--soft); color: var(--ink); }
+.beads span.out { border-style: dashed; opacity: 0.55; }
+.ladder .ends { display: flex; justify-content: space-between; margin-top: 0.2rem; font-size: var(--step--1); color: var(--muted); }
+.status.now { color: var(--ink); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 
-/* 0–6 in one row, also on small phones */
-.counts { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.3rem; }
+/* "Different from the first step" on a line of its own, then the steps in the order played */
+.ask { font-weight: 700; }
+.counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.35rem; }
+@media (min-width: 36rem) { .counts { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 .counts .btn { padding-inline: 0; font-variant-numeric: tabular-nums; }
+.counts .none { grid-column: 1 / -1; }
+
+/* The table fits a phone: long headings wrap */
+#table th { white-space: normal; }
+
+/* The result string: lines end between the values, not inside a number */
+.sendbox .value { word-break: normal; overflow-wrap: anywhere; }
