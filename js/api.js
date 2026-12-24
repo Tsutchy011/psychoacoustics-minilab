@@ -85,6 +85,9 @@ async function request(method, path, body, { timeout = 10000, keepalive = false 
 /** Worth trying again later (no connection, slow, busy). */
 export const retryable = e => ["network", "timeout", "server", "too_fast"].includes(e.code) || e.status >= 500;
 
+/** Results "since" a time that no result can have: the settings, the count and whether it is open, no answers. */
+export const NO_ITEMS = 9e15;
+
 export const api = {
   create: (exp, config, days, form) => request("POST", "/v1/sessions", form ? { exp, config, days, form } : { exp, config, days }, form ? { timeout: 20000 } : undefined),
   // 授業パック (js/lesson-pack.js): pack = { steps: [{ sid, title }], riape }
@@ -95,7 +98,8 @@ export const api = {
   publish: (sid, key, patch) => request("POST", `/v1/sessions/${sid}/publish`, { key, ...patch }),
   summarize: (sid, key, qid, task, texts, lang) => request("POST", `/v1/sessions/${sid}/summarize`, { key, qid, task, texts, lang }, { timeout: 60000 }),
   submit: (sid, device, value, opt) => request("POST", `/v1/sessions/${sid}/submit`, { device, value }, opt),
-  results: (sid, key, since = 0) => request("POST", `/v1/sessions/${sid}/results`, { key, since }),
+  // form: a survey's questions too (otherwise only with since 0)
+  results: (sid, key, since = 0, form = false) => request("POST", `/v1/sessions/${sid}/results`, form ? { key, since, form } : { key, since }),
   update: (sid, key, patch) => request("POST", `/v1/sessions/${sid}/update`, { key, ...patch }),
   // a survey handed out: the same questions with corrected wording (js/survey/form.js shapeChange)
   fixForm: (sid, key, form) => request("POST", `/v1/sessions/${sid}/form`, { key, form }, { timeout: 20000 }),

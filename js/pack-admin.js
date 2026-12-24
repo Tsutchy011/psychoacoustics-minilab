@@ -2,6 +2,7 @@
 //   #exp=pack                  make a pack: its name, its steps (handed out already, or handed out with it), the
 //                              reaction paper
 //   #exp=pack&edit=<pack>      change one (its heading alone: on its page)
+//   #exp=pack&again=<pack>     make a new one from the copy of an earlier one (js/kept.js): every step is handed out anew
 //   #open=<pack>               the pack: one student link and QR code, its steps and how many answered, the
 //                              reaction paper, the teacher URL (with every step's key after #: it never reaches a server)
 //   #open=<step>&pack=<pack>   a step's results (js/share.js), under the pack's tabs (mountTabs)
@@ -11,7 +12,7 @@
 
 import { t, tIn, lang, plain, fmtDate } from "./i18n.js";
 import { el, put, copyable, toast } from "./util.js";
-import { api, DEMO, HOME, SID_RE, mySessions, rememberSession, findSession, updateSession, forgetSession } from "./api.js";
+import { api, DEMO, HOME, NO_ITEMS, SID_RE, mySessions, rememberSession, findSession, updateSession, forgetSession } from "./api.js";
 import { EXPERIMENTS, byId, loadSpec } from "./experiments.js";
 import { qrSvg } from "./qr.js";
 import { SITE_ROOT } from "../config.js";
@@ -21,13 +22,13 @@ import { readSets } from "../survey/sets.js";
 import { PACK, PACK_LIMITS, END, cleanRiape, riapeLink, readPrefill, gformUrl, stepKind, packConfig, line, waitPos, nextWait, readHandout } from "./lesson-pack.js";
 import { lessonUrl, markOf, endName } from "./lesson-bar.js";
 import { prefillGuide, typedFor } from "./gform-guide.js";
+import { findKept, keepHandout } from "./kept.js";
+import { keptList, keptDate, daysOf } from "./kept-list.js";
 import { addSurveyWords } from "./survey/words.js";
 
 addSurveyWords();            // "sv." words: a survey's name, and why its questions cannot be handed out
 
 const KEY_RE = /^[A-Za-z0-9_-]{16,64}$/;
-// Asking for results "since" a time no result can have: the settings, the count and whether it is open, no answers.
-const NO_ITEMS = 9e15;
 const DAYS_MAX = 90;
 const svg = d => `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">${d}</svg>`;
 const ICON = {
@@ -210,17 +211,26 @@ export async function renderPack(root, p, ctx) {
   drawRows();
   const keptNote = el("p", { class: "hint", "data-testid": "pack-kept" });
   const loadCounts = async () => {
+    const forms = new Map();
     await Promise.all(pack.steps.map(async s => {
       const m = findSession(s.sid), node = counts.get(s.sid);
       if (!m || !node) return;
       try {
-        const x = await api.results(s.sid, m.key, NO_ITEMS);
+        const x = await api.results(s.sid, m.key, NO_ITEMS, s.exp === SURVEY);
+        if (x.form) forms.set(s.sid, x.form);
         node.textContent = `${t("pack.count", { n: x.devices })} · ${t(x.open ? "share.isOpen" : "share.isClosed")}`;
         updateSession(s.sid, { n: x.devices, expires_at: x.expires_at });
       } catch (e) {
         node.textContent = e.code === "not_found" ? t("pack.stepGone") : "";
       }
     }));
+    // The copy for another year, with the questions as they are now
+    const ok = keepHandout({ sid: p, exp: PACK, title: pack.title, lang: pack.lang, days: daysOf(mine, r.expires_at), at: mine.created_at,
+      pack: { ...pack, steps: pack.steps.map(s => ({ ...s, form: forms.get(s.sid) })) } });
+    const kept = ok && findKept(p), without = kept ? kept.pack.steps.filter(s => s.exp === SURVEY && !s.form) : [];
+    keptNote.textContent = !kept ? t("pack.kept.no")
+      : without.length ? t("pack.kept.part", { names: without.map(s => { const i = pack.steps.findIndex(x => x.sid === s.sid); return `${markOf(i)} ${nameIn(lang(), s, i)}`; }).join(t("pack.sep")) })
+      : t("pack.kept.yes");
   };
   const riapeText = () => {
     const r = pack.riape;
@@ -323,6 +333,9 @@ export async function renderPack(root, p, ctx) {
             renderPack(root, p, ctx);
           } catch (e) { toast(ctx.errorText(e)); }
         } }, t("share.extend"))),
+        el("div", { class: "stack tight" },
+          el("div", { class: "row" }, el("a", { class: "btn", href: `#exp=pack&again=${p}`, "data-testid": "pack-again" }, t("kept.again"))),
+          el("p", { class: "hint", text: t("pack.again.note") }), keptNote),
         el("div", { class: "row" }, el("button", { class: "btn danger", type: "button", onclick: () => { confirmBox.hidden = false; } }, t("pack.delete"))),
         el("p", { class: "hint", text: t("pack.deleteNote") }),
         confirmBox)));
@@ -342,6 +355,8 @@ const N = {};
 function freshState() {
   Object.assign(N, {
     edit: "", key: "", title: "", lang: lang(), days: 30,
+    again: null,            // made from a copy: { title, date, missing: [names of steps that are not in it] }
+    base: null,             // the list of copies to start from (js/kept-list.js)
     steps: [],              // { src: "mine" | "exp" | "survey", sid?, exp, form?, title, label, wait?: { note, open } }
     endWait: null,          // the waiting page before the end: { note, open }, or null (as a step's wait)
     picking: "",            // the list open under the steps: "" | "mine" | "exp" | "survey" | "paste"
@@ -387,10 +402,43 @@ function riapeOf() {
   return { riape: { mode: "none", includeSurvey: r.includeSurvey } };
 }
 
-export async function renderNew(root, ctx, editCode = "") {
+/** The reaction paper of a pack, into the form. */
+function setRiape(rp) {
+  N.riape.mode = rp.mode;
+  N.riape.includeSurvey = rp.includeSurvey;
+  if (rp.mode === "gform") {
+    N.riape.form = rp.form;
+    // The link as a teacher makes it, with the words of the guide typed into its fields
+    N.riape.entries = rp.entries.map(e => ({ entry: e.entry, value: typedFor(e.what), what: e.what }));
+    N.riape.prefill = gformUrl(rp.form, rp.entries.map(e => ({ entry: e.entry, text: typedFor(e.what) })));
+    N.guide = { split: !rp.entries.some(e => e.what === "all"), open: false };
+  }
+  if (rp.mode === "page") N.riape.url = rp.url;
+}
+
+/** The form filled in from the copy of an earlier pack: all its steps are new handouts, its waiting pages closed. */
+function fillAgain(kept) {
+  const pk = kept.pack, missing = [];
+  const waitAt = before => { const w = (pk.waits || []).find(x => x.before === before); return w ? { note: w.note, open: false } : null; };
+  let wait = null;                                       // of a step that is left out: it stands before the next one
+  pk.steps.forEach((s, i) => {
+    wait = waitAt(s.sid) || wait;
+    const exp = byId(s.exp);
+    if (s.exp === SURVEY ? !s.form : !(exp && exp.collect)) { missing.push(`${markOf(i)} ${nameIn(lang(), s, i)}`); return; }
+    N.steps.push(s.exp === SURVEY ? { src: "survey", exp: SURVEY, form: s.form, title: s.title, wait } : { src: "exp", exp: s.exp, title: s.title, wait });
+    wait = null;
+  });
+  Object.assign(N, { title: kept.title, lang: kept.lang, days: kept.days, endWait: waitAt(END) || wait,
+    again: { title: kept.title || plain(t("lesson.untitledPack")), date: keptDate(kept), missing } });
+  setRiape(pk.riape);
+}
+
+export async function renderNew(root, ctx, editCode = "", againCode = "") {
   shown = { kind: "new", root, ctx };
   freshState();
   ctx.showOnly("pack");
+  const kept = againCode && !editCode ? findKept(againCode) : null;
+  if (kept && kept.pack) fillAgain(kept);
   if (editCode) {
     const mine = findSession(editCode);
     if (!mine) { ctx.message(t("share.notMine", { code: editCode })); ctx.showOnly(""); return; }
@@ -402,24 +450,14 @@ export async function renderNew(root, ctx, editCode = "") {
       const waitAt = before => { const w = (pack.waits || []).find(x => x.before === before); return w ? { note: w.note, open: w.open } : null; };
       N.steps = pack.steps.map(s => ({ src: "mine", sid: s.sid, exp: s.exp, title: s.title, label: (findSession(s.sid) || {}).title || "", wait: waitAt(s.sid) }));
       N.endWait = waitAt(END);
-      const rp = pack.riape;
-      N.riape.mode = rp.mode;
-      N.riape.includeSurvey = rp.includeSurvey;
-      if (rp.mode === "gform") {
-        N.riape.form = rp.form;
-        // The link as a teacher makes it, with the words of the guide typed into its fields
-        N.riape.entries = rp.entries.map(e => ({ entry: e.entry, value: typedFor(e.what), what: e.what }));
-        N.riape.prefill = gformUrl(rp.form, rp.entries.map(e => ({ entry: e.entry, text: typedFor(e.what) })));
-        N.guide = { split: !rp.entries.some(e => e.what === "all"), open: false };
-      }
-      if (rp.mode === "page") N.riape.url = rp.url;
+      setRiape(pack.riape);
     } catch (e) {
       ctx.message(e.code === "bad_key" || e.code === "not_found" ? t("share.gone") : t("pack.err.load"));
       root.replaceChildren();
       return;
     }
   }
-  ctx.message("");
+  ctx.message(againCode && !N.again ? t("pack.again.none") : "");
   drawNew(root, ctx);
 }
 
@@ -681,11 +719,27 @@ function drawNew(root, ctx) {
 
   go.addEventListener("click", () => publish(ctx, { go, say }));
 
+  // ---- a pack made before, to start from (or what this form was filled in from)
+  let start = null;
+  if (N.again) {
+    const a = N.again;
+    start = el("div", { class: "banner pack-from", "data-testid": "pack-from" },
+      el("p", { text: t("pack.again.from", { title: a.title, date: a.date }) }),
+      a.missing.length ? el("p", { class: "warn-text", "data-testid": "pack-from-missing", text: t("pack.again.missing", { names: a.missing.join(t("pack.sep")) }) }) : null,
+      N.riape.mode !== "none" ? el("p", { text: t("pack.again.riape") }) : null);
+  } else if (!N.edit) {
+    N.base ||= keptList({ only: e => !!e.pack, testid: "pack-base",
+      words: () => ({ title: t("pack.base.title"), lead: t("pack.base.lead"), again: t("pack.base.use"), none: t("pack.base.none") }) });
+    N.base.draw();
+    start = el("div", { class: "card pack-base" }, N.base.node);
+  }
+
   root.replaceChildren(
     el("div", { class: "stack tight" },
       el("p", { class: "eyebrow", text: t("pack.eyebrow") }),
       el("h1", { text: t(N.edit ? "pack.editTitle" : "pack.newTitle") }),
       el("p", { class: "lead", text: t("pack.lead") })),
+    ...(start ? [start] : []),
     el("div", { class: "card stack pack-form" },
       el("div", { class: "stack tight" },
         el("label", { class: "field" }, el("span", { text: t("pack.nameLabel") }), title),
@@ -751,6 +805,9 @@ async function publish(ctx, { go, say }) {
       p = r.sid;
     }
     for (const s of N.steps) if (findSession(s.sid)) updateSession(s.sid, { pack: p });
+    // Its copy for another year (js/kept.js); its page, opened next, completes it with the questions of the other steps
+    keepHandout({ sid: p, exp: PACK, title: config.title, lang: config.lang, days: N.days, at: findSession(p)?.created_at || Date.now(),
+      pack: { ...pack, steps: N.steps.map((s, i) => ({ ...pack.steps[i], exp: s.exp, form: s.clean })) } });
     N.busy = false;
     location.hash = "open=" + p;
   } catch (e) {

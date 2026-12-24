@@ -16,6 +16,10 @@
 .mine li:last-child { border-bottom: 0; }
 .mine .when { font-size: var(--step--1); color: var(--muted); font-variant-numeric: tabular-nums; }
 .mine .what { font-weight: 700; }
+#mineMore { align-self: flex-start; }
+.mine-card #kept > .more { border-top: 0; padding-top: 0; }
+.kept-file { border-top: 1px dashed var(--line); padding-top: 0.6rem; }
+.kept-file p { margin: 0; }
 
 /* Filter bar: the search box on the left and the topic tabs beside it, in one line; the tabs slide sideways
    when they do not fit (with a fade at the edge), and drop to a line of their own on narrow screens.

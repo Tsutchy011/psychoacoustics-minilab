@@ -80,6 +80,11 @@
 .pack-title-row .btn.quiet, .pack-pick .btn.quiet { padding-inline: 0; }
 .pack-title-edit { max-width: 40rem; padding: 0.8rem 0.9rem; border-radius: var(--radius-sm); background: var(--paper); border: 1px solid var(--line); }
 .pack-title-edit p { margin: 0; }
+/* Starting from an earlier pack (js/kept-list.js) */
+.pack-base { padding-block: 0.4rem; }
+.pack-base > .more { border-top: 0; padding-top: 0; }
+.pack-from { flex-direction: column; align-items: flex-start; }
+.pack-from p { margin: 0; }
 .pack-paste-row { flex-wrap: nowrap; }
 .pack-paste-row input { flex: 1; min-width: 0; }
 .pack-row .tight-row { gap: 0.4rem; }

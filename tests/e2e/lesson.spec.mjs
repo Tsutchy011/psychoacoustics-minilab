@@ -1,6 +1,7 @@
 // 授業パック in real browsers: what students see (lesson.html and the steps' pages, js/lesson-bar.js) and what
 // teachers do (share.html, js/pack-admin.js), with surveys and experiments handed out on the local server. Also the
-// 「← 実験一覧」 link, which class links hide, the example pack (見本を試す), and the waiting pages.   npm run test:e2e
+// 「← 実験一覧」 link, which class links hide, the example pack (見本を試す), the waiting pages, and handing out again
+// from the copies this browser keeps (js/kept.js).   npm run test:e2e
 import { test, expect } from "@playwright/test";
 
 // Text as read: the joins that js/wrap-ja.js puts between Japanese phrases (U+200B, U+2060) left out
@@ -359,6 +360,9 @@ test("adding what another browser handed out: a code, a teacher URL, and what is
   await expect(page.locator("[data-testid=pack-steps]")).toBeVisible();
   await expect(page.locator("[data-testid=pack-open-1]")).toHaveCount(0);
   await expect(page.locator("[data-testid=pack-open-2]")).toBeVisible();
+  // The copy for another year says which step's questions it could not read
+  await page.locator("#pack details.more.card summary").click();
+  await expect.poll(() => plainText(page.locator("[data-testid=pack-kept]"))).toContain("① 第11回 ふりかえり");
 });
 
 test("a waiting page between two steps: students wait there, and go on by themselves when the teacher opens the step", async ({ page, baseURL, context }) => {
@@ -418,7 +422,80 @@ test("a waiting page between two steps: students wait there, and go on by themse
   await expect(student.locator("[data-testid=lesson-text]")).toBeVisible();
 });
 
-test("no page shows an empty part as the word 'null'", async ({ page, baseURL }) => {
+test("copies: what was handed out can be handed out again after its period, with new codes and without the old answers", async ({ page, baseURL, browser }) => {
+  const post = (path, body) => page.request.post(new URL(path, baseURL).href, { headers: { "Content-Type": "text/plain;charset=UTF-8" }, data: JSON.stringify(body) });
+  const riape = { mode: "gform", form: FORM_ID, entries: [{ entry: "1234567890", what: "all" }] };
+  const { sv, ex } = await lesson(page, baseURL, riape);
+  const pk = await handOut(page, baseURL, { exp: "pack", config: { title: "第11回 聴覚心理学", lang: "ja" }, pack: {
+    steps: [{ sid: sv.sid, title: "ふりかえり" }, { sid: ex.sid }], waits: [{ before: ex.sid, note: "説明を聞いてください", open: true }], riape } });
+  const solo = await handOut(page, baseURL, { exp: "srm", config: { ...CONFIG, title: "第9回", link: { mode: "page", url: "https://example.com/riape" } } });
+  await teacherHas(page, [pk, "pack"], [sv, "survey", { pack: pk.sid }], [ex, "magnitude", { pack: pk.sid }], [solo, "srm"]);
+
+  // Handed out before there were copies: the top page fills them in by itself. Neither keys nor answers are in them.
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (JSON.parse(localStorage.getItem("pc.kept") || "{}").items || []).length)).toBe(2);
+  const kept = await page.evaluate(() => localStorage.getItem("pc.kept"));
+  for (const r of [pk, sv, ex, solo]) expect(kept.includes(r.key)).toBe(false);
+  await expect(page.locator("[data-testid=kept]")).toBeHidden();                       // still handed out: listed above
+
+  // The period is over
+  for (const r of [pk, sv, ex, solo]) expect((await post(`v1/sessions/${r.sid}/delete`, { key: r.key, what: "session" })).ok()).toBe(true);
+  await page.evaluate(() => localStorage.setItem("pc.sessions", "[]"));
+  await page.reload();
+  await page.locator("[data-testid=kept] summary").click();
+  await expect(page.locator("[data-testid=kept] li")).toHaveCount(2);
+  const saving = page.waitForEvent("download");
+  await page.locator("[data-testid=kept-save]").click();
+  const file = await (await saving).path();
+
+  // The pack, as it was: new codes for it and for its steps
+  await page.locator(`[data-testid=kept-again-${pk.sid}]`).click();
+  await expect(page.locator("[data-testid=pack-from]")).toBeVisible();
+  await expect(page.locator("[data-testid=pack-title]")).toHaveValue("第11回 聴覚心理学");
+  await expect(page.locator("[data-testid=pack-step-1-name]")).toHaveValue("ふりかえり");
+  await expect(page.locator("[data-testid=pack-wait-note-2]")).toHaveValue("説明を聞いてください");
+  await expect(page.locator("[data-testid=pack-entry-1234567890]")).toHaveValue("all");
+  await page.locator("[data-testid=pack-publish]").click();
+  await expect(page.locator("[data-testid=pack-steps]")).toBeVisible();
+  const code = (await page.locator("[data-testid=pack-code]").textContent()).trim();
+  const now = await (await page.request.get(new URL(`v1/sessions/${code}`, baseURL).href)).json();
+  expect(now.config.steps.map(s => [s.exp, s.title])).toEqual([["survey", "ふりかえり"], ["magnitude", ""]]);
+  expect(new Set([code, pk.sid, sv.sid, ex.sid, ...now.config.steps.map(s => s.sid)]).size).toBe(6);
+  expect(now.config.waits.map(w => [w.note, w.open])).toEqual([["説明を聞いてください", false]]);
+  const again = await (await page.request.get(new URL(`v1/sessions/${now.config.steps[0].sid}`, baseURL).href)).json();
+  expect(again.form.items.map(q => q.title)).toEqual(SURVEY.items.map(q => q.title));
+
+  // An experiment: its settings
+  await page.goto(`share.html#exp=srm&again=${solo.sid}`);
+  await expect(page.locator("#optTitle")).toHaveValue("第9回");
+  await expect(page.locator("#linkPage")).toBeChecked();
+  await expect(page.locator("#pageUrl")).toHaveValue("https://example.com/riape");
+
+  // The survey of the pack, alone: into a new draft
+  await page.goto(`survey/edit.html#from=${sv.sid}`);
+  await expect.poll(() => page.evaluate(() => (localStorage.getItem("pc.survey.draft") || "").includes("第11回 ふりかえり"))).toBe(true);
+
+  // Another computer: the file brings the copies
+  const other = await browser.newContext({ baseURL, locale: "ja-JP" }), pc2 = await other.newPage();
+  await pc2.goto("share.html#exp=pack");
+  await pc2.locator("[data-testid=pack-base] summary").click();
+  await expect(pc2.locator("[data-testid=pack-base] li")).toHaveCount(0);
+  await pc2.locator("[data-testid=pack-base-file]").setInputFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from('{"items":[]}') });
+  await expect.poll(() => plainText(pc2.locator(".toast"))).toContain("控えのファイルとして読み込めませんでした");
+  await pc2.locator("[data-testid=pack-base-file]").setInputFiles(file);
+  await expect(pc2.locator("[data-testid=pack-base] li")).toHaveCount(1);
+  await pc2.locator(`[data-testid=kept-again-${pk.sid}]`).click();
+  await expect(pc2.locator("[data-testid=pack-from]")).toBeVisible();
+  await pc2.goto("./");
+  await pc2.locator("[data-testid=kept] summary").click();
+  await expect(pc2.locator("[data-testid=kept] li")).toHaveCount(2);
+  await pc2.locator(`[data-testid=kept-remove-${solo.sid}]`).click();
+  await pc2.locator("[data-testid=kept-remove-yes]").click();
+  await expect(pc2.locator("[data-testid=kept] li")).toHaveCount(1);
+  await other.close();
+});
+
+test("a student's browser has no list of copies, and no page shows an empty part as the word 'null'", async ({ page, baseURL }) => {
   const words = () => page.evaluate(() => document.body.innerText.match(/\b(null|undefined)\b/g) || []);
   const sv = await handOut(page, baseURL, { exp: "survey", form: SURVEY, config: CONFIG });
   const ex = await handOut(page, baseURL, { exp: "magnitude", config: CONFIG });
@@ -434,6 +511,9 @@ test("no page shows an empty part as the word 'null'", async ({ page, baseURL })
   await page.locator("#send .sendbox .btn.primary").click();
   await expect(page.locator("#send .ok-text, #send [role=status]").first()).toBeVisible();
   expect(await words()).toEqual([]);
+  await page.goto("./");
+  await expect(page.locator("#mine")).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("pc.kept"))).toBe(null);
   await page.goto("share.html#exp=pack");
   await expect(page.locator("[data-testid=pack-preview]")).toBeVisible();
   expect(await words()).toEqual([]);

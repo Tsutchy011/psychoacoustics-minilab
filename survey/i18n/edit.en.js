@@ -82,6 +82,7 @@ export default {
 
   "from.loading": "Loading the survey you handed out…",
   "from.done": "Copied the questions of the survey you handed out into a new draft",
+  "from.kept": "The questions of the copy are in a new draft",
   "from.notMine": "This browser does not hold the teacher key for class code {code}. Open this page on the computer that created the survey.",
   "from.gone": "This survey was not found (it has expired or was deleted).",
   "from.noForm": "The questions of this survey could not be loaded.",

@@ -4,7 +4,7 @@
 import { t, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
 import { $, el, param, store } from "./util.js";
 import { EXPERIMENTS, TOPICS, pageUrl, byId } from "./experiments.js";
-import { api, DEMO, SID_RE, normalizeCode, mySessions, fixHomeLinks } from "./api.js";
+import { api, DEMO, SID_RE, normalizeCode, mySessions, findSession, fixHomeLinks } from "./api.js";
 import { initThemeButton } from "./theme.js";
 import { SURVEY, sampleForm } from "./survey/form.js";
 const PACK = "pack";     // a 授業パック (js/lesson-pack.js): its students open lesson.html
@@ -129,13 +129,19 @@ function toListTop() {
 
 // ---------------------------------------------------------------- links shared from this browser
 
+let allMine = false;      // ［ほか n 件を表示］ was pressed
 function renderMine() {
   // The steps of a 授業パック listed here sit inside it (its page opens them).
   const all = mySessions();
   const packs = new Set(all.filter(s => s.exp === PACK).map(s => s.sid));
   const list = all.filter(s => !(s.pack && packs.has(s.pack)));
+  const rows = allMine ? list : list.slice(0, 5);
   $("#mine").hidden = !list.length;
-  $("#mineList").replaceChildren(...list.slice(0, 5).map(s => {
+  $("#mineHead").hidden = $("#mineList").hidden = !list.length;
+  $("#mineMore").hidden = rows.length === list.length;
+  $("#mineMore").textContent = t("kept.more", { n: list.length - rows.length });
+  renderKept(list.length);
+  $("#mineList").replaceChildren(...rows.map(s => {
     const when = `${fmtDate(s.created_at)} ${fmtTime(s.created_at)}`;
     const left = Math.max(0, Math.ceil((s.expires_at - Date.now()) / 86400000));
     return el("li", {},
@@ -144,6 +150,22 @@ function renderMine() {
         el("span", { class: "when", text: `${when} · ${t("home.code")} ${s.sid} · ${t("home.daysLeft", { n: left })}` })),
       el("a", { class: "btn soft", href: `share.html#open=${s.sid}`, text: t("home.openMine") }));
   }));
+}
+$("#mineMore").addEventListener("click", () => { allMine = true; renderMine(); });
+
+/** Under them, folded: the copies of earlier handouts, to hand them out again (js/kept-list.js, loaded only when this
+ *  browser has handed something out). */
+let keptReady = null;
+async function renderKept(live) {
+  if (!keptReady && (live || store.get("pc.kept"))) {
+    keptReady = import("./kept-list.js").then(K => {
+      const list = K.keptList({ only: e => !findSession(e.sid), words: () => ({ title: t("kept.title"), lead: t("kept.lead"), again: t("kept.again") }) });
+      $("#kept").replaceChildren(list.node);
+      K.keepMissing().then(n => { if (n) list.draw(); });
+      return list;
+    });
+  }
+  try { if (keptReady && (await keptReady).draw()) $("#mine").hidden = false; } catch { keptReady = null; }
 }
 // Keep the list fresh when the teacher comes back to this tab.
 document.addEventListener("visibilitychange", () => { if (!document.hidden) renderMine(); });

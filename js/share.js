@@ -1,5 +1,6 @@
 // The "share & collect" page.
 //   #exp=<id>            before handing out: one button makes the student link and its QR code
+//                        (&again=<code>: with the settings of an earlier handout, from its copy in js/kept.js)
 //   #open=<code>         handing out: QR code (classroom screen) and link (Moodle etc.), responses, the class chart
 //   #s=<code>&k=<key>    the teacher URL for another computer or a bookmark (saved, then removed from the address bar)
 //   #paste=<id>          no server: paste results gathered in a form or spreadsheet
@@ -10,6 +11,8 @@
 import { t, tIn, lang, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
 import { $, el, param, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
 import { api, DEMO, HOME, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, updateSession, forgetSession, fixHomeLinks } from "./api.js";
+import { findKept, keepHandout, fixKept } from "./kept.js";
+import { keptDate, daysOf } from "./kept-list.js";
 import { initThemeButton } from "./theme.js";
 import { byId, loadSpec, pageUrl } from "./experiments.js";
 import { resultRegex } from "./formats.js";
@@ -23,7 +26,7 @@ const S = {
   view: "", exp: null, meta: null, spec: null,
   sid: "", key: "", info: null, items: new Map(), since: 0,
   hidden: false, timer: 0, lastChange: 0, polling: false, recs: [], pasteRecs: null,
-  survey: false, form: null, panel: null, formAsked: false,
+  survey: false, form: null, panel: null, formAsked: false, kept: false,
 };
 
 // Surveys: the "experiment" id of their sessions (js/survey/form.js), the editor, and the results panel.
@@ -64,9 +67,10 @@ async function route() {
   if (open && SID_RE.test(open) && findSession(open) && findSession(open).exp === PACK) return showPackPage(open);
   if (open && SID_RE.test(open)) return showLive(open);
   if (exp === SURVEY) return location.replace(surveyEditor());
-  if (exp === PACK) return showPackNew(normalizeCode(param("edit")));
+  const again = normalizeCode(param("again"));
+  if (exp === PACK) return showPackNew(normalizeCode(param("edit")), again);
   if (paste && byId(paste)) return showPaste(paste);
-  if (exp && byId(exp)) return showStart(exp);
+  if (exp && byId(exp)) return showStart(exp, again);
   location.replace(HOME);
 }
 
@@ -91,12 +95,14 @@ function tagsFor(x) {
 // ---------------------------------------------------------------- 1. before handing out
 let optLang = lang();
 
-async function showStart(id) {
+async function showStart(id, again = "") {
   S.meta = byId(id);
   S.exp = id;
   showOnly("start");
   S.spec = S.meta.collect ? await loadSpec(id) : null;
   optLang = lang();
+  const kept = again && S.meta.collect ? findKept(again) : null;
+  if (kept && kept.exp === id) startFrom(kept);
   $("#plainBox").hidden = true;
   $("#plainQr").setAttribute("aria-expanded", "false");
   // An experiment without class results (reverberation time): hand out the page itself.
@@ -134,17 +140,33 @@ function refreshTexts() {
   }
 }
 
+/** もう一度配る: the options of an earlier handout of this experiment, from its copy. */
+function startFrom(kept) {
+  const link = kept.link || { mode: "none" };
+  optLang = kept.lang;
+  $("#optTitle").value = kept.title;
+  $("#optDays").value = kept.days;
+  $("#linkGform").checked = link.mode === "gform";
+  $("#linkPage").checked = link.mode === "page";
+  $("#linkNone").checked = link.mode === "none";
+  $("#gformUrl").value = link.mode === "gform" ? `https://docs.google.com/forms/d/e/${link.form}/viewform?usp=pp_url&entry.${link.entry}=x` : "";
+  $("#pageUrl").value = link.mode === "page" ? link.url : "";
+  showLinkBox();
+  $("#gformUrl").dispatchEvent(new Event("input"));
+  $("#opts").open = true;
+  message(t("kept.startNote", { date: keptDate(kept) }));
+}
+
 const daysValue = () => Math.min(90, Math.max(1, Math.round(Number($("#optDays").value) || 30)));
 $("#optDays").addEventListener("input", () => { $("#startNote").textContent = t("share.startNote", { n: daysValue() }); });
 for (const b of document.querySelectorAll("#optLang button")) {
   b.addEventListener("click", () => { optLang = b.dataset.v; refreshTexts(); });
 }
-for (const r of document.querySelectorAll('input[name="link"]')) {
-  r.addEventListener("change", () => {
-    $("#gformBox").hidden = !$("#linkGform").checked;
-    $("#pageBox").hidden = !$("#linkPage").checked;
-  });
+function showLinkBox() {
+  $("#gformBox").hidden = !$("#linkGform").checked;
+  $("#pageBox").hidden = !$("#linkPage").checked;
 }
+for (const r of document.querySelectorAll('input[name="link"]')) r.addEventListener("change", showLinkBox);
 
 /** Read a Google Form "pre-filled link": the form id and the question that holds "x" (or the only one). */
 function readGform(raw) {
@@ -201,6 +223,7 @@ $("#startBtn").addEventListener("click", async () => {
   try {
     const r = await api.create(S.exp, o.config, o.days);
     rememberSession({ sid: r.sid, key: r.key, exp: S.exp, title: r.config.title, expires_at: r.expires_at, created_at: Date.now() });
+    keepHandout({ sid: r.sid, exp: S.exp, ...r.config, days: o.days, at: Date.now() });
     location.hash = "open=" + r.sid;
   } catch (e) {
     err.textContent = errorText(e);
@@ -245,8 +268,9 @@ function errorText(e) {
 async function showPackPage(p) {
   try { await (await loadPack()).renderPack($("#pack"), p, packCtx()); } catch { packModule = null; message(t("err.network")); showOnly(""); }
 }
-async function showPackNew(edit) {
-  try { await (await loadPack()).renderNew($("#pack"), packCtx(), SID_RE.test(edit) ? edit : ""); } catch { packModule = null; message(t("err.network")); showOnly(""); }
+async function showPackNew(edit, again) {
+  const code = v => (SID_RE.test(v) ? v : "");
+  try { await (await loadPack()).renderNew($("#pack"), packCtx(), code(edit), code(again)); } catch { packModule = null; message(t("err.network")); showOnly(""); }
 }
 /** A step of a pack (#open=<step>&pack=<pack>): the pack's tabs above, and no handing out of the step itself. */
 async function packTabs(sid) {
@@ -279,6 +303,7 @@ async function showLive(sid) {
   S.hidden = false;
   S.form = null;
   S.formAsked = false;
+  S.kept = false;
   if (S.survey) {
     S.spec = null;
     let P;
@@ -359,6 +384,7 @@ $("#fixWords").addEventListener("click", async () => {
       const r = await api.fixForm(sid, S.key, form);
       if (S.sid !== sid) return r.form;
       S.form = r.form;
+      fixKept(sid, r.form);
       if (S.panel) S.panel.setForm(r.form);
       fillLive();
       return r.form;
@@ -474,6 +500,12 @@ async function poll(now = false) {
     if (S.survey && r.form && !S.form) S.form = r.form;
     const title = S.survey ? r.config.title || (S.form && S.form.title) || "" : r.config.title;
     updateSession(S.sid, { title, expires_at: r.expires_at, n: r.devices });
+    if (!S.kept && (S.form || !S.survey)) {
+      // Its copy for another year, once each time the page is opened (js/kept.js)
+      const m = findSession(S.sid);
+      S.kept = true;
+      if (m) keepHandout({ sid: S.sid, exp: S.exp, ...r.config, form: S.form, days: daysOf(m, r.expires_at), at: m.created_at });
+    }
     let changed = false;
     for (const it of r.items) {
       const old = S.items.get(it.device);

@@ -40,7 +40,8 @@
 
 import { t, tIn, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i18n.js";
 import { $, $$, el, param, store, saveBlob } from "../js/util.js";
-import { api, DEMO, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks } from "../js/api.js";
+import { api, DEMO, CONFIGURED, NO_ITEMS, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks } from "../js/api.js";
+import { findKept, keepHandout, keptForm } from "../js/kept.js";
 import { initThemeButton } from "../js/theme.js";
 import { SITE_ROOT } from "../config.js";
 import {
@@ -2437,24 +2438,32 @@ function wireDrop() {
   });
 }
 
-// ---- a copy of a survey that this browser handed out (#from=<code>)
+// ---- a copy of a survey that this browser handed out (#from=<code>): as it is on the server, or, when its period is
+//      over, as this browser kept it (js/kept.js; もう一度配る)
 
 async function copyFromSession(raw) {
   const sid = normalizeCode(raw);
   if (!SID_RE.test(sid)) return;
   const mine = findSession(sid);
-  if (!mine) { notify(t("sve.from.notMine", { code: sid }), { error: true }); return; }
-  notify(t("sve.from.loading"));
-  let r;
-  try {
-    r = await api.results(sid, mine.key, 0);
-  } catch (e) {
-    notify(e.code === "bad_key" || e.code === "not_found" ? t("sve.from.gone") : errorText(e), { error: true });
-    return;
+  let form = null, why = t("sve.from.notMine", { code: sid });
+  if (mine) {
+    notify(t("sve.from.loading"));
+    try {
+      const r = await api.results(sid, mine.key, NO_ITEMS, true);
+      form = isObj(r.form) ? r.form : null;
+      why = t("sve.from.noForm");
+    } catch (e) {
+      why = e.code === "bad_key" || e.code === "not_found" ? t("sve.from.gone") : errorText(e);
+    }
   }
-  if (!r || !isObj(r.form)) { notify(t("sve.from.noForm"), { error: true }); return; }
+  const kept = form ? null : keptForm(sid);
+  if (!form && !kept) { notify(why, { error: true }); return; }
   clearMsg();
-  replaceDraft(() => setDraft(normalize(r.form).form, { msg: t("sve.from.done") }));
+  replaceDraft(() => {
+    const was = findKept(sid);                            // its settings for handing out (none for a step of a pack)
+    if (kept && was) Object.assign(S, { days: was.days, optTitle: was.title, optLang: was.lang, optLangSet: true });
+    setDraft(normalize(form || kept).form, { msg: t(kept ? "sve.from.kept" : "sve.from.done") });
+  });
 }
 
 function readHash() {
@@ -2554,6 +2563,7 @@ async function distribute() {
   try {
     const r = await api.create(SURVEY, config, S.days, form);
     rememberSession({ sid: r.sid, key: r.key, exp: SURVEY, title: config.title || form.title, expires_at: r.expires_at, created_at: Date.now() });
+    keepHandout({ sid: r.sid, exp: SURVEY, title: config.title, lang: config.lang, days: S.days, at: Date.now(), form });
     flush();
     location.href = "../share.html#open=" + r.sid;
     return;                                               // the button stays busy while the page changes
@@ -2644,6 +2654,7 @@ async function publishForAgent(form, s) {
   const config = { title: s.classTitle, lang: s.lang, link: { mode: "none" } };
   const r = await api.create(SURVEY, config, s.days, form);
   rememberSession({ sid: r.sid, key: r.key, exp: SURVEY, title: config.title || form.title, expires_at: r.expires_at, created_at: Date.now() });
+  keepHandout({ sid: r.sid, exp: SURVEY, title: config.title, lang: config.lang, days: s.days, at: Date.now(), form });
   notify(t("sve.agent.distributed", { title: form.title || p("sve.untitled"), code: r.sid }), { link: { href: "../share.html#open=" + r.sid, text: t("sve.agent.openShare") } });
   return r;
 }
