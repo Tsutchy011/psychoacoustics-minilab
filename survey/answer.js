@@ -25,6 +25,7 @@ import {
 import { resultNode, answerText, fmtNum } from "../js/survey/charts.js";
 import { itemNode, setError, focusQuestion, seededOrder, hashText, datePartial, otherBlank } from "./render.js";
 import { mediaNode, stopMedia } from "./media.js";
+import { startPress } from "./press.js";
 import { SITE_ROOT } from "../config.js";
 import ja from "./i18n/answer.ja.js";
 import en from "./i18n/answer.en.js";
@@ -907,6 +908,7 @@ async function look(again) {
 // ---------------------------------------------------------------- start
 
 initLangButtons();
+startPress(app);       // a finger on a choice shows at once what it will choose
 hideHomeLink();        // a class link (?s= or ?p=): no 「← 実験一覧」
 setupHeader(null);
 draw();

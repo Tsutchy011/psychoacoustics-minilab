@@ -89,7 +89,7 @@ test("dark: the same roles, and the tint is not a card's colour", async ({ page 
   expect([head.bg, head.shadow]).toEqual(["rgba(0, 0, 0, 0)", "none"]);
 });
 
-// ---------------------------------------------------------------- choices: as in Google Forms
+// ---------------------------------------------------------------- choices: as in Google Forms, and at once under a finger
 
 const CHOICES = {
   v: 1, title: "選択肢の見た目", quiz: { on: false, show: "teacher" },
@@ -165,4 +165,49 @@ test("what is still missing: the line at the top goes without moving the page, a
   await page.locator(".sva-next").click();
   await expect(summary).toHaveText(said);
   expect(await summary.evaluate(n => n.style.height)).toBe("");
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 780 } });
+
+  /** A finger, step by step (the browser's own taps come and go too fast to look at). */
+  const finger = (locator, type, dx = 0, dy = 0) => locator.evaluate((n, [type, dx, dy]) => {
+    const r = n.getBoundingClientRect();
+    n.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: r.left + 20 + dx, clientY: r.top + r.height / 2 + dy }));
+  }, [type, dx, dy]);
+
+  test("a choice shows while the finger is still down; a touch that turns into scrolling chooses nothing", async ({ page }) => {
+    await openChoices(page);
+    const row = q(page, "r1").locator(".sva-opt"), inputs = q(page, "r1").locator("input");
+    await finger(row.nth(0), "pointerdown");
+    await expect(row.nth(0)).toHaveClass(/press/);
+    await expect(row.nth(0)).toHaveClass(/pre( |$)/);               // before the finger is lifted
+    await expect(inputs.nth(0)).not.toBeChecked();
+    await finger(row.nth(0), "pointermove", 0, 40);                  // … it scrolls instead
+    await expect(row.nth(0)).not.toHaveClass(/press|pre( |$)/);
+    await finger(row.nth(0), "pointerup", 0, 40);
+    await page.waitForTimeout(60);
+    await expect(row.nth(0)).not.toHaveClass(/press|pre( |$)/);
+    await expect(inputs.nth(0)).not.toBeChecked();
+
+    // A real tap chooses; the next one shows the old choice going out
+    await row.nth(0).tap();
+    await expect(inputs.nth(0)).toBeChecked();
+    await finger(row.nth(2), "pointerdown");
+    await expect(row.nth(2)).toHaveClass(/pre( |$)/);
+    await expect(row.nth(0)).toHaveClass(/off/);
+    await finger(row.nth(2), "pointercancel");
+    await expect(row.nth(0)).not.toHaveClass(/off/);
+    await row.nth(2).tap();
+    await expect(inputs.nth(2)).toBeChecked();
+    await expect(q(page, "r1").locator(".press, .pre, .off")).toHaveCount(0);
+
+    // Stars: every star up to the finger
+    const stars = q(page, "n1").locator(".sva-star");
+    await finger(stars.nth(2), "pointerdown");
+    await expect(q(page, "n1").locator(".sva-star.pre")).toHaveCount(3);
+    await finger(stars.nth(2), "pointercancel");
+    await stars.nth(2).tap();
+    await expect(q(page, "n1").locator("input").nth(2)).toBeChecked();
+  });
 });

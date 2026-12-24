@@ -48,7 +48,7 @@
   border: 0; border-radius: 999px; background: var(--pill); color: var(--muted); white-space: nowrap;
 }
 .cat .n { color: var(--faint); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.cat:hover { background: var(--pill-hover); color: var(--ink); }
+@media (hover: hover) { .cat:hover { background: var(--pill-hover); color: var(--ink); } }
 .cat[aria-pressed="true"] { background: var(--navy); color: var(--on-navy); font-weight: 700; }
 .cat[aria-pressed="true"] .n { color: var(--on-navy); opacity: 0.75; }
 @media (max-width: 40rem) {
@@ -80,7 +80,7 @@
   background: var(--paper); border: 1px solid var(--hair); border-radius: 12px; box-shadow: var(--shadow);
   padding: 18px 20px; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; transition: box-shadow 0.15s;
 }
-.xcard:hover { box-shadow: var(--shadow-hover); }
+@media (hover: hover) { .xcard:hover { box-shadow: var(--shadow-hover); } }
 .xcard-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }
 .xcard h3 { font-size: 1.0625rem; font-weight: 700; color: var(--ink); line-height: 1.45; }
 .xcard .desc { font-size: 0.875rem; color: var(--muted); line-height: 1.65; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }

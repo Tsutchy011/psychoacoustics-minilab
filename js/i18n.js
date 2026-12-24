@@ -103,6 +103,8 @@ export function setLang(l, { remember = true } = {}) {
 export function initLangButtons(root = document) {
   for (const b of $$("[data-lang-btn]", root)) b.addEventListener("click", () => setLang(b.dataset.langBtn));
   apply(root);
+  // iPhones show a pressed look (:active in css/base.css) only on pages that listen for touches.
+  if (root === document) document.addEventListener("touchstart", () => {}, { passive: true });
 }
 
 export function fmtDate(ms, opts = { month: "short", day: "numeric" }) {

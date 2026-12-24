@@ -29,7 +29,7 @@ h2 { font-size: var(--step-3); color: var(--navy); font-weight: 700; }
 h3 { font-size: var(--step-2); font-weight: 700; }
 p { margin: 0; }
 a { color: var(--navy); text-underline-offset: 0.2em; }
-a:hover { color: var(--navy-hover); }
+@media (hover: hover) { a:hover { color: var(--navy-hover); } }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 code, .mono { font-family: var(--font-mono); font-size: 0.92em; }
 ul, ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 0.3rem; }
@@ -65,7 +65,7 @@ ul, ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; 
   appearance: none; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: var(--step--1);
   padding: 0.25rem 0.8rem; min-height: calc(2rem - 4px); cursor: pointer;
 }
-.seg button:hover { color: var(--ink); }
+@media (hover: hover) { .seg button:hover { color: var(--ink); } }
 .seg button[aria-pressed="true"] { background: var(--paper); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
 
 /* Round icon button (light / dark) */
@@ -73,8 +73,14 @@ ul, ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; 
   appearance: none; flex: none; display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0;
   border: 0; border-radius: 999px; background: var(--pill); color: var(--muted); cursor: pointer;
 }
-.icon-btn:hover { background: var(--pill-hover); color: var(--ink); }
+@media (hover: hover) { .icon-btn:hover { background: var(--pill-hover); color: var(--ink); } }
 .icon-btn svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Controls answer the moment they are touched: no wait for a second tap (double-tap zoom is off on them; pinching
+   still zooms), and a pressed look from the first moment instead of the browser's grey flash. Hover looks are only for
+   pointers that hover: on phones they would stick to whatever was tapped last. (js/i18n.js lets iPhones show :active.) */
+a, button, label, summary, select, input, textarea, [role="button"] { touch-action: manipulation; }
+.btn, .seg button, .icon-btn, .lb-chip, .lb-toggle { -webkit-tap-highlight-color: transparent; }
 
 /* Buttons */
 .btn {
@@ -84,23 +90,32 @@ ul, ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; 
   font: inherit; font-size: var(--step-0); font-weight: 500; line-height: 1.3; text-decoration: none; cursor: pointer;
   text-align: center;
 }
-.btn:hover { border-color: var(--navy); color: var(--ink); }
+@media (hover: hover) { .btn:hover { border-color: var(--navy); color: var(--ink); } }
 .btn.primary { background: var(--navy); border-color: var(--navy); color: var(--on-navy); font-weight: 700; }
-.btn.primary:hover { background: var(--navy-hover); border-color: var(--navy-hover); color: var(--on-navy); }
+@media (hover: hover) { .btn.primary:hover { background: var(--navy-hover); border-color: var(--navy-hover); color: var(--on-navy); } }
 .btn.big { min-height: 3.25rem; padding: 0.6rem 1.4rem; font-size: var(--step-1); }
 .btn.quiet { border-color: transparent; background: transparent; color: var(--navy); padding-inline: 0.4rem; text-decoration: underline; text-underline-offset: 0.2em; }
-.btn.quiet:hover { border-color: transparent; color: var(--navy-hover); }
+@media (hover: hover) { .btn.quiet:hover { border-color: transparent; color: var(--navy-hover); } }
 .btn.danger { color: var(--err); border-color: var(--err); }
 .btn.danger.solid { background: var(--err); color: var(--paper); }
+.btn:active { border-color: var(--navy); background: var(--navy-soft); }
+.btn:is(.primary, .danger.solid):active { filter: brightness(0.88); }
+.btn.primary:active { border-color: var(--navy); background: var(--navy); }
+.btn.danger.solid:active { border-color: var(--err); background: var(--err); }
+.btn.quiet:active { border-color: transparent; }
+.btn:is(.pill, .tint):active { background: var(--navy-soft-hover); color: var(--navy); }
+.btn.soft:active { background: var(--pill-hover); }
+.seg button:active { color: var(--ink); }
+.icon-btn:active, .lb-toggle:active { background: var(--pill-hover); color: var(--ink); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
 .btn.wide { width: 100%; }
 .btn.pill { min-height: 2.25rem; padding: 0.25rem 0.95rem; border-radius: 999px; font-size: var(--step--1); font-weight: 700; border-color: transparent; background: var(--navy-soft); color: var(--navy); }
-.btn.pill:hover { border-color: transparent; background: var(--navy-soft-hover); color: var(--navy); }
+@media (hover: hover) { .btn.pill:hover { border-color: transparent; background: var(--navy-soft-hover); color: var(--navy); } }
 /* Quiet buttons for lists of many items: a soft tint that fills in only under the pointer */
 .btn.tint { border-color: transparent; background: var(--navy-soft); color: var(--navy); font-weight: 700; }
-.btn.tint:hover { border-color: transparent; background: var(--navy); color: var(--on-navy); }
+@media (hover: hover) { .btn.tint:hover { border-color: transparent; background: var(--navy); color: var(--on-navy); } }
 .btn.soft { border-color: transparent; background: var(--pill); color: var(--ink); }
-.btn.soft:hover { border-color: transparent; background: var(--pill-hover); color: var(--ink); }
+@media (hover: hover) { .btn.soft:hover { border-color: transparent; background: var(--pill-hover); color: var(--ink); } }
 
 /* Cards: set off from the ground by their colour and a faint shadow, with only a hairline edge */
 .card { background: var(--paper); border: 1px solid var(--hair); box-shadow: var(--shadow); border-radius: var(--radius); padding: 1.1rem 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
@@ -195,9 +210,9 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: var(--step-0); fo
   border-radius: 999px; border: 1.5px solid var(--line); background: var(--paper); color: var(--muted);
   font-size: var(--step--1); font-weight: 700; line-height: 1.35; text-decoration: none;
 }
-.lb-chip:hover { border-color: var(--navy); color: var(--ink); }
+@media (hover: hover) { .lb-chip:hover { border-color: var(--navy); color: var(--ink); } }
 .lb-chip.done { border-color: transparent; background: var(--ok-soft); color: var(--ok); }
-.lb-chip.done:hover { border-color: var(--ok); color: var(--ok); }
+@media (hover: hover) { .lb-chip.done:hover { border-color: var(--ok); color: var(--ok); } }
 .lb-chip.here { border-color: var(--navy); background: var(--navy-soft); color: var(--navy); }
 .lb-chip.here.done { border-color: var(--navy); background: var(--ok-soft); color: var(--ok); }   /* this step, sent */
 .lb-icon { flex: none; }
@@ -209,7 +224,7 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: var(--step-0); fo
   appearance: none; flex: none; display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.25rem; padding: 0.2rem 0.8rem;
   border: 0; border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--step--1); font-weight: 700; cursor: pointer;
 }
-.lb-toggle:hover { background: var(--pill-hover); }
+@media (hover: hover) { .lb-toggle:hover { background: var(--pill-hover); } }
 .lesson-bar[data-open] .lb-caret { display: inline-block; transform: rotate(180deg); }
 /* Phones: one line (this step and the list button); the list opens below it, one step a line */
 @media (max-width: 560px) {
@@ -224,9 +239,9 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: var(--step-0); fo
 .banner.sample { background: var(--navy-soft); border-color: var(--navy); flex-direction: column; align-items: stretch; gap: 0.6rem; }
 .banner.sample p { margin: 0; }
 .banner.sample .btn.pill { background: var(--paper); }
-.banner.sample .btn.pill:hover { background: var(--navy-soft-hover); }
+@media (hover: hover) { .banner.sample .btn.pill:hover { background: var(--navy-soft-hover); } }
 .banner.sample .btn.pill.solid { background: var(--navy); color: var(--on-navy); }
-.banner.sample .btn.pill.solid:hover { background: var(--navy-hover); color: var(--on-navy); }
+@media (hover: hover) { .banner.sample .btn.pill.solid:hover { background: var(--navy-hover); color: var(--on-navy); } }
 /* The way on, after a step has been sent */
 .lesson-next { display: flex; }
 .lesson-nextbox { margin-top: 1rem; }
