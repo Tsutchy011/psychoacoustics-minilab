@@ -119,6 +119,12 @@ pre.notice { margin: 0.4rem 0 0; white-space: pre-wrap; word-break: keep-all; ov
 .count { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
 .count b { font-size: 3.4rem; line-height: 1; font-variant-numeric: tabular-nums; color: var(--accent); }
 .count span { font-size: var(--step-1); font-weight: 700; }
+.count .part { color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (min-width: 40rem) { .count .part { margin-left: 0.7rem; } }      /* on a phone it stands on its own line */
+/* 自動更新中: a dot and a few words */
+.sync { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--step--1); font-weight: 700; line-height: 1.6; color: var(--ok); }
+.sync[hidden] { display: none; }
+.sync::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
 .h-md { font-size: var(--step-2); }
 .results-body .chart { max-width: 60rem; }
 /* 結果の説明: the result in sentences (js/result-words.js) */

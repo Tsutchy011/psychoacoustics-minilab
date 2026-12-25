@@ -173,6 +173,7 @@ export default {
   "share.qrLabel": "学生用URLのQRコード",
   "share.isOpen": "● 回答受付中",
   "share.isClosed": "■ 受付終了",
+  "share.sync": "自動更新中",
   "share.stop": "回答受付を終了",
   "share.reopen": "回答受付を再開",
   "share.reopened": "回答受付を再開しました",

@@ -76,7 +76,8 @@ test("students send the answers so far and wait; their pages go on when the teac
   await openResults(page, sv);
   await expect.poll(() => plainText(byId(page, "survey-wait-count-2"))).toBe("待っている学生：1人");
   expect(await plainText(byId(page, "survey-wait-count-3"))).toBe("待っている学生：0人");
-  await expect.poll(() => plainText(page.locator("#lastAt"))).toMatch(/^最終受信 .+ · うち途中まで 1人$/);
+  await expect.poll(() => plainText(byId(page, "count-part"))).toBe("完了 0名・回答中 1名");
+  expect(await plainText(page.locator("#lastAt"))).toMatch(/^最終受信 \d+:\d+$/);
   await expect(byId(page, "survey-wait-open-2")).toHaveClass(/primary/);
   await expect(byId(page, "survey-wait-open-3")).not.toHaveClass(/primary/);
   await byId(page, "survey-wait-open-2").click();

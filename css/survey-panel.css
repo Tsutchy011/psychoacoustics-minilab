@@ -4,7 +4,11 @@
    wraps, so the results read on a projector and on a phone. */
 
 .sv-panel { gap: 1rem; }
+/* What is shown and counted: a strip between the cards */
+.sv-head { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.5rem; }
 .sv-qs { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.sv-pubrow { display: flex; flex-wrap: wrap; gap: 0 0.9rem; }
+.sv-pubrow p { margin: 0; }
 .sv-publine { font-size: var(--step--1); }
 
 /* A section of the survey: a small heading between the cards */
@@ -12,8 +16,15 @@
 .sv-sec::before { content: ""; flex: none; width: 4px; height: 1.15em; border-radius: 2px; background: var(--navy); }
 /* A page of the survey (its heading and its cards); 表示するセクション shows one at a time, so that in class the
    next questions stay out of sight */
-.sv-page { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
-.sv-secpick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; padding-top: 0.7rem; border-top: 1px solid var(--hair); }
+.sv-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; }
+.sv-page[hidden] { display: none; }
+@media (min-width: 60rem) {
+  .sv-page { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sv-page > :is(.wide, .sv-sec, .sv-an-slot) { grid-column: 1 / -1; }
+}
+.sv-picks { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem 1.8rem; }
+.sv-secpick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; }
+.sv-secpick[hidden] { display: none; }
 .sv-seclabel { font-size: var(--step--1); font-weight: 700; color: var(--muted); }
 .sv-secseg { flex-wrap: wrap; border-radius: 1.1rem; }
 .sv-secseg button { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

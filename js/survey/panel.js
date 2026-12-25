@@ -4,6 +4,8 @@
 //     show one section at a time (表示するセクション), so that in class the next questions stay out of sight;
 //   - above them, when students wait before a section (`wait` in js/survey/form.js): how many are waiting there, and
 //     the button that opens it, on which their pages go on by themselves;
+//   - answers that arrive while students are still giving them (survey/live.js) count like the others; counts() says how
+//     many are whole, and 集計に含める回答 can leave the others out;
 //   - for free-text answers and the "Other" texts of choices, tools that work inside this browser
 //     (js/survey/text-tools.js): the answer list with a search box, the same and the similar answers,
 //     frequent words, the teacher's own categories, answers picked for students; and, only when the
@@ -21,7 +23,7 @@ import { t, tIn, lang, plain } from "../i18n.js";
 import { el, store, toast, saveBlob } from "../util.js";
 import { api, DEMO, mySessions } from "../api.js";
 import {
-  questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, OTHER_MARK,
+  questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, isWhole, sendsLive, OTHER_MARK,
 } from "./form.js";
 import { aggregate, studentView, studentSees, isTextual, PUB_MAX } from "./aggregate.js";
 import { resultNode, answerText, fmtNum } from "./charts.js";
@@ -241,13 +243,14 @@ const cleanOpened = o => {
 
 /**
  * The survey results inside `root` (an empty element of share.html).
- * ctx: { sid, key, config: () => the session config ({ title, lang }), errorText: e => message }
+ * ctx: { sid, key, config: () => the session config ({ title, lang }), open: () => are answers still accepted, errorText: e => message }
  * js/share.js calls server() with each results reply and refresh() when the responses change.
  */
 export function createPanel(root, ctx) {
   const { sid, key } = ctx;
   const P = {
-    form: null, items: new Map(), rows: [], agg: null, sig: "",
+    form: null, items: new Map(), agg: null, sig: "",
+    all: [], rows: [],         // the responses, and those that are counted (集計に含める回答)
     opened: {}, openBusy: false, openAt: 0,
     hidden: false, built: false, dead: false, forgotten: false,
     st: loadState(sid),        // kept in this browser
@@ -309,6 +312,9 @@ export function createPanel(root, ctx) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 400);
   }
+  // A choice made just before the page is left, or loaded again, is kept as well
+  const onLeave = () => { if (saveTimer) saveNow(); };
+  addEventListener("pagehide", onLeave);
 
   // What students saw when this page opened. A browser without its own choices for a free-text question
   // (another computer, cleared storage) takes them over, so opening this page does not wipe them.
@@ -407,7 +413,8 @@ export function createPanel(root, ctx) {
     const sig = signature(P.items);
     if (!force && sig === P.sig) return;
     P.sig = sig;
-    P.rows = rowsOf(P.items);
+    P.all = rowsOf(P.items);
+    P.rows = P.st.whole ? P.all.filter(r => isWhole(r.answers)) : P.all;
     P.agg = aggregate(P.form, P.rows);
     drawHead();
     if (P.waits) P.waits.update();
@@ -440,7 +447,7 @@ export function createPanel(root, ctx) {
     const newPage = (sec, label) => {
       const node = el("div", { class: "sv-page" });
       if (sec) node.append(el("h3", { class: "sv-sec ugc", text: sec.title || t("sv.type.section") }));
-      const pg = { node, sec: !!sec, n: 0, label };
+      const pg = { node, sec: !!sec, n: 0, label, cards: [] };
       P.pages.push(pg);
       return pg;
     };
@@ -459,16 +466,30 @@ export function createPanel(root, ctx) {
       const c = questionCard(it, ++no);
       P.cards.set(it.id, c);
       page.node.append(c.node, P.an.slot(it.id));
+      page.cards.push(c);
       page.n++;
     }
+    for (const pg of P.pages) inTwos(pg.cards);
     P.list.append(...P.pages.map(pg => pg.node));
     P.secPick = pagePicker();
-    if (P.secPick) P.head.node.insertBefore(P.secPick.node, P.head.empty);
+    if (P.secPick) P.head.picks.prepend(P.secPick.node);
     root.replaceChildren(...keep([P.waits && P.waits.node, P.head.node, P.quiz && P.quiz.node, P.hiddenMsg, P.list]));
     applyHidden();
     applyPage();
     P.built = true;
     P.sig = "";
+  }
+
+  /** Where there is room, the cards stand in twos: one that needs the width, or has none beside it, takes the whole line. */
+  function inTwos(cards) {
+    let half = null;                                         // a card on the left, waiting for the one beside it
+    for (const c of cards) {
+      const wide = isTextual(c.q) || (Array.isArray(c.q.cols) && c.q.cols.length > 4);
+      c.node.classList.toggle("wide", wide);
+      if (!wide) half = half ? null : c;
+      else if (half) { half.node.classList.add("wide"); half = null; }
+    }
+    if (half) half.node.classList.add("wide");
   }
 
   /** The first page's name in 表示するセクション: its first heading (a title block), else 最初のページ. */
@@ -527,7 +548,7 @@ export function createPanel(root, ctx) {
       el("p", { class: "hint", text: t("svp.wait.note") }),
       rows);
     const row = (w, next) => {
-      const on = !!P.opened[w.id], n = w.page + 1, here = P.rows.filter(r => partOf(r.answers) === w.id).length;
+      const on = !!P.opened[w.id], n = w.page + 1, here = P.all.filter(r => partOf(r.answers) === w.id).length;
       return el("li", { class: "pack-wait" + (on ? " open" : ""), "data-testid": `survey-wait-${n}` },
         waitMark(),
         el("span", { class: "stack tight pack-row-text" },
@@ -545,27 +566,51 @@ export function createPanel(root, ctx) {
     return { node, update };
   }
 
+  /** Above the results: which of them are shown and counted, and what students see of them. */
   function headCard() {
     const hideBtn = el("button", { class: "btn", type: "button", onclick: () => { P.hidden = !P.hidden; applyHidden(); } });
-    const csvBtn = el("button", { class: "btn", type: "button", text: t("share.saveCsv"), onclick: saveCsv });
     const line = el("p", { class: "sv-publine" });
     const note = el("p", { class: "hint", text: t("svp.pubNote") });
-    const empty = el("p", { class: "muted", text: t("svp.empty") });
-    const node = el("section", { class: "card sv-head" },
+    const empty = el("p", { class: "muted" });
+    const counted = countedPicker(), picks = el("div", { class: "sv-picks" }, counted.node);
+    const node = el("section", { class: "sv-head", "aria-labelledby": "svHeadH" },
       el("div", { class: "row between" },
-        el("h2", { class: "h-md", text: t("share.results") }),
-        el("div", { class: "row" }, hideBtn, csvBtn)),
-      el("div", { class: "stack tight" }, line, note),
+        el("h2", { class: "h-md", id: "svHeadH", text: t("svp.byQuestion") }),
+        el("div", { class: "row" }, hideBtn)),
+      picks,
+      el("div", { class: "sv-pubrow" }, line, note),
       empty);
-    return { node, hideBtn, csvBtn, line, note, empty };
+    return { node, hideBtn, line, note, empty, counted, picks };
+  }
+
+  /** 集計に含める回答: all of them, or only the whole ones. Offered while some students are still answering. */
+  function countedPicker() {
+    const buttons = [[false, "svp.counted.all"], [true, "svp.counted.whole"]].map(([whole, word]) => el("button", {
+      type: "button", "data-whole": String(whole), text: t(word),
+      onclick: () => {
+        if (whole) P.st.whole = 1; else delete P.st.whole;
+        saveSoon();
+        refresh(null, true);
+      },
+    }));
+    const note = el("p", { class: "hint sv-secnote", "aria-live": "polite" });
+    const node = el("div", { class: "sv-secpick", "data-testid": "results-counted" },
+      el("span", { id: "svWholeL", class: "sv-seclabel" }, t("svp.counted.label")),
+      el("div", { class: "seg sv-secseg", role: "group", "aria-labelledby": "svWholeL" }, buttons),
+      note);
+    return { node, buttons, note };
   }
 
   function drawHead() {
     const h = P.head;
     if (!h) return;
-    const n = P.agg ? P.agg.n : 0;
+    const n = P.agg ? P.agg.n : 0, only = !!P.st.whole, left = P.all.filter(r => !isWhole(r.answers)).length;
     h.empty.hidden = n > 0;
-    h.csvBtn.disabled = !n;
+    h.empty.textContent = t(only && left ? "svp.emptyWhole" : "svp.empty");
+    h.counted.node.hidden = !left && !only;
+    for (const b of h.counted.buttons) b.setAttribute("aria-pressed", String(b.dataset.whole === String(only)));
+    h.counted.note.hidden = !only || !left;
+    h.counted.note.textContent = only && left ? t("svp.counted.note", { n: left }) : "";
     drawPubLine();
   }
 
@@ -1441,10 +1486,10 @@ export function createPanel(root, ctx) {
     let label = "…";
     if (P.form && !a) label = t("svp.person.bad");
     else if (P.form) {
-      const asked = shownQuestions(P.form, a), part = partOf(a);
+      const asked = shownQuestions(P.form, a);
       const parts = [t("svp.person.answered", { n: asked.filter(q => a[q.id] != null).length, total: asked.length })];
-      if (part) parts.push(partText(part));
-      else if (hasKeys()) {
+      if (inParts()) parts.push(stateText(a));
+      if (hasKeys() && isWhole(a)) {
         const sc = scoreOf(P.form, a);
         if (sc) parts.push(t("svp.person.score", { got: sc.got, max: sc.max }));
       }
@@ -1469,9 +1514,14 @@ export function createPanel(root, ctx) {
     return d;
   }
 
-  /** 途中まで（セクション 2 の前） of answers sent on the way into a section that students wait for. */
-  function partText(id) {
-    const w = waitsOf(P.form).find(x => x.id === id);
+  /** Do answers of this survey arrive before they are whole? */
+  const inParts = () => !!P.form && (sendsLive(P.form) || waitsOf(P.form).length > 0);
+  /** 完了 / 回答中 (途中まで once the survey is closed) / 途中まで（セクション 2 の前） for those who wait before a section. */
+  function stateText(a) {
+    if (isWhole(a)) return t("svp.person.whole");
+    const at = partOf(a);
+    if (!at) return t(!ctx.open || ctx.open() ? "svp.person.going" : "svp.person.left");
+    const w = waitsOf(P.form).find(x => x.id === at);
     return t("svp.person.part", { n: w ? w.page + 1 : "?" });
   }
 
@@ -1485,21 +1535,20 @@ export function createPanel(root, ctx) {
     const items = inCsv(P.items);
     if (!items.length) return;
     const list = questions(P.form);
-    const quiz = hasKeys(), waits = waitsOf(P.form).length > 0;
+    const quiz = hasKeys(), states = inParts();
     const cfg = (ctx.config && ctx.config()) || {};
     const lines = [[t("svp.csv.survey"), P.form.title || ""]];
     if (cfg.title) lines.push([t("svp.csv.title"), cfg.title]);
     lines.push([t("csv.n"), items.length], [t("csv.when"), localTime(Date.now())], []);
     const head = [t("csv.no"), t("svp.csv.at"), ...list.map((q, i) => `${plain(t("svp.qno", { n: i + 1 }))} ${q.title || ""}`.trim())];
     if (quiz) head.push(t("svp.csv.score", { max: maxScore() }));
-    if (waits) head.push(t("svp.csv.state"));
+    if (states) head.push(t("svp.csv.state"));
     lines.push(head);
     items.forEach((it, k) => {
       const a = parseValue(it.value) || {};
       const row = [k + 1, localTime(it.updated_at), ...list.map(q => answerText(q, a[q.id], t))];
-      const part = partOf(a);
-      if (quiz) { const sc = part ? null : scoreOf(P.form, a); row.push(sc ? sc.got : ""); }
-      if (waits) row.push(part ? partText(part) : t("svp.csv.whole"));
+      if (quiz) { const sc = isWhole(a) ? scoreOf(P.form, a) : null; row.push(sc ? sc.got : ""); }
+      if (states) row.push(stateText(a));
       lines.push(row);
     });
     saveLines(lines, `survey_${sid}_${stamp()}.csv`);
@@ -1518,6 +1567,7 @@ export function createPanel(root, ctx) {
     if (saveTimer) saveNow();
     if (P.an) P.an.destroy();
     removeEventListener("langchange", onLang);
+    removeEventListener("pagehide", onLeave);
   }
 
   build();
@@ -1526,8 +1576,16 @@ export function createPanel(root, ctx) {
     refresh,
     person,
     destroy,
-    /** How many responses stop at a section that students wait for (the rest of their answers is still to come). */
-    parts: () => (P.form && waitsOf(P.form).length ? [...P.items.values()].filter(i => !i.omit && partOf(parseValue(i.value))).length : 0),
+    /** Do answers arrive one by one, while students give them? */
+    live: () => !!P.form && sendsLive(P.form),
+    /** How many responses are whole, and how many are still being given: { whole, part }; null when all of this survey's are whole. */
+    counts() {
+      if (!inParts()) return null;
+      const out = { whole: 0, part: 0 };
+      for (const i of P.items.values()) if (!i.omit) out[isWhole(parseValue(i.value)) ? "whole" : "part"]++;
+      return out;
+    },
+    saveCsv,
     /** The session was deleted: forget this browser's choices too. */
     forget() { destroy(); P.forgotten = true; store.del(STORE + sid); },
     /** Random answers for the trial version's "add samples" (null until the questions have arrived). */

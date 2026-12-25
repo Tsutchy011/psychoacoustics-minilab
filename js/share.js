@@ -35,7 +35,7 @@ const S = {
   view: "", exp: null, meta: null, spec: null,
   at: "results", told: "", start: { plan: "", again: "", at: "", place: null },   // the page that is open: showAt(); an experiment before handing out: showStart()
   sid: "", key: "", pack: "", info: null, items: new Map(), since: 0,
-  hidden: false, timer: 0, lastChange: 0, polling: false, recs: [], pasteRecs: null,
+  hidden: false, timer: 0, lastChange: 0, looked: 0, polling: false, recs: [], pasteRecs: null,
   survey: false, form: null, panel: null, formAsked: false, kept: false,
   auto: [], note: "", words: null, wordsUi: { edit: false }, unread: "",   // 結果の説明 of an experiment: drawWords()
 };
@@ -381,7 +381,7 @@ async function showLive(sid, at = "results") {
       return;
     }
     if (S.sid !== sid || S.panel) return;   // another session was opened meanwhile
-    S.panel = P.createPanel($("#surveyCard"), { sid, key: S.key, config: () => (S.info && S.info.config) || {}, errorText });
+    S.panel = P.createPanel($("#surveyCard"), { sid, key: S.key, config: () => (S.info && S.info.config) || {}, open: () => !S.info || S.info.open !== false, errorText });
   } else S.spec = await loadSpec(mine.exp);
   pasteLayout(false);
   surveyLayout(S.survey);
@@ -446,6 +446,7 @@ const SURVEY_WORDS = [["#linkNote", "share.linkNote", "svp.linkNote"], ["#people
 function surveyLayout(on) {
   $("#resultsCard").hidden = on;
   $("#surveyCard").hidden = !on;
+  $("#surveyCsv").hidden = !on;
   $("#bigTitle").classList.toggle("ugc", on);            // a title typed by the teacher
   for (const [sel, exp, survey] of SURVEY_WORDS) {
     const e = $(sel);
@@ -504,9 +505,9 @@ function fillLive() {
   const cfg = S.info.config || {};
   const name = S.survey ? surveyName() : t(`exp.${S.exp}.title`);
   const open = S.info.open !== false;
-  const chip = $("#openChip");
-  chip.className = "chip " + (open ? "ok" : "mute");
-  chip.textContent = open ? t("share.isOpen") : t("share.isClosed");
+  $("#openChip").hidden = open;
+  $("#openChip").textContent = t("share.isClosed");
+  $("#syncMark").hidden = !open || !$("#connMsg").hidden;
   $("#toggleOpen").textContent = open ? t("share.stop") : t("share.reopen");
   const n = S.items.size, off = [...S.items.values()].filter(i => i.omit).length;
   // The bar: drawn when what it says has changed, not at every reply
@@ -522,9 +523,15 @@ function fillLive() {
   $("#bigCount").textContent = n;
   $("#bigCountLabel").textContent = t("share.countLabel", { n });
   const last = Math.max(0, ...[...S.items.values()].map(i => i.updated_at));
-  const part = S.survey && S.panel ? S.panel.parts() : 0;          // answers up to a section that students wait for
-  $("#lastAt").textContent = n ? [t("share.lastAt", { time: fmtTime(last) }), part ? t("svp.partCount", { n: part }) : "", off ? t("share.offCount", { n: off }) : ""].filter(Boolean).join(" · ")
-    : t(S.survey ? "svp.waiting" : "share.waiting");
+  // Answers that arrive while they are given: how many of them are whole
+  const so = S.survey && S.panel ? S.panel.counts() : null;
+  for (const sel of ["#countPart", "#bigCountPart"]) {
+    $(sel).hidden = !so || !n;
+    $(sel).textContent = so ? t(open ? "svp.count.now" : "svp.count.end", so) : "";
+  }
+  if (S.survey) { $("#surveyCsv").textContent = t("svp.csv.save"); $("#surveyCsv").disabled = !(n - off); }
+  $("#lastAt").textContent = n ? [t("share.lastAt", { time: fmtTime(last) }), off ? t("share.offCount", { n: off }) : ""].filter(Boolean).join(" · ")
+    : t(!S.survey ? "share.waiting" : S.panel && S.panel.live() ? "svp.waitingLive" : "svp.waiting");
   $("#hideChart").textContent = S.hidden ? t("share.showChart") : t("share.hideChart");
   $("#expiry").textContent = t("share.expiry", { date: fmtDate(S.info.expires_at, { year: "numeric", month: "short", day: "numeric" }) });
   $("#peopleBox summary span").textContent = t(S.survey ? "svp.peopleN" : "share.peopleN", { n });
@@ -537,10 +544,12 @@ function stopPolling() {
   S.timer = 0;
 }
 
-/** Ask for new results. Every 5 s while results keep coming, every 15 s when quiet, paused in a hidden tab. */
+/** Ask for new results. Every 5 s while results keep coming (3 s for a survey whose answers arrive while they are given),
+ *  every 15 s when nothing came for a while and nobody just turned to the page, paused in a hidden tab. */
 async function poll(now = false) {
   stopPolling();
   if (S.view !== "live" || !S.sid) return;
+  if (now) S.looked = Date.now();
   if (document.hidden) return;
   if (S.polling) return;
   S.polling = true;
@@ -582,9 +591,11 @@ async function poll(now = false) {
     m.hidden = false;
     m.textContent = t("share.connLost");
   }
+    $("#syncMark").hidden = true;
   S.polling = false;
-  const quiet = Date.now() - S.lastChange > 60000;
-  S.timer = setTimeout(poll, quiet ? 15000 : 5000);
+  const live = !!S.panel && S.panel.live();
+  const quiet = Date.now() - Math.max(S.lastChange, S.looked) > (live ? 180000 : 60000);
+  S.timer = setTimeout(poll, quiet ? 15000 : live ? 3000 : 5000);
 }
 
 function currentRecs() {
@@ -682,6 +693,7 @@ $("#toggleOpen").addEventListener("click", async () => {
 
 $("#hideChart").addEventListener("click", () => { S.hidden = !S.hidden; fillLive(); draw(); });
 
+$("#surveyCsv").addEventListener("click", () => { if (S.panel) S.panel.saveCsv(); });
 $("#copyLink").addEventListener("click", () => copyFrom($("#studentUrl")));
 $("#copyNotice").addEventListener("click", () => {
   copyable($("#noticeText"), noticeText());

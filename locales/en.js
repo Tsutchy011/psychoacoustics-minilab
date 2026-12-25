@@ -173,6 +173,7 @@ export default {
   "share.qrLabel": "QR code of the student URL",
   "share.isOpen": "● Accepting responses",
   "share.isClosed": "■ Closed",
+  "share.sync": "Updating by itself",
   "share.stop": "Stop accepting responses",
   "share.reopen": "Accept responses again",
   "share.reopened": "Accepting responses again",

@@ -2,6 +2,7 @@
 // students' page (survey/answer.js), without the button at the end, which says that they are whole. When they are sent,
 // to the second: server/test/survey-live.test.mjs, with a clock of its own.   npm run test:e2e
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 // Text as read: the joins that js/wrap-ja.js puts between Japanese phrases (U+200B, U+2060) left out
 const plainText = locator => locator.evaluate(n => n.textContent.replace(/[\u200b\u2060]/g, "").trim());
@@ -216,6 +217,84 @@ test("a quiz, and a survey set to be sent all at once: nothing goes before the b
     await expect(page.locator(".sva-done")).toBeVisible();
     expect(await atTeacher(page, baseURL, sv)).toEqual([{ mark: "", answers: { q1: "o0" } }]);
   }
+});
+
+/** The results page in the teacher's browser, which lists what it handed out. */
+async function openResults(page, sv) {
+  await page.goto("privacy.html");
+  await page.evaluate(x => localStorage.setItem("pc.sessions", JSON.stringify([x])),
+    { sid: sv.sid, key: sv.key, exp: "survey", title: "第13回", created_at: Date.now(), expires_at: sv.expires_at, n: 0 });
+  await page.goto(`share.html#open=${sv.sid}`);
+  await expect(byId(page, "sync-mark")).toBeVisible();
+}
+const card = (page, id) => page.locator(`.sv-q[aria-labelledby="svq-${id}"]`);
+/** The numbers beside the bars of a question: how many chose each option. */
+const counted = (page, id) => card(page, id).locator(".sv-bar-val").evaluateAll(all => all.map(n => parseInt(n.textContent, 10)));
+const parts = page => plainText(byId(page, "count-part"));
+
+test("the teacher's page fills in while a student answers on another device, and says who has finished", async ({ page, browser, baseURL }) => {
+  const sv = await handOut(page, baseURL);
+  await openResults(page, sv);
+  expect(await plainText(page.locator("#lastAt"))).toBe("まだ回答はありません。学生が1問答えるごとに、ここに反映されます。");
+  await expect(byId(page, "count-part")).toBeHidden();
+  await expect(byId(page, "survey-csv")).toBeDisabled();
+
+  const phone = await browser.newContext({ baseURL }), student = await phone.newPage();
+  await student.goto(`survey/?s=${sv.sid}`);
+  await choose(student, "q1", 1);
+  await expect.poll(() => parts(page), { timeout: 12000 }).toBe("完了 0名・回答中 1名");
+  expect(await counted(page, "q1")).toEqual([0, 1, 0]);
+  // Another question, on the same page of the survey and without 次へ
+  await choose(student, "q2", 2);
+  await expect.poll(() => counted(page, "q2"), { timeout: 12000 }).toEqual([0, 0, 1, 0]);
+  await byId(student, "live-state").waitFor();
+  await q(student, "q3").locator("input").fill("倍音");
+  await next(student).click();
+  await next(student).click();
+  await expect(student.locator(".sva-done")).toBeVisible();
+  await expect.poll(() => parts(page), { timeout: 12000 }).toBe("完了 1名・回答中 0名");
+  await expect(byId(page, "results-counted")).toBeHidden();                     // nobody to leave out
+  await phone.close();
+});
+
+test("all answers so far, or only those of students who finished: the figures, the list and the file", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL);
+  const people = [
+    { q1: "o0", q3: "倍音" }, { q1: "o0", q3: "うなり" }, { q1: "o2", q3: "倍音" },           // finished
+    { ">": "~3", q1: "o1" }, { ">": "~1", q1: "o1", q2: ["o0"] },                           // still answering
+  ];
+  for (const [i, a] of people.entries()) {
+    const res = await post(page, baseURL, `v1/sessions/${sv.sid}/submit`, { device: `device-${i}-abcdefgh`, value: JSON.stringify(a) });
+    expect(res.ok()).toBe(true);
+  }
+  await openResults(page, sv);
+  await expect.poll(() => parts(page)).toBe("完了 3名・回答中 2名");
+  expect(await counted(page, "q1")).toEqual([2, 2, 1]);
+  const pick = byId(page, "results-counted");
+  await pick.locator("[data-whole=true]").click();
+  expect(await counted(page, "q1")).toEqual([2, 0, 1]);
+  expect(await plainText(pick)).toContain("回答を終えていない2名を除いて集計しています。");
+  expect(await parts(page)).toBe("完了 3名・回答中 2名");
+  await page.reload();                                                          // stays as it was chosen
+  await expect(pick.locator("[data-whole=true]")).toHaveAttribute("aria-pressed", "true");
+  expect(await counted(page, "q1")).toEqual([2, 0, 1]);
+  await pick.locator("[data-whole=false]").click();
+  expect(await counted(page, "q1")).toEqual([2, 2, 1]);
+
+  // Every answer is in the file, with its state
+  const [file] = await Promise.all([page.waitForEvent("download"), byId(page, "survey-csv").click()]);
+  const lines = readFileSync(await file.path(), "utf8").trim().split("\r\n");
+  const head = lines.findIndex(l => l.startsWith("番号"));
+  expect(lines[head].split(",").at(-1)).toBe("回答の状態");
+  expect(lines.slice(head + 1).map(l => l.split(",").at(-1)).sort()).toEqual(["回答中", "回答中", "完了", "完了", "完了"]);
+
+  // Closed: who did not finish will not finish
+  await page.locator("#peopleBox summary").first().click();
+  await expect(page.locator("#peopleBox")).toContainText("回答中");
+  await post(page, baseURL, `v1/sessions/${sv.sid}/update`, { key: sv.key, open: false });
+  await expect.poll(() => parts(page), { timeout: 12000 }).toBe("完了 3名・途中まで 2名");
+  await expect(byId(page, "sync-mark")).toBeHidden();
+  await expect(page.locator("#peopleBox")).toContainText("途中まで");
 });
 
 test("the preview says how it goes, and sends nothing", async ({ page }) => {

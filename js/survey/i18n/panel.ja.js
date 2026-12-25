@@ -8,7 +8,8 @@ export default {
   "qno": "Q{n}",
 
   // 配布・集計の画面（実験と言い方が異なる所）
-  "waiting": "まだ回答はありません。学生が［回答を送信］を押すと、ここに人数が表示されます。",
+  "waiting": "まだ回答はありません。学生が回答を送信すると、ここに人数が表示されます。",
+  "waitingLive": "まだ回答はありません。学生が1問答えるごとに、ここに反映されます。",
   "peopleN": "個人の回答（{n}件）",
   "peopleNote": "テスト送信など不適切な回答は、集計から除外できます（いつでも戻せます）。",
   "linkNote": "授業前に Moodle 等に掲載しておくと、学生は授業中にそこからアンケートを開けます。",
@@ -18,7 +19,19 @@ export default {
   "person.score": "得点 {got}/{max}",
   "person.bad": "読み取れない回答",
   "person.part": "途中まで（セクション {n} の前）",
-  "partCount": "うち途中まで {n}人",
+  "person.whole": "完了",
+  "person.going": "回答中",
+  "person.left": "途中まで",
+
+  // 1問ごとに届く回答：完了した人数と、集計に含めるかどうか
+  "count.now": "完了 {whole}名・回答中 {part}名",
+  "count.end": "完了 {whole}名・途中まで {part}名",
+  "counted.label": "集計に含める回答",
+  "counted.all": "すべて",
+  "counted.whole": "完了のみ",
+  "counted.note": "回答を終えていない{n}名を除いて集計しています。",
+  "emptyWhole": "完了した回答はまだありません。",
+  "byQuestion": "設問ごとの集計",
 
   // セクションの前の待機画面（ほかに pack.wait.*：授業パックと共通）
   "wait.head": "待機画面",
@@ -152,13 +165,13 @@ export default {
   "show.note": "記述の回答そのものは学生に表示されません。チェックした内容だけが表示されます。",
   "show.wait": "この質問は未公開です。［学生に公開］を押すと、チェックした内容が学生の画面に表示されます。",
 
-  // 表を保存（CSV）
+  // 結果を保存（CSV）
+  "csv.save": "結果を保存（CSV）",
   "csv.survey": "アンケート",
   "csv.title": "表示タイトル",
   "csv.at": "回答日時",
   "csv.score": "得点（満点 {max}）",
   "csv.state": "回答の状態",
-  "csv.whole": "送信済み",
 
   // 表示するセクション（セクションに分かれたアンケートの結果を、1つずつ表示する）
   "sec.label": "表示するセクション",

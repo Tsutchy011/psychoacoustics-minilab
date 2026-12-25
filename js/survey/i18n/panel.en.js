@@ -9,7 +9,8 @@ export default {
   "untitled": "(Untitled question)",
   "qno": "Q{n}",
 
-  "waiting": "No responses yet. The number appears here when students press Send answers.",
+  "waiting": "No responses yet. The number appears here when students send their answers.",
+  "waitingLive": "No responses yet. Each answer appears here as students give it.",
   "peopleN": "Individual responses ({n})",
   "peopleNote": "Exclude unsuitable responses (such as test sends) from the results. You can include them again at any time.",
   "linkNote": "Post it on Moodle or another LMS before class, and students can open the survey from there during class.",
@@ -19,7 +20,18 @@ export default {
   "person.score": "Score {got}/{max}",
   "person.bad": "Unreadable response",
   "person.part": "So far (before section {n})",
-  "partCount": "{n} so far only",
+  "person.whole": "Finished",
+  "person.going": "Still answering",
+  "person.left": "Not finished",
+
+  "count.now": "{whole} finished, {part} still answering",
+  "count.end": "{whole} finished, {part} not finished",
+  "counted.label": "Responses counted",
+  "counted.all": "All",
+  "counted.whole": "Finished only",
+  "counted.note": ({ n }) => `${n} ${plural(n, "response", "responses")} not finished yet ${plural(n, "is", "are")} left out.`,
+  "emptyWhole": "No finished responses yet.",
+  "byQuestion": "Results by question",
 
   "wait.head": "Waiting pages",
   "wait.note": "Students wait on the waiting page. Press Open to let their pages go on by themselves. Their answers so far are already in the results below.",
@@ -146,11 +158,11 @@ export default {
   "show.wait": "This question is not shown yet. Press Show to students, and what is ticked here appears on student screens.",
 
   "csv.survey": "Survey",
+  "csv.save": "Save results (CSV)",
   "csv.title": "Display title",
   "csv.at": "Answered at",
   "csv.score": "Score (out of {max})",
   "csv.state": "State of the response",
-  "csv.whole": "Sent",
 
   // Sections shown (the results of a survey in sections, one section at a time)
   "sec.label": "Sections shown",

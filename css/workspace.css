@@ -253,7 +253,7 @@
 
 /* ---- a material that is handed out (share.html, js/pack-admin.js): 配布・QR and 集計 are two pages in one document; data-at
    says which one is open. The form of a pack has 編集 and 配布・QR in the same way ---- */
-.two-pages[data-at="results"] > .v-share, .two-pages[data-at="share"] > :is(.v-results, .v-edit) { display: none; }
+.two-pages[data-at="results"] > .v-share, .two-pages[data-at="share"] > :is(.v-results, .v-edit), .two-pages[data-at="share"] .status-card .v-results { display: none; }
 .two-pages.is-step > .v-step { display: flex; }
 .qr-big { display: grid; grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); align-items: center; gap: 1.5rem 2.25rem; }
 .qr-big .qr { width: 100%; }

@@ -151,14 +151,15 @@
     </div>
 
     <div class="card status-card" id="countCard">
-      <p class="count" aria-live="polite"><b id="countN" class="num">0</b><span id="countLabel"></span></p>
+      <p class="count" aria-live="polite"><b id="countN" class="num">0</b><span id="countLabel"></span><span id="countPart" class="part" data-testid="count-part" hidden></span></p>
       <div class="stack tight grow">
-        <p><span id="openChip" class="chip ok"></span></p>
+        <p><span id="openChip" class="chip mute"></span><span id="syncMark" class="sync" data-testid="sync-mark" data-i18n="share.sync"></span></p>
         <p id="lastAt" class="hint"></p>
         <p id="connMsg" class="hint err-text" hidden role="status"></p>
       </div>
       <div class="row">
         <button id="toggleOpen" class="btn" type="button"></button>
+        <button id="surveyCsv" class="btn v-results" type="button" data-testid="survey-csv" hidden></button>
       </div>
       <div id="demoTools" class="row demo-tools" hidden>
         <button id="addSamples" class="btn" type="button" data-i18n="demo.add"></button>
@@ -268,7 +269,7 @@
     <p id="bigHow" class="muted" data-i18n="share.bigHow"></p>
     <p id="bigUrl" class="big-url"></p>
     <p><span data-i18n="home.code"></span> <span id="bigCode" class="big-code"></span></p>
-    <p class="count"><b id="bigCount" class="num">0</b><span id="bigCountLabel"></span></p>
+    <p class="count"><b id="bigCount" class="num">0</b><span id="bigCountLabel"></span><span id="bigCountPart" class="part" hidden></span></p>
   </div>
 </div>
 </body>
