@@ -8,6 +8,9 @@
 // readLibrary takes it into a subject (named by the caller, 「科目 1」) and the caller removes the old list once the
 // library is stored. A page still open from before may write the old list again: it is taken in again the next
 // time, without the entries already taken.
+// Pages before 2026-12-26 kept FIRST surveys per subject and would cut off the rest when they write, and a page may still
+// be open from then: the surveys of a subject after the first FIRST are stored under pc.workspace.surveys, which those
+// pages do not know.
 // No DOM code (the tests run it in Node). The changing functions change the library in place; writeLibrary
 // returns false when this browser refuses (storage full or blocked), and the caller then reads the library
 // again, so that nothing half-done stays.
@@ -17,7 +20,10 @@ import { newId } from "../js/survey/form.js";
 export const LIB_KEY = "pc.survey.library";
 export const OLD_KEY = "pc.survey.saved";
 export const LIB_V = 2;
-export const PER_SUBJECT = 20;
+export const MORE_KEY = "pc.workspace.surveys";
+export const PER_SUBJECT = 100;
+const FIRST = 20;
+export const UNFILED = "none";        // the subject for surveys without one, made when it is needed (js/workspace.js)
 export const SUBJECTS_MAX = 30;
 export const NAME_MAX = 80;
 
@@ -72,7 +78,8 @@ function parse(storage, key) {
  * go to (「科目 1」); a subject of that name with room is used again.
  */
 export function readLibrary(storage = globalThis.localStorage, { firstName = "科目 1" } = {}) {
-  const raw = parse(storage, LIB_KEY);
+  const kept = parse(storage, LIB_KEY), rest = parse(storage, MORE_KEY), more = isObj(rest) && Array.isArray(rest.surveys) ? rest.surveys : [];
+  const raw = isObj(kept) || !more.length ? kept : { subjects: [], surveys: [] };
   const lib = emptyLibrary();
   const sids = new Set(), eids = new Set();
   if (isObj(raw)) {
@@ -83,11 +90,14 @@ export function readLibrary(storage = globalThis.localStorage, { firstName = "�
       sids.add(id);
       lib.subjects.push({ id, name: freeName(lib.subjects, cleanName(x.name, firstName)), created_at: time(x.created_at) });
     }
-    const counts = new Map();
-    for (const x of Array.isArray(raw.surveys) ? raw.surveys : []) {
+    const counts = new Map(), listed = Array.isArray(raw.surveys) ? raw.surveys : [], there = new Set(listed.map(x => isObj(x) && x.id));
+    // (A subject that an older page removed took only the surveys along that it knew.)
+    const others = more.filter(x => isObj(x) && isForm(x.form) && !there.has(x.id)).map(x => (sids.has(x.subject) ? x : { ...x, subject: UNFILED }));
+    if (others.some(x => x.subject === UNFILED)) { unfiled(lib); sids.add(UNFILED); }
+    for (const x of [...listed, ...others]) {
       if (!isObj(x) || !isForm(x.form) || typeof x.subject !== "string" || !sids.has(x.subject)) continue;
       const n = counts.get(x.subject) || 0;
-      if (n >= PER_SUBJECT) continue;
+      if (n >= PER_SUBJECT && x.subject !== UNFILED) continue;
       const id = typeof x.id === "string" && ID_RE.test(x.id) && !eids.has(x.id) ? x.id : newId(eids, 6);
       eids.add(id);
       counts.set(x.subject, n + 1);
@@ -118,12 +128,28 @@ export function readLibrary(storage = globalThis.localStorage, { firstName = "�
 
 /** Store the library; false when this browser refuses (storage full, or blocked). */
 export function writeLibrary(lib, storage = globalThis.localStorage) {
+  const counts = new Map(), first = [], more = [];
+  for (const e of lib.surveys) {
+    const n = (counts.get(e.subject) || 0) + 1;
+    counts.set(e.subject, n);
+    (n > FIRST ? more : first).push(e);
+  }
+  let had = null;
+  const back = () => { try { if (had == null) storage.removeItem(MORE_KEY); else storage.setItem(MORE_KEY, had); } catch { /* as it was */ } };
   try {
-    storage.setItem(LIB_KEY, JSON.stringify({ v: LIB_V, current: lib.current, subjects: lib.subjects, surveys: lib.surveys }));
-    return true;
+    had = storage.getItem(MORE_KEY);
+    if (more.length) storage.setItem(MORE_KEY, JSON.stringify({ v: 1, surveys: more }));
   } catch {
     return false;
   }
+  try {
+    storage.setItem(LIB_KEY, JSON.stringify({ v: LIB_V, current: lib.current, subjects: lib.subjects, surveys: first }));
+  } catch {
+    if (more.length) back();
+    return false;
+  }
+  if (!more.length && had != null) try { storage.removeItem(MORE_KEY); } catch { /* read again next time: nothing is there twice */ }
+  return true;
 }
 
 /** Remove the list of the pages before subjects (once the library holds it). */
@@ -173,6 +199,22 @@ export function removeSubject(lib, sid) {
   return before - lib.surveys.length;
 }
 
+/** The subject for surveys without one, made when there is none yet. (Its name is read on older pages only.) */
+export function unfiled(lib) {
+  let s = findSubject(lib, UNFILED);
+  if (!s) lib.subjects.push(s = { id: UNFILED, name: freeName(lib.subjects, "未分類"), created_at: Date.now() });
+  return s;
+}
+
+/** Remove a subject and keep its surveys, now without a subject; returns how many (-1: no such subject). */
+export function dropSubject(lib, sid) {
+  if (sid === UNFILED || !findSubject(lib, sid)) return -1;
+  const mine = surveysIn(lib, sid);
+  if (mine.length) { unfiled(lib); for (const e of mine) e.subject = UNFILED; }
+  removeSubject(lib, sid);
+  return mine.length;
+}
+
 /**
  * Save a survey: over the entry `id` when it exists (it keeps its subject and name), else as a new entry in
  * `subject` (first in the list). { ok, entry, over } or { ok: false, code: "no_subject" | "subject_full", max, subject }.
@@ -198,7 +240,7 @@ export function moveSurvey(lib, id, sid) {
   const e = findSurvey(lib, id), sub = findSubject(lib, sid);
   if (!e || !sub) return { ok: false, code: "none" };
   if (e.subject === sub.id) return { ok: true, entry: e, subject: sub };
-  if (countIn(lib, sub.id) >= PER_SUBJECT) return { ok: false, code: "subject_full", max: PER_SUBJECT, subject: sub };
+  if (countIn(lib, sub.id) >= PER_SUBJECT && sub.id !== UNFILED) return { ok: false, code: "subject_full", max: PER_SUBJECT, subject: sub };
   e.subject = sub.id;
   return { ok: true, entry: e, subject: sub };
 }

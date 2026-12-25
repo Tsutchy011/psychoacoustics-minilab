@@ -339,7 +339,7 @@
 | `load(survey, { mode, force, combine, select, title })` | 下書きに取り込みます。`mode`: `"replace"`（既定。別のアンケートに入れ替えます）、`"append"`（後ろに追加）、`"update"`（`update` と同じ）。テンプレートセットはテンプレートセットとして保存されます。`combine` に `"section"` か `"single"` を付けると、選んだテンプレートを1つのアンケートにまとめて取り込みます（下の「テンプレートセットを1つにまとめる」） |
 | `check()` | 配布の前のチェック |
 | `listSaved()` | このブラウザに保存したアンケート（科目ごと） |
-| `saveToBrowser({ subject, asNew })` | 下書きをこのブラウザの科目に保存します（科目がなければ作られます。1科目20件まで） |
+| `saveToBrowser({ subject, asNew })` | 下書きをこのブラウザの科目に保存します（科目がなければ作られます。1科目100件まで） |
 | `openSaved(id, { force })` | 保存したアンケートを下書きとして開きます |
 | `saveFile()` | 控えのファイル（HTML）をダウンロードします |
 | `showTab(tab)` | `"questions"`・`"settings"`・`"preview"` のタブを表示します |
@@ -838,7 +838,7 @@ Rules:
 | `load(survey, { mode, force, combine, select, title })` | Into the draft: `mode` `"replace"` (default: another survey in its place), `"append"` (added after it) or `"update"` (the same as `update`). A template set is saved as a template set; with `combine` `"section"` or `"single"` the templates chosen become one survey (see "Putting a set's templates together" below) |
 | `check()` | The check before handing out |
 | `listSaved()` | The surveys saved in this browser, by subject |
-| `saveToBrowser({ subject, asNew })` | Save the draft in this browser under a subject (made when missing; up to 20 per subject) |
+| `saveToBrowser({ subject, asNew })` | Save the draft in this browser under a subject (made when missing; up to 100 per subject) |
 | `openSaved(id, { force })` | Open a saved survey as the draft |
 | `saveFile()` | Download the keep-copy file (HTML) |
 | `showTab(tab)` | Show `"questions"`, `"settings"` or `"preview"` |

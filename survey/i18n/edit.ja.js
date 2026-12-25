@@ -64,7 +64,7 @@ export default {
   "saved.moveOk": "移動",
   "saved.moved": "「{title}」を「{subject}」に移動しました",
   "saved.moveFull": "「{subject}」は{max}件に達しているため、移動できません。",
-  // 科目（このブラウザに保存したアンケートのまとまり。科目ごとに20件まで）
+  // 科目（このブラウザに保存したアンケートのまとまり。科目ごとに100件まで）
   "subj.label": "科目",
   "subj.first": "科目 1",
   "subj.none": "科目はまだありません。保存すると「{name}」が作られます。",

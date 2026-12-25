@@ -63,7 +63,7 @@ export default {
   "saved.moveOk": "Move",
   "saved.moved": "Moved \"{title}\" to \"{subject}\"",
   "saved.moveFull": "\"{subject}\" already holds {max} surveys.",
-  // Subjects (groups of surveys saved in this browser, up to 20 in each)
+  // Subjects (groups of surveys saved in this browser, up to 100 in each)
   "subj.label": "Subject",
   "subj.first": "Subject 1",
   "subj.none": "No subjects yet. Saving makes \"{name}\".",

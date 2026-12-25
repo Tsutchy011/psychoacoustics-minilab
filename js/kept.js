@@ -17,7 +17,7 @@ import { PACK, PACK_LIMITS, packConfig, line } from "./lesson-pack.js";
 
 export const KEPT_KEY = "pc.kept";
 export const KEPT_FORMAT = "psychoacoustics-minilab/kept";    // the file's "format", as in survey/keepfile.js
-export const KEPT_MAX = 100;                 // entries; the oldest go first
+export const KEPT_MAX = 300;                 // entries; the oldest go first
 export const KEPT_CHARS = 1_200_000;         // characters of JSON (browsers allow about 2.5 to 5 million in all)
 const FILE_ITEMS = 1000;                     // entries read from one file
 const AN_MAX = 20, AN_CHARS = 40_000;        // 条件別の集計 of one survey, and characters of their JSON

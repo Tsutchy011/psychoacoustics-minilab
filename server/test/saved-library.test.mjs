@@ -1,9 +1,9 @@
-// Tests for the surveys saved in this browser by subject (survey/saved.js): up to 20 in each subject, and
+// Tests for the surveys saved in this browser by subject (survey/saved.js): up to PER_SUBJECT in each subject, and
 // the list of older pages taken in once. Run from the repository root:  npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  LIB_KEY, OLD_KEY, PER_SUBJECT, SUBJECTS_MAX, memoryStorage, readLibrary, writeLibrary, removeOld, countIn, surveysIn,
+  LIB_KEY, OLD_KEY, MORE_KEY, PER_SUBJECT, UNFILED, dropSubject, SUBJECTS_MAX, memoryStorage, readLibrary, writeLibrary, removeOld, countIn, surveysIn,
   findSubject, findSurvey, subjectNamed, addSubject, currentSubject, renameSubject, removeSubject, putSurvey,
   moveSurvey, renameSurvey, removeSurvey,
 } from "../../survey/saved.js";
@@ -50,15 +50,21 @@ test("a page from before still open writes the old list again: only new entries 
   st.setItem(OLD_KEY, JSON.stringify([...oldList(1), { id: "newer1", title: "後から", saved_at: 5, form: form(9) }]));
   const r = readLibrary(st);
   assert.equal(r.migrated, 1);
-  assert.deepEqual(r.lib.subjects.map(s => [s.name, countIn(r.lib, s.id)]), [["科目 1", 20], ["科目 1 (2)", 1]]);
+  assert.deepEqual(r.lib.subjects.map(s => [s.name, countIn(r.lib, s.id)]), [["科目 1", 21]]);
+  // The subject is full: the entry goes to one more subject
+  for (let i = 0; countIn(lib, lib.current) < PER_SUBJECT; i++) putSurvey(lib, { subject: lib.current, title: `t${i}`, form: form(i) });
+  assert.ok(writeLibrary(lib, st));
+  const full = readLibrary(st);
+  assert.equal(full.migrated, 1);
+  assert.deepEqual(full.lib.subjects.map(s => [s.name, countIn(full.lib, s.id)]), [["科目 1", PER_SUBJECT], ["科目 1 (2)", 1]]);
 });
 
-test("20 surveys in each subject; a new subject has room for 20 more", () => {
+test("PER_SUBJECT surveys in each subject; a new subject has room for as many more", () => {
   const { lib } = readLibrary(memoryStorage());
   const a = addSubject(lib, "聴覚心理学").subject;
   for (let i = 0; i < PER_SUBJECT; i++) assert.ok(putSurvey(lib, { subject: a.id, title: `第${i + 1}回`, form: form(i + 1) }).ok);
   const full = putSurvey(lib, { subject: a.id, title: "21", form: form(21) });
-  assert.deepEqual([full.ok, full.code, full.max, full.subject.name], [false, "subject_full", 20, "聴覚心理学"]);
+  assert.deepEqual([full.ok, full.code, full.max, full.subject.name], [false, "subject_full", PER_SUBJECT, "聴覚心理学"]);
   // saving over a copy in a full subject is fine
   const first = surveysIn(lib, a.id)[0];
   const over = putSurvey(lib, { id: first.id, form: form(99), now: 42 });
@@ -116,7 +122,7 @@ test("reading is forgiving; writing says when the browser refuses", () => {
   st.setItem(LIB_KEY, "{ not json");
   assert.deepEqual(readLibrary(st).lib.subjects, []);
   const s1 = { id: "s1", name: "A" }, s2 = { id: "s1", name: "A" };     // the same id twice, the same name twice
-  const many = Array.from({ length: 25 }, (_, i) => ({ id: `e${i}`, subject: "s1", title: `t${i}`, form: form(i) }));
+  const many = Array.from({ length: PER_SUBJECT + 5 }, (_, i) => ({ id: `e${i}`, subject: "s1", title: `t${i}`, form: form(i) }));
   st.setItem(LIB_KEY, JSON.stringify({
     v: 2, current: "zzz", subjects: [s1, s2, "junk", null],
     surveys: [...many, { id: "x", subject: "nowhere", form: form(1) }, { id: "y", subject: "s1", form: "no" }],
@@ -128,4 +134,57 @@ test("reading is forgiving; writing says when the browser refuses", () => {
   assert.equal(lib.current, "s1");
   const refusing = { getItem: () => null, setItem: () => { throw new Error("QuotaExceededError"); }, removeItem: () => {} };
   assert.equal(writeLibrary(lib, refusing), false);
+});
+
+test("a page from before 2026-12-26 knows 20 surveys per subject: what it writes takes none of the others away", () => {
+  const st = memoryStorage(), { lib } = readLibrary(st), a = addSubject(lib, "聴覚心理学").subject, b = addSubject(lib, "音響学").subject;
+  for (let i = 0; i < 30; i++) assert.ok(putSurvey(lib, { subject: a.id, title: `a${i}`, form: form(i), now: 1000 + i }).ok);
+  assert.ok(writeLibrary(lib, st));
+  const all = lib.surveys.map(e => e.title);
+  assert.deepEqual(readLibrary(st).lib.surveys.map(e => e.title), all, "read back in the same order");
+  // The older page: reads its key, keeps 20 per subject, writes
+  const old = JSON.parse(st.getItem(LIB_KEY));
+  assert.equal(old.surveys.length, 20);
+  old.surveys = old.surveys.slice(1, 20);                                  // it deletes one survey (the newest)
+  st.setItem(LIB_KEY, JSON.stringify(old));
+  assert.deepEqual(readLibrary(st).lib.surveys.map(e => e.title), all.slice(1));
+  // … and the whole subject: the surveys it did not know are 未分類
+  st.setItem(LIB_KEY, JSON.stringify({ ...old, subjects: old.subjects.filter(s => s.id !== a.id), surveys: [] }));
+  const left = readLibrary(st).lib;
+  assert.deepEqual(left.subjects.map(s => s.id), [b.id, UNFILED]);
+  assert.equal(countIn(left, UNFILED), 10);
+  // Its key unreadable: still there
+  st.setItem(LIB_KEY, "{ broken");
+  assert.equal(countIn(readLibrary(st).lib, UNFILED), 10);
+  // Few enough again: nothing stays behind in the second key
+  const few = readLibrary(st).lib;
+  few.surveys = few.surveys.slice(0, 3);
+  assert.ok(writeLibrary(few, st));
+  assert.equal(st.getItem(MORE_KEY), null);
+  assert.equal(readLibrary(st).lib.surveys.length, 3);
+});
+
+test("no room for the second part: nothing changes", () => {
+  const st = memoryStorage(), { lib } = readLibrary(st), a = addSubject(lib, "A").subject;
+  for (let i = 0; i < 25; i++) putSurvey(lib, { subject: a.id, title: `a${i}`, form: form(i) });
+  assert.ok(writeLibrary(lib, st));
+  const was = [st.getItem(LIB_KEY), st.getItem(MORE_KEY)];
+  for (const key of [LIB_KEY, MORE_KEY]) {
+    const full = { getItem: st.getItem, removeItem: st.removeItem, setItem: (k, v) => { if (k === key && v.length > (st.getItem(k) || "").length) throw new Error("QuotaExceededError"); st.setItem(k, v); } };
+    const more = readLibrary(st).lib;
+    for (let i = 0; i < 3; i++) putSurvey(more, { subject: a.id, title: `新しい ${i}`, form: form(50 + i) });
+    assert.equal(writeLibrary(more, full), false, key);
+    assert.deepEqual([st.getItem(LIB_KEY), st.getItem(MORE_KEY)], was, key);
+  }
+});
+
+test("deleting a subject and keeping what is in it", () => {
+  const { lib } = readLibrary(memoryStorage()), a = addSubject(lib, "A").subject, b = addSubject(lib, "B").subject;
+  for (const x of ["x", "y"]) putSurvey(lib, { subject: a.id, title: x, form: form(1) });
+  assert.equal(dropSubject(lib, a.id), 2);
+  assert.deepEqual(lib.subjects.map(s => s.id), [b.id, UNFILED]);
+  assert.deepEqual(surveysIn(lib, UNFILED).map(e => e.title), ["y", "x"]);
+  assert.equal(dropSubject(lib, b.id), 0);
+  assert.equal(dropSubject(lib, UNFILED), -1);
+  assert.equal(lib.surveys.length, 2);
 });

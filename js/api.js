@@ -110,26 +110,35 @@ export const api = {
 // ---- the teacher's list of class codes (this browser only) ----
 import { store } from "./util.js";
 const LIST = "pc.sessions";
+export const SESSIONS_MAX = 200;            // the newest ones; every live handout of a year of teaching has room
+// Pages before 2026-12-26 kept 40 and cut off the rest when they write, keys and all, and a page may still be open from
+// then. So the list is stored twice, and what is missing from the first comes back from the second.
+const TWICE = "pc.workspace.sessions";
+const writeList = list => { store.set(LIST, list); store.set(TWICE, list); };
 
 export function mySessions() {
   const now = Date.now();
+  const ok = s => s && SID_RE.test(s.sid) && s.key && s.expires_at > now;
   const all = store.get(LIST, []);
-  const live = Array.isArray(all) ? all.filter(s => s && SID_RE.test(s.sid) && s.key && s.expires_at > now) : [];
-  if (live.length !== (all || []).length) store.set(LIST, live);
+  let live = Array.isArray(all) ? all.filter(ok) : [];
+  const here = new Set(live.map(s => s.sid)), all2 = live.length ? store.get(TWICE, []) : [];      // (an empty list is meant so)
+  const lost = Array.isArray(all2) ? all2.filter(s => ok(s) && !here.has(s.sid)) : [];
+  if (lost.length) live = [...live, ...lost].sort((a, b) => b.created_at - a.created_at);
+  if (lost.length || live.length !== (all || []).length) writeList(live);
   return live;
 }
 export function rememberSession(s) {
   const list = mySessions().filter(x => x.sid !== s.sid);
   list.unshift({ sid: s.sid, key: s.key, exp: s.exp, title: s.title || "", created_at: s.created_at || Date.now(), expires_at: s.expires_at, n: s.n || 0,
     ...(s.pack ? { pack: s.pack } : {}) });   // pack: the 授業パック this handout is a step of
-  store.set(LIST, list.slice(0, 40));
+  writeList(list.slice(0, SESSIONS_MAX));
 }
 export function updateSession(sid, patch) {
   const list = mySessions();
   const i = list.findIndex(x => x.sid === sid);
-  if (i >= 0) { list[i] = { ...list[i], ...patch }; store.set(LIST, list); }
+  if (i >= 0) { list[i] = { ...list[i], ...patch }; writeList(list); }
 }
 export function forgetSession(sid) {
-  store.set(LIST, mySessions().filter(x => x.sid !== sid));
+  writeList(mySessions().filter(x => x.sid !== sid));
 }
 export const findSession = sid => mySessions().find(x => x.sid === sid) || null;
