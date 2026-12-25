@@ -44,13 +44,25 @@ function watchSent(page) {
 }
 const q = (page, id) => page.locator(`.sva-q[data-qid="${id}"]`);
 const choose = (page, id, i) => q(page, id).locator("label").nth(i).click();
+/** Choices one right after the other. A click each can take longer than the pause that the page waits for, when the computer is busy. */
+const chooseInARow = (page, ...list) => page.evaluate(all => {
+  for (const [id, i] of all) document.querySelectorAll(`.sva-q[data-qid="${id}"] label`)[i].click();
+}, list);
 const next = page => page.locator(".sva-next");
 const state = page => byId(page, "live-state");
 const says = (page, s) => expect.poll(() => plainText(state(page))).toBe(s);
+/** Everything the state line says from now on, also what is gone before a test can look: saidSince(page) → […] */
+const watchState = page => state(page).evaluate(n => {
+  const said = window.__said = [];
+  new MutationObserver(() => { const s = n.textContent.replace(/[\u200b\u2060]/g, "").trim(); if (s && s !== said.at(-1)) said.push(s); })
+    .observe(n, { childList: true, characterData: true, subtree: true });
+});
+const saidSince = page => page.evaluate(() => window.__said);
 
 test("question by question: the teacher has each answer within seconds, and the button says when they are whole", async ({ page, baseURL }) => {
   const sv = await handOut(page, baseURL), sent = watchSent(page);
   await page.goto(`survey/?s=${sv.sid}`);
+  await expect(q(page, "q1")).toBeVisible();
   await expect(state(page)).toBeHidden();                                       // nothing to say yet
   const banner = await plainText(page.locator("#classBanner"));
   expect(banner).toBe("「第13回」のアンケートです。1問答えるたびに、教員の集計画面へ反映されます。最後に［回答を送信（完了）］を押してください（氏名は送信されません）。");
@@ -58,15 +70,14 @@ test("question by question: the teacher has each answer within seconds, and the 
   await expect(byId(page, "live-note")).toHaveCount(0);                        // said once
 
   // The first answer goes by itself; what is required and still empty is no problem
+  await watchState(page);
   await choose(page, "q1", 1);
-  await says(page, "反映中…");
   await says(page, "回答を自動反映済み");
+  expect(await saidSince(page)).toEqual(["反映中…", "回答を自動反映済み"]);
   expect(await atTeacher(page, baseURL, sv)).toEqual([{ mark: "~1", answers: { q1: "o1" } }]);
 
   // Several answers in a row are one request, not one each
-  await choose(page, "q1", 0);
-  await choose(page, "q2", 0);
-  await choose(page, "q2", 2);
+  await chooseInARow(page, ["q1", 0], ["q2", 0], ["q2", 2]);
   await expect.poll(() => atTeacher(page, baseURL, sv)).toEqual([{ mark: "~2", answers: { q1: "o0", q2: ["o0", "o2"] } }]);
   expect(sent.length).toBe(2);
 

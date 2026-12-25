@@ -26,6 +26,10 @@ One class of 40 students uses about 300 requests, 120 rows written and 10,000 ro
 so roughly 300 classes a day fit. When a limit is reached, the server stops answering until the
 daily limits reset (00:00 UTC).
 
+Survey answers arrive question by question: 40 students with 10 questions make about 600 requests and
+1,200 rows written, so roughly 80 such classes a day fit (a survey that is set to send everything at
+the end writes about 120 rows).
+
 ## Try it on your computer first (no account needed)
 
 From the repository root:

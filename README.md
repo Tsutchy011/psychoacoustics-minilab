@@ -7,7 +7,7 @@ Short hearing experiments for class. Students use their own phones; the class re
 **Site:** https://tsutchy011.github.io/psychoacoustics-minilab/ (Japanese and English)
 
 - **Two pages for teachers:** *Experiments* is the catalogue: try an experiment on the page your students will see, then use it in class. *My classes* keeps everything you made, by subject and week: drafts, what is open now, and past handouts of surveys, quizzes, lesson packs and experiments, each with the same buttons in the same places. A new browser starts with the catalogue; once something is there, *My classes* comes first (`#my` and `#catalog` open one of them directly).
-- **Hand out an experiment in two presses:** *Use in class* → *Create the link and QR code*. No sign-up. You get a QR code for the classroom screen and a link (with a ready-made notice) for Moodle or another LMS. One bar above every material goes between editing it, its QR code and its results.
+- **Hand out an experiment in two presses:** *Use in class* → *Make the QR code and hand out*. No sign-up. You get a QR code for the classroom screen and a link (with a ready-made notice) for Moodle or another LMS. One bar above every material goes between editing it, its QR code and its results.
 - **No names collected.** Results are anonymous strings of numbers, deleted after 30 days (1–90, the teacher chooses).
 - **Japanese and English** throughout.
 - **Static site** (GitHub Pages) plus a **small Cloudflare Worker + D1** that holds class results ([server/README.md](server/README.md)).
