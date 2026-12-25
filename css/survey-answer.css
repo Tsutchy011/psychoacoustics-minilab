@@ -139,7 +139,7 @@
 .press { background: var(--navy-soft); }
 .sva-opt-text { min-width: 0; }
 .sva-other { align-items: center; padding-block: 0; cursor: default; }
-.sva-other-label { display: inline-flex; align-items: center; gap: 0.75rem; min-height: 2rem; cursor: pointer; white-space: nowrap; border-radius: var(--radius-sm); }
+.sva-other-label { display: inline-flex; align-items: center; gap: 0.75rem; min-height: 2.5rem; cursor: pointer; white-space: nowrap; border-radius: var(--radius-sm); }
 .sva-other .sva-other-text { flex: 1 1 6rem; min-width: 0; padding-block: 0.2rem; }
 
 /* ---------- linear scale: numbers over circles, in even columns ---------- */

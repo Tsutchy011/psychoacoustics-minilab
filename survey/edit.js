@@ -2283,7 +2283,7 @@ function togglePanel(name) {
 function placePanel(box) {
   box.style.left = "";
   const r = box.getBoundingClientRect(), room = document.documentElement.clientWidth - 16;
-  const over = r.right - room;
+  const over = r.left + box.offsetWidth - room;            // (its own width: it is still growing, css/feel.css)
   if (over > 0) box.style.left = `${-Math.min(over, Math.max(0, r.left - 16))}px`;
   box.style.maxHeight = `${Math.max(260, Math.floor(innerHeight - r.top - 12))}px`;
 }

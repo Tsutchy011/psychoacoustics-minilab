@@ -27,7 +27,7 @@ import {
   questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, isWhole, sendsLive, OTHER_MARK,
 } from "./form.js";
 import { aggregate, studentView, studentSees, isTextual, PUB_MAX } from "./aggregate.js";
-import { resultNode, answerText, fmtNum } from "./charts.js";
+import { resultNode, answerText, fmtNum, growOn } from "./charts.js";
 import { addSurveyWords, addPageWords } from "./words.js";
 import { normText, groupSame, groupSimilar, keywords, wordsOf, categorize } from "./text-tools.js";
 import { createAnalyses } from "./analysis-card.js";
@@ -512,6 +512,7 @@ export function createPanel(root, ctx) {
     if (!h) return;
     const n = P.figs ? P.figs.count() + (Array.isArray(P.st.an) ? P.st.an.length : 0) : 0;
     for (const b of h.tabs) b.setAttribute("aria-pressed", String(b.dataset.tab === tabNow()));
+    h.tabs[0].parentElement.style.setProperty("--i", String(h.tabs.findIndex(b => b.dataset.tab === tabNow())));
     h.figN.textContent = n ? String(n) : "";
   }
   /** Show what belongs to the tab: the questions one by one with what students see of them, or the figures. */
@@ -713,10 +714,11 @@ export function createPanel(root, ctx) {
       for (const [k, c] of Object.entries(sc.dist)) for (let i = 0; i < c; i++) values.push(Number(k));
       values.sort((a, b) => a - b);
       const r = { n: values.length, values, mean: sc.mean, median: sc.median, sd: sc.sd, min: values[0], max: values[values.length - 1] };
+      const dist = resultNode({ type: "short", valid: { kind: "number" } }, r, { t });
+      growOn(body, dist);
       body.replaceChildren(
         el("p", { class: "lead", text: t("sv.res.scoreMean", { v: fmtNum(sc.mean), max: sc.max }) }),
-        el("h4", { class: "sv-sub", text: t("svp.quiz.dist") }),
-        resultNode({ type: "short", valid: { kind: "number" } }, r, { t }));
+        el("h4", { class: "sv-sub", text: t("svp.quiz.dist") }), dist);
     }
     return { node, body, update, states };
   }
@@ -781,6 +783,7 @@ export function createPanel(root, ctx) {
         const n = resultNode(q, r, { t, key: q.key, teacher: true });
         // The "Other" texts are listed by the text tools below, with search and grouping.
         if (tools) { const o = n.querySelector(".sv-others"); if (o) o.remove(); }
+        growOn(result, n);
         result.replaceChildren(n);
       }
       if (tools) {
@@ -1218,7 +1221,9 @@ export function createPanel(root, ctx) {
       const r = { n: list.length, counts: {}, otherN: 0 };
       st.cats.forEach((c, j) => { r.counts[c.id] = counts[j]; });
       if (none) { options.push({ id: "~none", label: plain(t("svp.tt.catNone")) }); r.counts["~none"] = none; }
-      catsUi.chart.replaceChildren(el("h4", { class: "sv-sub", text: t("svp.tt.catChart") }), resultNode({ type: "radio", options }, r, { t }));
+      const chart = resultNode({ type: "radio", options }, r, { t });
+      growOn(catsUi.chart, chart);
+      catsUi.chart.replaceChildren(el("h4", { class: "sv-sub", text: t("svp.tt.catChart") }), chart);
     }
     function newCatId(st) {
       st.next = (Number(st.next) || 0) + 1;

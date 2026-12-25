@@ -5,6 +5,7 @@
 // action moves it elsewhere (closeDialog(dlg, { restore: false })).
 
 import { el } from "../js/util.js";
+import { OUT_MS } from "../js/ui.js";
 
 const X = '<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M6 6l8 8M14 6l-8 8"/></svg>';
 const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]";
@@ -32,6 +33,7 @@ const usable = n => !!n && n.isConnected && typeof n.focus === "function" && n !
  *  from: the button that opened it (Safari does not focus a button that is clicked, so it is passed, not read). */
 export function openDialog(dlg, { focus = null, from = null } = {}) {
   if (!dlg.open) {
+    dlg.inert = false;
     dlg._from = from || document.activeElement;
     if (typeof dlg.showModal === "function") dlg.showModal();
     else dlg.setAttribute("open", "");
@@ -61,8 +63,10 @@ export function wireDialog(dlg, onClose = null) {
   dlg.addEventListener("close", () => {
     if (!document.querySelector("dialog[open]")) document.documentElement.classList.remove("sve-modal-open");
     if (onClose) onClose();
-    // A closed dialog keeps nothing: no stale controls (or test ids) for people or agents to find.
-    if (!dlg.open) dlg.replaceChildren();
+    // A closed dialog keeps nothing: no stale controls (or test ids) for people or agents to find. It goes with what
+    // was in it, which nobody can reach any more.
+    if (!dlg.open) dlg.inert = true;
+    setTimeout(() => { if (!dlg.open) dlg.replaceChildren(); }, OUT_MS);
     const from = dlg._from;
     dlg._from = null;
     if (from === null) return;                                 // an action took the focus elsewhere

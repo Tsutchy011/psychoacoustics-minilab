@@ -361,6 +361,7 @@ export function workspaceView(root, { examples, tried }) {
     const e = $$("[data-key], [data-topic]", root).find(x => x.dataset.key === key || x.dataset.topic === key);
     if (!e) return;
     e.classList.add("arrived");
+    setTimeout(() => e.classList.remove("arrived"), 2400);              // (as long as it lasts in css/workspace.css)
     const b = e.getBoundingClientRect();
     if (b.top < 60 || b.bottom > innerHeight - 20) e.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }

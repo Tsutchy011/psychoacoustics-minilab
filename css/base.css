@@ -175,7 +175,7 @@ details.more .summary-note { font-weight: 400; color: var(--muted); font-size: v
 @media (hover: hover) { .toast-act:hover { background: color-mix(in srgb, var(--paper) 30%, transparent); } }
 
 /* Small modal box (join with a code) */
-.dlg { border: 1px solid var(--line); border-radius: var(--radius); padding: 0; background: var(--paper); color: var(--ink); width: min(26rem, calc(100% - 32px)); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28); }
+.dlg { border: 1px solid var(--line); border-radius: var(--radius); padding: 0; background: var(--paper); color: var(--ink); width: min(26rem, calc(100% - 32px)); max-height: calc(100% - 2.5rem); overflow: auto; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28); }
 .dlg::backdrop { background: var(--shade, rgba(15, 23, 42, 0.55)); }
 .dlg > form { padding: 1.1rem 1.2rem 1rem; }
 .code-input { font-family: var(--font-mono); font-size: 1.35rem; letter-spacing: 0.18em; text-align: center; }

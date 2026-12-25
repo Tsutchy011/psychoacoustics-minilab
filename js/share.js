@@ -28,6 +28,7 @@ import { qrSvg } from "./qr.js";
 import { SITE_ROOT } from "../config.js";
 import { surveyNotice as noticeOf } from "../survey/publish.js";
 import { itemBar, newRow, pagesOf, rowWhere } from "./item-bar.js";
+import { growFrom } from "./ui.js";
 import { always, madeWords, readAll, w } from "./place.js";
 import { change, findPlan, handedOut, placeAt, putPlan } from "./workspace.js";
 
@@ -309,7 +310,7 @@ $("#plainQr").addEventListener("click", () => {
   $("#plainQrBox").innerHTML = qrSvg(url, { label: t("share.qrLabel") });
 });
 $("#plainCopy").addEventListener("click", () => copyFrom($("#plainUrl")));
-$("#plainBig").addEventListener("click", () => openBig(pageUrl(S.exp), t(`exp.${S.exp}.title`), "", null));
+$("#plainBig").addEventListener("click", e => openBig(pageUrl(S.exp), t(`exp.${S.exp}.title`), "", null, e.currentTarget));
 
 /** Copy the text of an element; if the browser does not allow it, select the text for copying by hand. */
 async function copyFrom(node, text = node.textContent) {
@@ -844,7 +845,7 @@ $("#addSamples").addEventListener("click", async () => {
 
 // ---------------------------------------------------------------- projector view
 let bigUrl = "";
-function openBig(url, title, code, count) {
+function openBig(url, title, code, count, from) {
   bigUrl = url;
   $("#bigQr").innerHTML = qrSvg(url, { label: t("share.qrLabel") });
   $("#bigTitle").textContent = title;
@@ -852,6 +853,7 @@ function openBig(url, title, code, count) {
   $("#bigCode").parentElement.hidden = !code;
   $("#bigCode").textContent = code;
   $("#bigCount").parentElement.hidden = count == null;
+  growFrom($("#overlay"), from);
   $("#overlay").hidden = false;
   $("#bigClose").focus();
   document.documentElement.requestFullscreen?.().catch(() => {});
@@ -861,9 +863,9 @@ function closeBig() {
   $("#overlay").hidden = true;
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
 }
-$("#bigBtn").addEventListener("click", () => {
+$("#bigBtn").addEventListener("click", e => {
   const cfg = (S.info && S.info.config) || {};
-  openBig(studentLink(S.sid), cfg.title || (S.survey ? surveyName() : t(`exp.${S.exp}.title`)), S.sid, S.items.size);
+  openBig(studentLink(S.sid), cfg.title || (S.survey ? surveyName() : t(`exp.${S.exp}.title`)), S.sid, S.items.size, e.currentTarget);
 });
 $("#bigClose").addEventListener("click", closeBig);
 addEventListener("keydown", e => { if (e.key === "Escape") closeBig(); });

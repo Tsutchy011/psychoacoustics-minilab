@@ -1,0 +1,115 @@
+/* How the pages feel under the hand: pressing, opening and closing, and what changes by itself. For the pages of teachers
+   and students; the measuring screens (experiments/) do not load this file, so that nothing here can touch their timing.
+   - A press shows from its first moment. What eases is the letting go.
+   - What opens comes from where it belongs, and goes back the same way. Both are transitions between two states: they
+     can be turned round at any moment, and go on from what is on the screen. Nobody ever waits for one of them.
+   - No swinging and no bouncing, because nothing here is thrown. Only transform and opacity move, and the height of
+     what unfolds.
+   - With 「動きを減らす」 (prefers-reduced-motion) nothing moves: what comes and goes fades, what is pressed pales.
+   Browsers that do not know one of the newer words below leave that movement out; nothing depends on it. */
+
+:root {
+  --glide: cubic-bezier(0.32, 0.72, 0, 1); interpolate-size: allow-keywords;
+  --press: 0.97; --press-small: 0.9; --press-big: 0.985; --press-mark: 0.88; --pale: 1;       /* under the finger */
+}
+@media (prefers-reduced-motion: reduce) { :root { --press: 1; --press-small: 1; --press-big: 1; --press-mark: 1; --pale: 0.7; } }
+@keyframes screen-in { from { opacity: 0; } }
+
+/* ---- pressing ---- */
+:is(.btn, .icon-btn, .toast-act, .ws-pills button, .seg button, .cat, .subj, .lb-chip, .lb-toggle, .sv-fig-kinds button, .sv-fig-idea, .sv-fig-star, .sv-fig-mv, .sv-fig-color, .sve-preset, .sve-chip, .sve-sum-chip, .sve-pill, .sve-icon) {
+  transition: transform 0.22s var(--glide), background-color 0.14s, border-color 0.14s, color 0.14s;
+}
+:is(.btn, .toast-act, .ws-pills button, .seg button, .cat, a.lb-chip, .lb-toggle, .sv-fig-kinds button, .sve-chip, .sve-sum-chip, .sve-pill):active:not(:disabled) { transform: scale(var(--press)); opacity: var(--pale); transition-duration: 0.04s; }
+/* small and round: as many pixels as the others, so a larger share of its size; large: a smaller one */
+:is(.icon-btn, .sv-fig-star, .sv-fig-mv, .sv-fig-color, .sve-icon):active:not(:disabled) { transform: scale(var(--press-small)); opacity: var(--pale); transition-duration: 0.04s; }
+:is(.btn.big, .btn.wide, .subj, .sv-fig-idea, .sve-preset):active:not(:disabled) { transform: scale(var(--press-big)); opacity: var(--pale); transition-duration: 0.04s; }
+/* words without a shape of their own (links, headings that unfold, tabs): they pale under the finger */
+:is(a:not([class]), .brand, .place a, summary, .fold, .ws-views > *, .sv-tabs button, .sve-tabs button, .sv-chip button):active:not(:disabled), .btn.quiet:active:not(:disabled) { transform: none; opacity: 0.6; }
+/* the student's choices: the mark gives way under the finger (survey/press.js), and fills from its middle */
+.sva-q :is(input[type="radio"], input[type="checkbox"]) { transition: transform 0.18s var(--glide); }
+.sva-q :is(input[type="radio"], input[type="checkbox"])::before { scale: 0.4; }
+.sva-q :is(input:checked, .pre input):is([type="radio"], [type="checkbox"]):not(.off *)::before { scale: 1; transition: scale 0.14s var(--glide); }
+.press > :is(input[type="radio"], input[type="checkbox"]) { transform: scale(var(--press-mark)); transition-duration: 0.04s; }
+.sva-ico svg { transition: transform 0.18s var(--glide); }
+.sva-star.press .sva-ico svg { transform: scale(var(--press-mark)); transition-duration: 0.04s; }
+/* what is drawn lower than a fingertip takes the presses just above and below it too */
+@media (pointer: coarse) {
+  :is(.brand, header .seg button, .btn.pill) { position: relative; }
+  :is(.brand, header .seg button)::after { content: ""; position: absolute; inset: -0.45rem 0; }
+  .btn.pill::after { content: ""; position: absolute; inset: -0.35rem 0; }
+  footer.site a { padding-block: 0.6rem; }
+}
+
+/* ---- small dialogs: up a little, and down again ---- */
+/* on their way out they are no longer :modal nor [open]: their place in the window does not hang on that */
+:is(.dlg, .sve-dlg, .sv-fig-large) { position: fixed; inset: 0; }
+:is(.dlg, .sve-dlg, .sv-fig-large):not([open]) { pointer-events: none; }
+:is(.dlg, .sve-dlg) { opacity: 0; transform: translateY(14px) scale(0.98); transition: transform 0.24s var(--glide), opacity 0.16s ease-out, display 0.24s allow-discrete, overlay 0.24s allow-discrete; }
+:is(.dlg, .sve-dlg)[open] { opacity: 1; transform: none; }
+:is(.dlg, .sve-dlg)::backdrop { opacity: 0; transition: opacity 0.2s ease-out, display 0.24s allow-discrete, overlay 0.24s allow-discrete; }
+:is(.dlg, .sve-dlg)[open]::backdrop { opacity: 1; }
+@starting-style {
+  :is(.dlg, .sve-dlg)[open] { opacity: 0; transform: translateY(14px) scale(0.98); }
+  :is(.dlg, .sve-dlg)[open]::backdrop { opacity: 0; }
+}
+
+/* ---- on the whole window (the QR code, one figure): out of the place that was pressed (--from, set by the script) ---- */
+:is(.overlay, .sv-fig-large) { transform-origin: var(--from, 50% 50%); transition: transform 0.26s var(--glide), opacity 0.16s ease-out, display 0.26s allow-discrete, overlay 0.26s allow-discrete; }
+:is(.overlay[hidden], .sv-fig-large:not([open])) { opacity: 0; transform: scale(0.94); pointer-events: none; }
+@starting-style { :is(.overlay:not([hidden]), .sv-fig-large[open]) { opacity: 0; transform: scale(0.94); } }
+
+/* Safari takes a <dialog> away the moment it closes. What goes there is the closed one, shown again for as long as the way
+   out takes (.out, set by js/ui.js); its shadow stands in for the shade over the page */
+dialog.out { z-index: 100; animation: 0.24s var(--glide) dialog-out; }
+:is(.dlg, .sve-dlg).out { box-shadow: 0 0 0 100vmax var(--shade, rgba(15, 23, 42, 0.55)); }
+.dlg.out { display: block; }
+.sve-dlg.out { display: flex; }
+.sv-fig-large.out { display: grid; }
+@keyframes dialog-out { from { opacity: 1; transform: none; } }
+
+/* ---- menus of the survey editor: out of their button, like those of js/ui.js (.menu in css/workspace.css) ---- */
+:is(.sve-menu, .sve-panel) { transform-origin: left top; transition: transform 0.2s var(--glide), opacity 0.13s ease-out, display 0.2s allow-discrete; }
+.sve-menu { transform-origin: left bottom; }
+:is(.sve-menu, .sve-panel)[hidden] { opacity: 0; transform: scale(0.94); pointer-events: none; }
+@starting-style { :is(.sve-menu, .sve-panel):not([hidden]) { opacity: 0; transform: scale(0.94); } }
+
+/* ---- what unfolds under its heading ---- */
+details::details-content {
+  block-size: 0; overflow: clip; opacity: 0;
+  transition: block-size 0.26s var(--glide), opacity 0.16s ease-out, content-visibility 0.26s allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto; overflow: visible; opacity: 1;                          /* visible again once it is open: rings around fields, lists */
+  transition: block-size 0.26s var(--glide), opacity 0.2s ease-out, content-visibility 0.26s allow-discrete, overflow 0s 0.26s allow-discrete;
+}
+summary::before { transition: transform 0.26s var(--glide); }
+
+/* ---- another part of the page in the same place ---- */
+:is(.sv-qs, .sv-figtab, .sv-fig-set) { animation: screen-in 0.2s ease-out; }
+/* the next section of a survey from the right, the one before from the left (survey/answer.js) */
+.sva-page.next, .sva-wait.next { animation: page-next 0.26s var(--glide); }
+.sva-page.back, .sva-wait.back { animation: page-back 0.26s var(--glide); }
+@keyframes page-next { from { opacity: 0; transform: translateX(20px); } }
+@keyframes page-back { from { opacity: 0; transform: translateX(-20px); } }
+
+/* ---- what changes by itself ---- */
+.sv-bar-fill { transition: width 0.5s var(--glide); }
+.toast { transition: opacity 0.16s ease-out, translate 0.26s var(--glide), display 0.26s allow-discrete; }
+.toast[hidden] { opacity: 0; translate: 0 14px; pointer-events: none; }
+@starting-style { .toast:not([hidden]) { opacity: 0; translate: 0 14px; } }
+/* the line about the answers so far: a new text fades in (two names, so that each change begins it anew) */
+.sva-live > span { animation: said-a 0.24s ease-out; }
+.sva-live[data-state="ok"] > span { animation-name: said-b; }
+@keyframes said-a { from { opacity: 0.25; } }
+@keyframes said-b { from { opacity: 0.25; } }
+
+/* ---- 動きを減らす ---- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  *::backdrop { transition: none !important; }
+  *::details-content { transition: none !important; }
+  :is(.dlg, .sve-dlg, .overlay, .sv-fig-large, .menu, .sve-menu, .sve-panel) { transform: none !important; }
+  .toast { translate: none !important; }
+  /* it fades instead of moving */
+  :is(.dlg, .sve-dlg, .overlay, .sv-fig-large, .menu, .sve-menu, .sve-panel, .toast) { transition: opacity 0.14s ease-out, display 0.14s allow-discrete, overlay 0.14s allow-discrete !important; }
+}

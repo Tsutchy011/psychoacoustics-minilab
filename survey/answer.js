@@ -32,7 +32,7 @@ import {
 import { liveSender } from "./live.js";
 import { keepLooking } from "../js/wait.js";
 import { breakJa } from "../js/wrap-ja.js";
-import { resultNode, answerText, fmtNum } from "../js/survey/charts.js";
+import { resultNode, answerText, fmtNum, growOn } from "../js/survey/charts.js";
 import { itemNode, setError, focusQuestion, seededOrder, hashText, datePartial, otherBlank } from "./render.js";
 import { mediaNode, stopMedia } from "./media.js";
 import { startPress } from "./press.js";
@@ -216,6 +216,7 @@ function draw(opts = {}) {
   setTitle();
   paintBanner();
   paintFooter();
+  if (S.mode !== "form") pageAt = null;
   if (S.mode === "form") drawForm(opts);
   else if (S.mode === "done") drawDone(opts);
   else drawMessage();
@@ -328,6 +329,13 @@ function findPage() {
   return path;
 }
 
+let pageAt = null;                                                     // the page on the screen (a waiting page stands before its section)
+/** " next" or " back": which way to go to the page that is drawn now; "" for the same page again (css/feel.css). */
+function turn(at) {
+  const from = pageAt;
+  pageAt = at;
+  return from == null || from === at ? "" : at > from ? " next" : " back";
+}
 function drawForm({ focus = "" } = {}) {
   const secs = sectionsOf(S.form);
   const path = findPage();
@@ -341,7 +349,7 @@ function drawForm({ focus = "" } = {}) {
     order: (q, list) => (q.shuffle ? seededOrder(list, `${S.seed}:${q.id}`) : list),
     media: m => mediaNode(m, t),
   };
-  const page = el("div", { class: "sva-page" });
+  const page = el("div", { class: "sva-page" + turn(S.page + 0.5) });
   if (!first && (sec.title || sec.desc)) {
     page.append(el("section", { class: "card sva-sec" },
       sec.title ? el("h2", { class: "ugc", id: "secTitle", tabindex: "-1", text: sec.title }) : null,
@@ -374,7 +382,7 @@ function drawWait({ focus = "" } = {}) {
   refs.part = el("p", { class: "sva-wait-part", role: "status", "aria-live": "polite", "data-testid": "wait-part" });
   refs.waitNext = el("p", { class: "lesson-wait-next", role: "status", "aria-live": "polite", "data-testid": "wait-next" },
     name ? t("sva.wait.next", { name }) : t("sva.wait.nextPage"));
-  refs.wait = el("section", { class: "card lesson-wait sva-wait", "aria-labelledby": "waitTitle", "data-testid": "survey-wait" },
+  refs.wait = el("section", { class: "card lesson-wait sva-wait" + turn(S.page), "aria-labelledby": "waitTitle", "data-testid": "survey-wait" },
     S.open ? el("div", { class: "wait-dots", "aria-hidden": "true" }, el("span"), el("span"), el("span")) : null,
     el("h2", { id: "waitTitle", tabindex: "-1", text: t(S.open ? "lesson.wait.title" : "sva.wait.over") }),
     S.open && sec.note ? el("p", { class: "lesson-wait-note ugc", "data-testid": "wait-note", text: sec.note }) : null,
@@ -999,7 +1007,12 @@ function paintResults() {
   if (S.mode !== "done" || !refs.results) return;
   const sent = PREVIEW ? S.checked : S.sent;
   const mine = parseValue(sent && sent.value) || {};
-  put(refs.results, quizCard(mine), classCard(mine));
+  const card = classCard(mine);
+  if (card) for (const box of refs.results.querySelectorAll(".sva-res")) {
+    const next = card.querySelector(`.sva-res[data-qid="${CSS.escape(box.dataset.qid)}"]`);
+    if (next) growOn(box, next);
+  }
+  put(refs.results, quizCard(mine), card);
 }
 
 /** The quiz keys this student may see: from the reply to sending, or once the teacher releases them. */

@@ -24,7 +24,7 @@ import { breakJa } from "../wrap-ja.js";
 import { palette, LIGHT, svgToPng } from "../charts.js";
 import { daysText, fileName, reportSvg } from "../report.js";
 import { resultWords } from "../result-words.js";
-import { icon, menuButton } from "../ui.js";
+import { growFrom, icon, menuButton, OUT_MS } from "../ui.js";
 import { parseValue } from "./form.js";
 import { addPageWords } from "./words.js";
 import {
@@ -676,8 +676,8 @@ export function createFigures({
       el("div", { class: "sv-fig-bigbar" }, el("div", { class: "row" }, prev, at, next), el("div", { class: "row" }, full, el("button", { type: "button", class: "btn", "data-testid": "fig-big-close", onclick: () => node2.close() }, w("c.big.close")))));
     full.hidden = typeof node2.requestFullscreen !== "function";
     function draw() {
-      const def = defs[i], R = work(def), W = wordsFor(R, def), b = stage.getBoundingClientRect(), wide = Math.max(280, b.width), zoom = between(wide / 780, 1, 2.6);
-      stage.innerHTML = figSvg(R, def, { width: wide / zoom, aspect: Math.max(0.3, b.height / wide), pal: palette(), words: W });
+      const def = defs[i], R = work(def), W = wordsFor(R, def), wide = Math.max(280, stage.clientWidth), zoom = between(wide / 780, 1, 2.6);
+      stage.innerHTML = figSvg(R, def, { width: wide / zoom, aspect: Math.max(0.3, stage.clientHeight / wide), pal: palette(), words: W });
       stage.setAttribute("aria-label", [W.title, ...W.sub, W.made || "", ...(D.made ? [] : textOf(R, def, t))].filter(Boolean).join(" "));
       put(at, w("c.big.at", { n: i + 1, all: defs.length }));
       prev.disabled = i === 0;
@@ -694,13 +694,15 @@ export function createFigures({
       removeEventListener("resize", onSize);
       large = null;
       hush();
-      node2.remove();
+      setTimeout(() => node2.remove(), OUT_MS);
       const c = defs[i] && cards.get(defs[i].id), b = c && c.node.querySelector(`[data-testid="fig-big-${defs[i].id}"]`);
       if (c) c.node.scrollIntoView({ block: "nearest" });
+      growFrom(node2, c && c.node.querySelector(".sv-fig-pic"));                  // back into the card of the figure shown last
       if (b) b.focus({ preventScroll: true });
     });
     addEventListener("resize", onSize);
     document.body.append(node2);
+    growFrom(node2, cards.has(first.id) && cards.get(first.id).node.querySelector(".sv-fig-pic"));
     node2.showModal();
     node2.focus({ preventScroll: true });
     large = { draw, close: () => node2.close() };

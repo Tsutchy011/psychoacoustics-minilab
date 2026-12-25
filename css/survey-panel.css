@@ -10,19 +10,22 @@
 /* 設問ごと | 統計の図: two pages of the results; lighter than the pages of the survey itself above them (.ws-views) */
 .sv-head > .row.between { align-items: flex-end; border-bottom: 1px solid var(--line); }
 .sv-head > .row.between > .row { padding-bottom: 0.45rem; }
-.sv-tabs { display: flex; gap: 0 1.7rem; }
+.sv-tabs { --gap: 1.2rem; position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-bottom: -1px; }
+.sv-tabs::after {                                          /* the line under the chosen one (--i: 0 or 1) */
+  content: ""; position: absolute; left: 0; bottom: 0; width: calc((100% - var(--gap)) / 2); height: 3px; border-radius: 3px 3px 0 0; background: var(--navy);
+  transform: translateX(calc((100% + var(--gap)) * var(--i, 0))); transition: transform 0.28s var(--glide);
+}
 .sv-tabs button {
-  appearance: none; margin: 0 0 -1px; padding: 0.4rem 0.15rem 0.5rem; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted);
+  appearance: none; margin: 0; padding: 0.4rem 0.4rem 0.6rem; border: 0; background: none; color: var(--muted);
   font: inherit; font-size: var(--step-2); font-weight: 700; line-height: 1.4; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 @media (hover: hover) { .sv-tabs button:hover { color: var(--ink); } }
 .sv-tabs button:is([aria-pressed="true"], :active) { color: var(--navy); }
-.sv-tabs button[aria-pressed="true"] { border-bottom-color: currentColor; }
 .sv-tabs .n { margin-left: 0.4rem; color: var(--accent); font-size: var(--step-1); font-variant-numeric: tabular-nums; }
 .sv-tabs .n:empty { display: none; }
 @media (max-width: 40rem) {
   .sv-panel { --bar: 0px; }
-  .sv-tabs { gap: 0 1.1rem; }
+  .sv-tabs { --gap: 0.5rem; }
   .sv-tabs button { font-size: var(--step-1); }
   .sv-head > .row.between { flex-wrap: nowrap; gap: 0.6rem; }
   .sv-head > .row.between .btn { min-height: 2.25rem; padding: 0.25rem 0.7rem; font-size: var(--step--1); white-space: nowrap; }
@@ -365,9 +368,9 @@ input.sv-fig-num { width: 6.5rem; }
 }
 
 /* 大きく表示: one figure on the whole window, for the projector */
-.sv-fig-large { width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--chart-bg); color: var(--ink); }
+.sv-fig-large { grid-template-rows: minmax(0, 1fr) auto; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--chart-bg); color: var(--ink); }
 .sv-fig-large:focus { outline: 0; }
-.sv-fig-large[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.sv-fig-large[open] { display: grid; }
 .sv-fig-stage { min-height: 0; overflow: hidden; }
 .sv-fig-stage svg { display: block; width: 100%; height: 100%; }
 .sv-fig-bigbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.6rem 1rem max(0.6rem, env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); background: var(--paper); }

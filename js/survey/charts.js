@@ -29,6 +29,30 @@ function bars(t, rows, n) {
   return el("div", { class: "sv-bars", role: "list" }, rows.map(r => { const b = bar(t, { ...r, n }); b.setAttribute("role", "listitem"); return b; }));
 }
 
+/**
+ * Bars that are drawn again with newer answers go on from the length they had: `next` takes the place of what is in
+ * `box`. The numbers beside them change at once. (The movement itself: .sv-bar-fill in css/feel.css.)
+ */
+export function growOn(box, next) {
+  const name = b => b.querySelector(".sv-bar-label").textContent, was = new Map([...box.querySelectorAll(".sv-bar")].map(b => [name(b), fillOf(b)]));
+  if (!was.size) return;                                   // drawn for the first time: as it is
+  for (const b of next.querySelectorAll(".sv-bar")) {
+    const fill = b.querySelector(".sv-bar-fill"), from = was.get(name(b));
+    if (!fill || !was.has(name(b)) || from === fill.style.width) continue;
+    growing.push([fill, fill.style.width]);
+    fill.style.width = from;
+  }
+  if (growing.length && !frame) frame = requestAnimationFrame(() => {
+    const all = growing.splice(0);
+    frame = 0;
+    if (all[0]) all[0][0].getBoundingClientRect();         // laid out once as they were, all of them together
+    for (const [fill, to] of all) fill.style.width = to;
+  });
+}
+const growing = [];
+let frame = 0;
+const fillOf = b => { const f = b.querySelector(".sv-bar-fill"); return f ? f.style.width : "0%"; };
+
 function statsLine(t, r) {
   const parts = [];
   if (r.mean != null) parts.push(t("sv.res.mean", { v: fmtNum(r.mean) }));

@@ -1,8 +1,7 @@
 /* The teacher's pages: the header with the two tabs, 授業・マイ教材 (js/workspace-view.js), the first steps and the band of
    the catalogue (js/home.js), menus and sheets (js/ui.js), and the bar above a material (js/item-bar.js).
-   One solid button per place: the results of what is open now, or the one way on; the others are tinted or plain. */
-
-:root { --glide: cubic-bezier(0.32, 0.72, 0, 1); }
+   One solid button per place: the results of what is open now, or the one way on; the others are tinted or plain.
+   How things move, and --glide: css/feel.css. */
 
 .ic { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .icon-btn .ic-more { width: 1.3rem; height: 1.3rem; stroke-width: 2.6; }
@@ -46,7 +45,6 @@
 @media (min-width: 52rem) { .stick .one { position: sticky; top: 0; z-index: 20; margin-block: -0.5rem; padding-block: 0.5rem; background: var(--bg); } }
 
 .screen { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; animation: screen-in 0.2s ease-out; }
-@keyframes screen-in { from { opacity: 0; } }
 
 /* ---- 授業・マイ教材 ---- */
 .ws-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; }
@@ -145,6 +143,7 @@
 /* just come to its place: the eye is led there */
 .arrived { animation: arrived 2.4s ease-out; }
 @keyframes arrived { 0%, 45% { background-color: var(--navy-soft-hover); } }
+@media (prefers-reduced-motion: reduce) { .arrived { background-color: var(--navy-soft-hover); } }        /* for as long, without the fading */
 
 .ws-foot { display: flex; flex-direction: column; gap: 0.5rem; padding-top: 0.9rem; border-top: 1px dashed var(--line); }
 
@@ -193,13 +192,8 @@
 .menu-i:focus-visible { outline-offset: -3px; }
 .menu-i:active { background: var(--navy-soft); }
 
-/* ---- sheets: a small dialog that comes up a little, and goes the same way ---- */
-.dlg.sheet { width: min(28rem, calc(100% - 32px)); border: 0; border-radius: 14px; opacity: 0; transform: translateY(14px) scale(0.98); transition: transform 0.24s var(--glide), opacity 0.16s ease-out, display 0.24s allow-discrete, overlay 0.24s allow-discrete; }
-.dlg.sheet[open] { opacity: 1; transform: none; }
-@starting-style { .dlg.sheet[open] { opacity: 0; transform: translateY(14px) scale(0.98); } }
-.dlg.sheet::backdrop { opacity: 0; transition: opacity 0.2s ease-out, display 0.24s allow-discrete, overlay 0.24s allow-discrete; }
-.dlg.sheet[open]::backdrop { opacity: 1; }
-@starting-style { .dlg.sheet[open]::backdrop { opacity: 0; } }
+/* ---- sheets: a small dialog (js/ui.js) ---- */
+.dlg.sheet { width: min(28rem, calc(100% - 32px)); border: 0; border-radius: 14px; }
 .dlg.sheet:focus { outline: none; }
 .dlg.sheet > form { gap: 0.9rem; padding: 1.2rem 1.3rem; }
 .dlg.sheet h2 { color: var(--navy); }

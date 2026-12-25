@@ -364,7 +364,7 @@ async function drawPack(root, p, ctx, at, end = false) {
           el("h2", { id: "packQrHead", class: "h-sm", text: t("share.qrHead") }),
           el("p", { class: "code-line" }, t("home.code"), " ", el("span", { class: "code", "data-testid": "pack-code", text: p })),
           el("p", { class: "hint", text: t("share.scan") }),
-          el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", onclick: () => ctx.openBig(url, title, p, null) }, t("share.big")))),
+          el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", onclick: e => ctx.openBig(url, title, p, null, e.currentTarget) }, t("share.big")))),
         el("div", { class: "stack tight" },
           el("h2", { class: "h-sm", text: t("share.linkHead") }),
           urlNode,

@@ -1,6 +1,6 @@
 // Parts that the teacher's pages share (授業・マイ教材, the catalogue, the bar above a material): icons, menus that
 // grow out of their button, and sheets (small dialogs). Plain DOM; the words come from the caller. Styles:
-// css/workspace.css.
+// css/workspace.css; how they move: css/feel.css.
 
 import { el } from "./util.js";
 import { plain } from "./wrap-ja.js";
@@ -25,7 +25,24 @@ export function icon(name, cls = "") {
 // ---------------------------------------------------------------- menus
 
 let shown = null;                         // the open menu: { btn, node }
-const GAP = 6, EDGE = 8, OUT_MS = 220;    // px from the button and from the window's edge; the way out (css)
+const GAP = 6, EDGE = 8;                  // px from the button and from the window's edge
+export const OUT_MS = 260;                // the way out of what closes (css/feel.css); then it leaves the page
+/** What fills the window grows out of the thing that was pressed (--from in css/feel.css), and goes back there. */
+export function growFrom(node, from) {
+  const b = from && from.getBoundingClientRect();
+  if (b && b.width) node.style.setProperty("--from", `${Math.round(b.left + b.width / 2)}px ${Math.round(b.top + b.height / 2)}px`);
+  else node.style.removeProperty("--from");
+}
+
+// Safari takes a <dialog> away the moment it closes: there the closed one is shown again while it goes (.out in
+// css/feel.css). It is closed for good all the same: the page behind takes presses and has the focus back.
+if (window.CSS && !CSS.supports("overlay", "auto")) new MutationObserver(list => {
+  for (const { target: d } of list) {
+    if (d.nodeName !== "DIALOG") continue;
+    d.classList.toggle("out", !d.open);
+    if (!d.open) setTimeout(() => { if (!d.open) d.classList.remove("out"); }, OUT_MS);
+  }
+}).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["open"] });
 
 /** Close the open menu. focus: give the focus back to its button. */
 export function closeMenu(focus = false) {

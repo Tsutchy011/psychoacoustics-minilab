@@ -53,6 +53,7 @@ html.sve-modal-open { overflow: hidden; }
 
 /* ---- buttons: 8 px corners; ghost buttons for the secondary actions ---- */
 .sve .btn { border-radius: var(--sve-br); }
+.sve .place .btn.pill { border-radius: 999px; }        /* the bar above a material looks the same on all of its pages */
 .sve .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
 @media (hover: hover) { .sve .btn.ghost:hover { background: var(--navy-soft); border-color: var(--navy-soft-hover); color: var(--navy); } }
 .sve .btn.quiet { border-radius: var(--sve-br); }
@@ -519,9 +520,9 @@ html.sve-modal-open { overflow: hidden; }
 .sve-dlg {
   width: min(46rem, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: min(90vh, 56rem); padding: 0; margin: auto;
   border: 0; border-radius: 14px; background: var(--paper); color: var(--ink);
-  box-shadow: 0 0 0 1px var(--sve-card-line), 0 24px 64px rgba(15, 23, 42, 0.3); overflow: hidden;
+  box-shadow: 0 0 0 1px var(--sve-card-line), 0 24px 64px rgba(15, 23, 42, 0.3); overflow: hidden; flex-direction: column;
 }
-.sve-dlg[open] { display: flex; flex-direction: column; }
+.sve-dlg[open] { display: flex; }
 .sve-dlg.sve-dlg-wide { width: min(66rem, calc(100vw - 32px)); }
 .sve-dlg::backdrop { background: rgba(15, 23, 42, 0.45); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 .sve-dlg-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.7rem 0.8rem 0.6rem 1.25rem; border-bottom: 1px solid var(--sve-card-line); }
