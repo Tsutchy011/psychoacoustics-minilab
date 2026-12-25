@@ -3,7 +3,9 @@
 // (js/demo-server.js) and the real server (server/src/index.js), so it has no DOM code.
 //
 // A form:
-//   { v: 1, title, desc, next, quiz: { on, show }, items: [item, …] }
+//   { v: 1, title, desc, next, send, quiz: { on, show }, items: [item, …] }
+//   send: "end" when the answers go to the teacher all at once, with the button at the end. Else those of a survey go
+//        while they are given, question by question; a quiz always takes whole answers (sendsLive).
 // An item is a question (TYPES) or a block (BLOCKS). Every item has an id ([a-z0-9]{1,8}).
 //   question: { id, type, title, desc, required, vis, media?, key?, …type settings }
 //   vis: "teacher" (results for the teacher only) | "live" (students see the class results
@@ -18,7 +20,9 @@
 //        waitNote: a line for them there. The answers up to it are sent on the way in, so that the teacher has them.
 // Answers (one student): { <question id>: value }, in the shapes of ANSWER below.
 // The server stores answers as one JSON string (canonical: form order, answered questions only). Answers sent on the
-// way into a section with wait begin with { ">": "<section id>" } (partOf, checkPart); the whole answers replace them.
+// way into a section with wait begin with { ">": "<section id>" } (partOf, checkPart), those sent while they are given
+// with { ">": "<section waited for, or nothing>~<number>" } (liveOf, checkLive): the newest number stays. The whole
+// answers replace both, and nothing but whole answers replaces those (receive).
 
 export const SURVEY = "survey";      // the "experiment" id of a survey session
 export const FORM_V = 1;
@@ -53,12 +57,14 @@ export const LIMITS = {
   msg: 200,
   pattern: 200,
   waitNote: 120,         // the line on the waiting page before a section
+  live: 300,             // how often one student's answers are stored while they are given
 };
 
 const ID_RE = /^[a-z0-9]{1,8}$/;
 const ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789";
 const OTHER = "~";                    // an "Other" answer is "~" + the text
-const PART = ">";                     // answers up to a section that students wait for: { ">": "<section id>", … }
+const PART = ">";                     // answers that are not whole yet (see above)
+const LIVE = /^([a-z0-9]{0,8})~([1-9]\d{0,5})$/;
 const URL_MAX = 500;
 
 export class FormError extends Error {
@@ -403,6 +409,7 @@ export function cleanForm(raw) {
   const desc = cleanBlock(raw.desc, LIMITS.desc);
   if (desc) form.desc = desc;
   if (raw.next === "submit" || (typeof raw.next === "string" && ID_RE.test(raw.next))) form.next = raw.next;
+  if (raw.send === "end") form.send = "end";
   if (!Array.isArray(raw.items)) bad("bad_form");
   if (raw.items.length > LIMITS.items) bad("too_many_items");
   const seen = new Set();
@@ -433,6 +440,8 @@ export function cleanForm(raw) {
 export const isQuestion = it => TYPES.includes(it.type);
 export const questions = form => form.items.filter(isQuestion);
 export const itemById = (form, id) => form.items.find(it => it.id === id) || null;
+/** Do the answers go to the teacher while they are given? (A quiz: never. It takes one whole answer.) */
+export const sendsLive = form => !!form && !(form.quiz && form.quiz.on) && form.send !== "end";
 
 /** The form without quiz answers and explanations (what students receive). */
 export function studentForm(form) {
@@ -548,8 +557,16 @@ export function openSection(form, opened, id, on) {
   return out;
 }
 
-/** The section where these answers stop (sent on the way into it), or "" when they are whole. */
-export const partOf = answers => (isObj(answers) && typeof answers[PART] === "string" ? answers[PART] : "");
+const markOf = answers => (isObj(answers) && typeof answers[PART] === "string" ? answers[PART] : null);
+/** The section where these answers stop (the student waits before it), or "". */
+export const partOf = answers => (markOf(answers) || "").split("~")[0];
+/** Are these all the answers of a student, sent with the button at the end? */
+export const isWhole = answers => isObj(answers) && markOf(answers) === null;
+/** Answers sent while they are given: { at: the section waited for or "", no: their number }, else null. */
+export function liveOf(answers) {
+  const m = (markOf(answers) || "").match(LIVE);
+  return m ? { at: m[1], no: Number(m[2]) } : null;
+}
 
 // ---------------------------------------------------------------- answers
 
@@ -714,15 +731,20 @@ function problem(q, a, strict) {
   return "";
 }
 
+/** Problems of answers that are not finished, rather than wrong. */
+const NOT_YET = new Set(["row_required", "pick_min", "length_min"]);
+
 /**
  * Check one student's answers against the form.
  *   strict: also run the teacher's text patterns (e-mail, URL, contains, regular expression).
  *           The server leaves these out: a pattern written by a person could take a long time.
  *   pages:  only these page indexes (for checking one page before "Next"); default: the whole path.
+ *   partial: the student is still answering. What is missing is no problem (a required question, a row of a grid, a
+ *           choice too few), and an answer that does not fit its question (words where a number belongs) is left out.
  * Returns { ok, errors: { <id>: code }, answers: cleaned object, value: JSON string to store }.
  * Answers to questions on pages the student skips are dropped.
  */
-export function checkAnswers(form, raw, { strict = false, pages = null } = {}) {
+export function checkAnswers(form, raw, { strict = false, pages = null, partial = false } = {}) {
   const src = isObj(raw) ? raw : {};
   const errors = {};
   const clean = {};
@@ -742,13 +764,14 @@ export function checkAnswers(form, raw, { strict = false, pages = null } = {}) {
       if (!isQuestion(q)) continue;
       const a = own(src, q.id) ? cleanAnswer(q, src[q.id]) : undefined;
       const checking = !check || check.has(i);
-      if (a === null) { if (checking) errors[q.id] = "bad"; continue; }
+      if (a === null) { if (checking && !partial) errors[q.id] = "bad"; continue; }
       if (a === undefined) {
-        if (q.required && checking) errors[q.id] = "required";
+        if (q.required && checking && !partial) errors[q.id] = "required";
         continue;
       }
       const p = checking ? problem(q, a, strict) : "";
-      if (p) errors[q.id] = p;
+      if (partial && p && !NOT_YET.has(p)) continue;
+      if (p && !partial) errors[q.id] = p;
       clean[q.id] = a;
     }
   }
@@ -771,6 +794,49 @@ export function checkPart(form, raw, section, { strict = false } = {}) {
   const value = JSON.stringify({ [PART]: section, ...answers });
   const errors = Object.keys(r.errors).length ? r.errors : value.length > LIMITS.answerChars ? { form: "too_long" } : {};
   return { ok: !Object.keys(errors).length, errors, answers, value };
+}
+
+/**
+ * The answers so far, sent while they are given: at = the section this student waits for, or ""; no = their number (the
+ * server keeps the newest). null when there is no such section.
+ */
+export function checkLive(form, raw, { at = "", no, strict = false }) {
+  if (at && !form.items.some(it => it.type === "section" && it.wait && it.id === at)) return null;
+  const { answers } = checkAnswers(form, raw, { strict, partial: true });
+  const value = JSON.stringify({ [PART]: `${at}~${no}`, ...answers });
+  const errors = value.length > LIMITS.answerChars ? { form: "too_long" } : {};
+  return { ok: !errors.form, errors, answers, value };
+}
+
+/**
+ * What the server does with the answers of a survey that arrive (server/src/index.js, js/demo-server.js).
+ *   value: the string that was sent. row: { value, n } stored for this device, or null. open: are answers taken?
+ * Returns one of
+ *   { store: true, gap, key }   keep them (gap: refuse them when the last ones came a few seconds ago)
+ *   { same: true, no, key }     nothing to do: what is stored is the same, newer (no: its number), or whole
+ *   { error, status, errors }
+ * key: the reply carries the right answers (a quiz that shows them on sending).
+ */
+export function receive(form, value, row = null, open = true) {
+  const refuse = (error, status, errors) => ({ error, status, ...(errors ? { errors } : {}) });
+  const answers = parseValue(value), live = liveOf(answers), part = live ? "" : partOf(answers), whole = !live && !part;
+  const once = !!(form.quiz && form.quiz.on && form.quiz.show === "submit"), key = once && whole;
+  if (row && row.value === value) return { same: true, key };       // (the first reply was lost)
+  if (!open) return refuse("closed", 409);
+  if (!answers || value.length > LIMITS.answerChars) return refuse("bad_request", 400);
+  if (live && !sendsLive(form)) return refuse("bad_answers", 400, { form: "no_partial" });
+  // shapes, lengths, numbers, required (not the teacher's patterns)
+  const c = live ? checkLive(form, answers, live) : part ? checkPart(form, answers, part) : checkAnswers(form, answers);
+  if (!c) return refuse("bad_request", 400);
+  if (!c.ok) return refuse("bad_answers", 400, c.errors);
+  if (c.value !== value) return refuse("bad_answers", 400, { form: "not_canonical" });
+  if (!row) return { store: true, gap: false, key };
+  const old = parseValue(row.value), was = liveOf(old), wasWhole = isWhole(old);
+  if (wasWhole && !whole) return { same: true, key };               // whole answers stay
+  if (wasWhole && once) return refuse("locked", 409);
+  if (live && was && was.no >= live.no) return { same: true, no: was.no, key };
+  if (live && row.n >= LIMITS.live) return refuse("too_many", 429);
+  return { store: true, gap: !live && !(whole && !wasWhole), key };  // (whole answers may follow the others at once)
 }
 
 /** Read a stored answer string (null when it is not an object). */

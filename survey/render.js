@@ -296,7 +296,7 @@ export function setError(node, msg, { keep = false } = {}) {
   const box = node && node.querySelector(".sva-err");
   if (!box) return;
   const still = keep && !msg && !box.hidden;
-  if (still) box.style.minHeight = `${box.offsetHeight}px`;
+  if (still) box.style.minHeight = `${box.getBoundingClientRect().height}px`;       // (not rounded: nothing moves at all)
   else box.style.minHeight = "";
   box.replaceChildren(...(msg ? [msg] : []));
   box.hidden = !msg && !still;

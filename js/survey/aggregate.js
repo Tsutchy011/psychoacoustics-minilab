@@ -1,7 +1,7 @@
 // Class results of a survey: counts per question (teacher's page), and the part that students may see.
 // No DOM code: the trial server and the tests use it too.
 
-import { questions, isOther, otherText, isRight, scoreOf, partOf, LIMITS } from "./form.js";
+import { questions, isOther, otherText, isRight, scoreOf, isWhole, LIMITS } from "./form.js";
 
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -98,7 +98,7 @@ export function aggregate(form, rows) {
       }
       if (r.right != null && isRight(q, v)) r.right++;
     }
-    if (form.quiz && form.quiz.on && !partOf(a)) {        // a score only once the whole quiz is sent
+    if (form.quiz && form.quiz.on && isWhole(a)) {        // a score only once the whole quiz is sent
       const s = scoreOf(form, a);
       if (s) scores.push(s.got);
     }

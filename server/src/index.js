@@ -3,7 +3,8 @@
 // It only passes anonymous result strings from students' phones to the teacher's page:
 //   teacher  POST /v1/sessions                  → creates a class handout (sid + teacher key)
 //   student  GET  /v1/sessions/{sid}            → what to show (experiment, language, form link; a survey's questions)
-//   student  POST /v1/sessions/{sid}/submit     → one result string per device (resend = replace)
+//   student  POST /v1/sessions/{sid}/submit     → one result string per device (resend = replace; the answers of a
+//                                                 survey also while they are given: js/survey/form.js receive)
 //   teacher  POST /v1/sessions/{sid}/results    → results changed since a time (polled every few seconds)
 //   teacher  POST /v1/sessions/{sid}/update | exclude | delete
 // Surveys (exp = "survey", js/survey/form.js):
@@ -22,7 +23,7 @@
 
 import { COLLECT_IDS, isResult } from "../../js/formats.js";
 import {
-  SURVEY, FormError, cleanForm, studentForm, checkAnswers, checkPart, partOf, parseValue, answerKey, LIMITS, itemById, shapeChange,
+  SURVEY, FormError, cleanForm, studentForm, receive, answerKey, LIMITS, itemById, shapeChange,
 } from "../../js/survey/form.js";
 import { PUB_MAX } from "../../js/survey/aggregate.js";
 import { PACK, PackError, cleanPack, packConfig, setWait } from "../../js/lesson-pack.js";
@@ -46,7 +47,7 @@ const KEY_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const GFORM_RE = /^[A-Za-z0-9_-]{10,120}$/;
 const ENTRY_RE = /^\d{4,12}$/;
 const DAY_MS = 86_400_000;
-const RESEND_GAP_MS = 6_000;                            // a changed value at most every 6 s per device
+const RESEND_GAP_MS = 6_000;                            // a changed value at most every 6 s per device (not answers being given)
 const DEFAULT_DAYS = 30;
 const MAX_DAYS = 90;
 const MAX_EXCLUDE = 500;
@@ -427,60 +428,39 @@ async function show(sid, env) {
   return ok({ sid: s.sid, ...view(s), form: studentForm(sv.form), pub_at: sv.pub_at, opened: sv.opened });
 }
 
-async function submit(sid, body, env) {
+async function submit(sid, body, env, again = 0) {
   const now = Date.now();
   const { device, value } = body;
   if (typeof device !== "string" || !DEVICE_RE.test(device) || typeof value !== "string") BAD();
   const s = await loadSession(env, sid, now);
   const survey = s.exp === SURVEY ? await loadSurvey(env, sid) : null;
-  // Answers up to a section that students wait for (js/survey/form.js checkPart), or whole ones
-  const part = survey ? partOf(parseValue(value)) : "";
-  // A quiz that shows its answers on sending takes one whole answer per device.
-  const once = !!(survey && survey.form.quiz && survey.form.quiz.on && survey.form.quiz.show === "submit");
-  const extra = once && !part ? { key: answerKey(survey.form) } : {};
-
   const row = await env.DB.prepare("SELECT value, n, updated_at FROM submissions WHERE sid = ? AND device = ?")
     .bind(sid, device).first();
-  const wasPart = !!(survey && row && partOf(parseValue(row.value)));
   // The same value again (e.g. the first reply was lost): already stored, nothing to do.
-  if (row && row.value === value) return ok({ n: row.n, same: true, ...extra });
-  if (!s.open) fail(409, "closed");
-  if (survey) {
-    if (value.length > LIMITS.answerChars) BAD();
-    const answers = parseValue(value);
-    if (!answers) BAD();
-    // shapes, lengths, numbers, required (not the teacher's patterns)
-    const c = part ? checkPart(survey.form, answers, part) : checkAnswers(survey.form, answers);
-    if (!c) BAD();
-    if (!c.ok) fail(400, "bad_answers", { errors: c.errors });
-    if (c.value !== value) fail(400, "bad_answers", { errors: { form: "not_canonical" } });
-    // Whole answers stay: a part that arrives late does not take their place.
-    if (row && part && !wasPart) return ok({ n: row.n, same: true });
-    if (row && once && !wasPart) fail(409, "locked");
-  } else if (!isResult(s.exp, value)) BAD();
+  const d = survey ? receive(survey.form, value, row, !!s.open)
+    : row && row.value === value ? { same: true }
+    : !s.open ? { error: "closed", status: 409 }
+    : isResult(s.exp, value) ? { store: true, gap: true } : { error: "bad_request", status: 400 };
+  if (d.error) fail(d.status, d.error, d.errors ? { errors: d.errors } : undefined);
+  const extra = d.key ? { key: answerKey(survey.form) } : {};
+  if (d.same) return ok({ n: row.n, same: true, ...(d.no ? { no: d.no } : {}), ...extra });
 
+  // Two requests of one phone can be in here at the same time: the one that comes second looks again.
+  const lookAgain = () => (again < 3 ? submit(sid, body, env, again + 1) : fail(429, "too_fast"));
   if (row) {
-    // (Whole answers may follow a part at once: the last section can be short.)
-    if (now - row.updated_at < RESEND_GAP_MS && !(wasPart && !part)) fail(429, "too_fast");
-    await env.DB.prepare("UPDATE submissions SET value = ?, n = n + 1, updated_at = ? WHERE sid = ? AND device = ?")
-      .bind(value, now, sid, device).run();
-    return ok({ n: row.n + 1, ...extra });
+    if (d.gap && now - row.updated_at < RESEND_GAP_MS) fail(429, "too_fast");
+    const r = await env.DB.prepare("UPDATE submissions SET value = ?, n = n + 1, updated_at = ? WHERE sid = ? AND device = ? AND value = ?")
+      .bind(value, now, sid, device, row.value).run();
+    return r.meta.changes === 1 ? ok({ n: row.n + 1, ...extra }) : lookAgain();
   }
-
   if (s.devices >= limitOf(env, "MAX_DEVICES", 500)) fail(507, "full");
   const ins = await env.DB
     .prepare("INSERT INTO submissions (sid, device, value, omit, n, updated_at) VALUES (?, ?, ?, 0, 1, ?)"
       + " ON CONFLICT(sid, device) DO NOTHING")
     .bind(sid, device, value, now).run();
-  if (ins.meta.changes === 1) {
-    await env.DB.prepare("UPDATE sessions SET devices = devices + 1 WHERE sid = ?").bind(sid).run();
-    return ok({ n: 1, ...extra });
-  }
-  // Another request from the same device got in first.
-  const again = await env.DB.prepare("SELECT value, n FROM submissions WHERE sid = ? AND device = ?")
-    .bind(sid, device).first();
-  if (again && again.value === value) return ok({ n: again.n, same: true, ...extra });
-  fail(429, "too_fast");
+  if (ins.meta.changes !== 1) return lookAgain();
+  await env.DB.prepare("UPDATE sessions SET devices = devices + 1 WHERE sid = ?").bind(sid).run();
+  return ok({ n: 1, ...extra });
 }
 
 async function results(sid, body, env) {

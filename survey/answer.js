@@ -7,9 +7,14 @@
 // teacher lets students see. Those are fetched only while this page is on screen, every 5 s while they change and
 // every 15–30 s when quiet, and no longer once the survey is closed: this keeps the server within its free daily
 // request limit.
-// Before a section with `wait` (js/survey/form.js) the button reads 送信して次へ: the answers so far go to the teacher,
-// and this page waits (「しばらくお待ちください」) until the teacher opens that section on the results page.
-// Kept in this browser: pc.survey.ans.<code> (answers being written; .preview for the preview),
+// The answers of a survey reach the teacher while they are given, question by question (live.js); the button at the end
+// says that they are whole. Those of a quiz, and of a survey set to be sent all at once (form.send "end"), go with the
+// button only.
+// Before a section with `wait` (js/survey/form.js) this page waits (「しばらくお待ちください」) until the teacher opens that
+// section on the results page. The answers so far are with the teacher then (where they go with the button, it reads
+// 送信して次へ).
+// Kept in this browser: pc.survey.ans.<code> (answers being written, and which of them the teacher has; .preview for the
+// preview),
 // pc.survey.sent.<code> ({ value, at, key? }: what was sent, when, and the quiz key if it came back),
 // pc.dev.<code> (this device's anonymous id, also the seed of shuffled options) and pc.pending (answers not sent
 // yet; the same list as js/exp-client.js). sessionStorage pc.survey.form.<code>: the questions, so that a reload
@@ -21,9 +26,10 @@ import { api, DEMO, HOME, retryable } from "../js/api.js";
 import { joinClass, hideHomeLink, inSample, sampleStep } from "../js/exp-client.js";
 import { addSurveyWords, addPageWords } from "../js/survey/words.js";
 import {
-  SURVEY, FormError, cleanForm, sectionsOf, pathOf, shownQuestions, checkAnswers, checkPart, scoreOf, parseValue,
-  questions, isQuestion, itemById, answerKey, waitsOf, heldAt, LIMITS,
+  SURVEY, FormError, cleanForm, sectionsOf, pathOf, shownQuestions, checkAnswers, checkPart, checkLive, sendsLive, scoreOf,
+  parseValue, questions, isQuestion, itemById, answerKey, waitsOf, heldAt, LIMITS,
 } from "../js/survey/form.js";
+import { liveSender } from "./live.js";
 import { keepLooking } from "../js/wait.js";
 import { breakJa } from "../js/wrap-ja.js";
 import { resultNode, answerText, fmtNum } from "../js/survey/charts.js";
@@ -70,6 +76,8 @@ const S = {
   opened: {},          // the sections the teacher has opened: { <section id>: 1 } (in the preview: gone past)
   hold: -1,            // the page this student waits for now, or -1
   part: "",            // the answers sent on the way to it: "" | sending | sent | waiting | bad | full
+  writing: null,       // { id, before }: the question whose text box is being written in, and its answer before that
+  no: 0, there: "",    // the number of the last answers sent while they are given; which the teacher has ("": not known)
   editing: false,      // changing answers that were sent
   checked: null,       // preview: { value, at } after a check that passed
   pub: null, pubAt: 0, gone: false,   // the class results students may see (api.view)
@@ -78,6 +86,7 @@ const S = {
 let nodes = new Map();   // question id → its element on the page now
 let refs = {};           // parts painted again without drawing the whole page
 let sending = false;
+let live = null;         // sends the answers while they are given (live.js), where they go that way
 
 const ansKey = () => "pc.survey.ans." + (SAMPLE ? "sample" : PREVIEW ? "preview" : S.sid);
 const sentKey = () => "pc.survey.sent." + S.sid;
@@ -119,6 +128,8 @@ function restore() {
   if (!isObj(rec) || !isObj(rec.a)) return false;
   S.answers = rec.f === S.fp ? { ...rec.a } : dropStale(S.form, rec.a);
   S.page = Number.isInteger(rec.p) && rec.p >= 0 ? rec.p : 0;
+  S.no = Number.isInteger(rec.n) && rec.n > 0 ? rec.n : 0;
+  S.there = typeof rec.h === "string" ? rec.h : "";
   return true;
 }
 
@@ -127,7 +138,7 @@ function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 3
 function saveNow() {
   clearTimeout(saveTimer);
   if (!S.form || !(PREVIEW || S.sid)) return;
-  store.set(ansKey(), { a: S.answers, p: S.page, f: S.fp, at: Date.now() });
+  store.set(ansKey(), { a: S.answers, p: S.page, f: S.fp, at: Date.now(), ...(S.no ? { n: S.no, h: S.there } : {}) });
 }
 
 function loadClass(c) {
@@ -164,6 +175,8 @@ function loadClass(c) {
     const same = checkAnswers(S.form, S.answers).value === S.sent.value;
     S.mode = !S.open || same || onceQuiz() ? "done" : "form";
   } else S.mode = S.open ? "form" : "closed";
+  if (S.mode === "form") findPage();
+  setupLive();
 }
 
 function loadPreview() {
@@ -189,7 +202,8 @@ function loadPreview() {
     S.checked = sent;
     S.answers = parseValue(sent.value) || {};
     S.mode = "done";
-  }
+  } else findPage();
+  setupLive();
 }
 
 // ---------------------------------------------------------------- drawing
@@ -219,13 +233,15 @@ function paintBanner() {
   const on = !PREVIEW && !!S.form && S.mode === "form" && !S.lesson;
   b.hidden = !on;
   if (!on) return;
-  const title = S.info && S.info.config && S.info.config.title;
-  b.textContent = title && title !== S.form.title ? t("sva.cls.bannerTitle", { title }) : t("sva.cls.banner");
+  const title = S.info && S.info.config && S.info.config.title, named = title && title !== S.form.title;
+  b.textContent = t("sva.cls.banner" + (named ? "Title" : ""), { title }) + (lang() === "ja" ? "" : " ")
+    + t(S.sent ? "sva.cls.howSent" : goesLive() ? "sva.cls.howLive" : "sva.cls.how");
 }
 
-/** The footer says when answers leave this browser: with waiting pages, also on the way into one. */
+/** The footer says when answers leave this browser: as they are given, or with the button (with waiting pages, also on
+ *  the way into one). */
 function paintFooter() {
-  const p = $("footer.site p[data-i18n]"), key = S.form && waitsOf(S.form).length ? "sva.footerWait" : "sva.footer";
+  const p = $("footer.site p[data-i18n]"), key = goesLive() ? "sva.footerLive" : S.form && waitsOf(S.form).length ? "sva.footerWait" : "sva.footer";
   if (!p || p.dataset.i18n === key) return;
   p.dataset.i18n = key;
   p.textContent = t(key);
@@ -266,7 +282,7 @@ function drawMessage() {
   else if (m === "closed") {
     title = S.form.title || t("sva.untitled");
     ugc = !!S.form.title;
-    text = t("sva.closed");
+    text = t("sva.closed") + (S.there && goesLive() ? (lang() === "ja" ? "" : " ") + t("sva.closedLive") : "");
   }
   put(app, el("section", { class: "card sva-msg" },
     el("h1", { class: ugc ? "ugc" : null, text: title }),
@@ -285,6 +301,8 @@ function headCard(first) {
   if (f.desc) card.append(el("p", { class: "sva-desc ugc", text: f.desc }));
   if (questions(f).some(q => q.required)) card.append(el("p", { class: "hint" }, el("span", { class: "sva-req", text: "*" }), " " + t("sva.reqNote")));
   if (f.quiz.on) card.append(el("p", { class: "sva-quiznote", text: t(f.quiz.show === "submit" ? "sva.quiz.noteSubmit" : "sva.quiz.noteTeacher") }));
+  // How the answers are sent stands in the notice at the top; where there is none (授業パック, the preview), here.
+  if (livePage() && $("#classBanner").hidden) card.append(el("p", { class: "hint", "data-testid": "live-note", text: t("sva.live.note") }));
   return card;
 }
 
@@ -301,12 +319,19 @@ function formNotes() {
   return list.length ? el("div", { class: "sva-notes" }, list) : null;
 }
 
-function drawForm({ focus = "" } = {}) {
-  const secs = sectionsOf(S.form);
+/** The page this student is on: on the way through the answers so far, and not past a section that is not open yet. */
+function findPage() {
   const path = currentPath();
   if (!path.includes(S.page)) S.page = path[0];
   S.hold = S.sent ? -1 : heldAt(S.form, path, S.page, S.opened);       // (changing sent answers: this way was open before)
-  if (S.hold >= 0) { S.page = S.hold; drawWait({ focus }); return; }
+  if (S.hold >= 0) S.page = S.hold;
+  return path;
+}
+
+function drawForm({ focus = "" } = {}) {
+  const secs = sectionsOf(S.form);
+  const path = findPage();
+  if (S.hold >= 0) { drawWait({ focus }); return; }
   const sec = secs[S.page];
   const first = S.page === path[0];
   const ctx = {
@@ -331,11 +356,13 @@ function drawForm({ focus = "" } = {}) {
     if (isQuestion(it)) nodes.set(it.id, node);
     page.append(node);
   }
-  put(app, headCard(first), formNotes(), page, navBar());
+  put(app, headCard(first), formNotes(), page, liveLine(), navBar());
   for (const [id, node] of nodes) if (S.errors[id]) setError(node, errorText(id));
   paintSummary();
   paintConfirm();
   paintStatus();
+  paintLive();
+  if (live) live.change();                                             // (no longer waiting for the section: said, too)
   if (focus === "page") toPageTop();
   else if (focus === "error") toFirstError();
 }
@@ -366,7 +393,8 @@ function drawWait({ focus = "" } = {}) {
 /** Did the answers so far reach the teacher? */
 function paintPart() {
   if (!refs.part) return;
-  const key = { sending: "sva.wait.sending", sent: "sva.wait.sent", waiting: "sva.wait.retry", bad: "sva.status.bad", full: "sva.status.full" }[S.part] || "";
+  if (livePage()) S.part = AS_PREVIEW ? "" : { going: "sending", ok: "sent", waiting: "waiting", full: "full", off: "off" }[live.state] || "";
+  const key = { sending: "sva.wait.sending", sent: "sva.wait.sent", waiting: "sva.wait.retry", bad: "sva.status.bad", full: "sva.status.full", off: "sva.live.off" }[S.part] || "";
   refs.part.className = "sva-wait-part" + (S.part === "sent" ? " ok" : S.part === "waiting" ? " warn" : key && S.part !== "sending" ? " err" : "");
   refs.part.textContent = key ? t(key) : "";
 }
@@ -404,7 +432,7 @@ function paintNav() {
   }
   refs.next.dataset.act = last ? "send" : "next";
   refs.next.textContent = !last ? t(sendsPart(path[pos + 1]) ? "sva.nextSend" : "sva.next")
-    : busy ? t("send.sending") : !PREVIEW && S.sent ? t("sva.resend") : t("sva.send");
+    : busy ? t("send.sending") : !PREVIEW && S.sent ? t("sva.resend") : t(livePage() ? "sva.sendDone" : "sva.send");
   refs.next.disabled = busy;
 }
 
@@ -450,7 +478,7 @@ function paintSummary({ keep = false } = {}) {
   if (n) parts.push(t("sv.err.some", { n }));
   if (S.errors.form) parts.push(S.errors.form === "too_long" ? t("sv.err.form") : t("sv.err.bad"));
   if (parts.length) refs.summary.style.height = "";
-  else if (keep && refs.summary.textContent) refs.summary.style.height = `${refs.summary.offsetHeight}px`;
+  else if (keep && refs.summary.textContent) refs.summary.style.height = `${refs.summary.getBoundingClientRect().height}px`;
   refs.summary.classList.toggle("done", keep && !parts.length);
   refs.summary.textContent = parts.join(lang() === "ja" ? "" : " ");   // no space after 。
 }
@@ -494,6 +522,9 @@ function currentPath() {
 
 function onAnswer(id, value) {
   const none = value === undefined || value === null || value === "" || (Array.isArray(value) && !value.length);
+  // (An iPhone leaves the cursor in a text box when a choice of another question is tapped: that text is done with.)
+  if (!inTextBox(document.activeElement, id)) S.writing = null;
+  else if (!S.writing || S.writing.id !== id) S.writing = { id, before: S.answers[id] };
   if (none) delete S.answers[id];
   else S.answers[id] = value;
   saveSoon();
@@ -505,7 +536,11 @@ function onAnswer(id, value) {
   }
   if (S.confirm) { S.confirm = false; paintConfirm(); }
   if (S.sendState === "bad" || S.sendState === "large") S.sendState = "idle";
+  notWhole();
   paintStatus();
+  goLive();
+  if (live) live.change();
+  paintLive();
 }
 
 /** Check some pages (null: every page on the way), with the teacher's own patterns as well. */
@@ -579,10 +614,12 @@ async function goNext() {
   S.page = next;
   S.errors = {};
   S.confirm = false;
+  S.writing = null;
   saveNow();
   S.part = "";
   sendPart();
   draw({ focus: "page" });
+  if (livePage()) { live.now(); paintPart(); }
   if (S.hold >= 0 && !PREVIEW) startWait();
 }
 
@@ -593,16 +630,19 @@ function goBack() {
   S.page = path[i - 1];
   S.errors = {};
   S.confirm = false;
+  S.writing = null;
   saveNow();
   draw({ focus: "page" });
+  if (livePage()) live.change();
 }
 
 const bodyBytes = value => new TextEncoder().encode(JSON.stringify({ device: S.device || "x".repeat(16), value })).length;
 
 // ---------------------------------------------------------------- waiting before a section
 
-/** Are the answers so far sent on the way to this page? (Not when they were all sent already: those stay.) */
-const sendsPart = page => page != null && !S.sent && sectionsOf(S.form)[page].wait;
+/** Are the answers so far sent on the way to this page? (Not when they were all sent already: those stay. Nor when they
+ *  go to the teacher as they are given.) */
+const sendsPart = page => page != null && !S.sent && !goesLive() && sectionsOf(S.form)[page].wait;
 
 let partNo = 0, partGoing = null;       // the newest try, and the request on its way
 /** Send the answers up to the page this student goes to. The whole answers at the end take their place. */
@@ -639,7 +679,7 @@ function startWait() {
 
 /** One look: has the teacher opened the section (or closed the survey)? */
 async function lookOpen() {
-  if (S.part === "waiting") sendPart();
+  if (S.part === "waiting") { sendPart(); if (live) live.wake(); }
   let r;
   try { r = await api.view(S.sid, NO_PUB); } catch (e) {
     if (e && e.code === "not_found") { S.mode = "gone"; draw(); }
@@ -652,7 +692,7 @@ async function lookOpen() {
     Object.assign(S.info, { open, opened });
     if (!S.offline) writeCache(S.info);
   }
-  if (turned) { draw(); if (open) sendPart(); return; }
+  if (turned) { draw(); if (open) { sendPart(); if (live) live.wake(); } return; }
   if (!open || heldAt(S.form, currentPath(), S.page, opened) >= 0) return;
   // Open: say so for a moment, then go on (at once for a student who has only just arrived).
   if (Date.now() - arrived < 1500) { draw({ focus: "page" }); return; }
@@ -666,6 +706,7 @@ const watch = keepLooking(() => !PREVIEW && S.mode === "form" && S.hold >= 0, lo
 async function goSend({ confirmed = false } = {}) {
   if (sending) return;
   await settle();
+  S.writing = null;
   const r = check(null);
   if (!r.ok) { showErrors(r.errors); return; }
   if (bodyBytes(r.value) > SUBMIT_BYTES) { showErrors({ form: "too_long" }); return; }
@@ -690,6 +731,97 @@ async function goSend({ confirmed = false } = {}) {
   send(r.value);
 }
 
+// ---------------------------------------------------------------- answers that go while they are given (live.js)
+
+/** Do the answers of this survey reach the teacher question by question? */
+const goesLive = () => sendsLive(S.form);
+/** … and those on this page now? (Not while answers that were sent are being changed: those stay until they are sent again.) */
+const livePage = () => goesLive() && !!live && S.mode === "form" && !(PREVIEW ? S.checked : S.sent);
+
+/** Is something being typed here, in this question? It goes to the teacher when the box is left. (Not a date or a time that
+ *  is picked; a year that is typed is 0002, 0020 and 0202 before it is 2026.) */
+function inTextBox(e, id) {
+  const node = nodes.get(id);
+  if (!e || !node || !node.contains(e)) return false;
+  return e.tagName === "TEXTAREA" || (e.tagName === "INPUT" && !/^(?:radio|checkbox|range|button|time)$/.test(e.type) && (e.type !== "date" || /^0/.test(e.value)));
+}
+
+/** The answers as they go to the teacher now, without the text that is still being written. */
+function soFar(no = 1) {
+  const a = { ...S.answers }, w = S.writing;
+  if (w && w.before === undefined) delete a[w.id];
+  else if (w) a[w.id] = w.before;
+  return checkLive(S.form, a, { at: S.hold >= 0 ? sectionsOf(S.form)[S.hold].id : "", no, strict: true });
+}
+
+function setupLive() {
+  if (live) live.stop();
+  live = null;
+  if (!goesLive()) return;
+  let last = "";
+  const stands = c => `${c.value.length}:${hashText(c.value).toString(36)}`;
+  const none = stands(checkLive(S.form, {}, { no: 1 }));
+  live = liveSender({
+    // Too long to send: nothing new (the button at the end says it).
+    read: () => { const c = soFar(); if (c.ok && bodyBytes(c.value) <= SUBMIT_BYTES) last = stands(c); return last || none; },
+    post: async () => {
+      const c = soFar(++S.no);
+      saveNow();
+      if (PREVIEW) { await sleep(350); return null; }
+      return api.submit(S.sid, S.device, c.value, { keepalive: true, timeout: 8000 });
+    },
+    passed: no => { S.no = Math.max(S.no, no); },
+    kept: text => { S.there = text || ""; saveSoon(); },
+    done: S.there || (S.no ? null : none),                              // (sent before, but no reply came: not known)
+    none,
+    lost: retryable,
+    say: () => { paintLive(); paintPart(); },
+  });
+  goLive();
+}
+/** Answers are taken this way from here on (also again, when the whole answers did not arrive and are changed). */
+function goLive() { if (livePage() && !sending) live.start(); }
+/** Changed while the whole answers wait for the connection: they go as answers so far again, until the button is pressed. */
+function notWhole() {
+  if (S.sendState !== "waiting" || !livePage() || sending) return;
+  unqueue();
+  S.sendState = "idle";
+}
+
+const LIVE_BAD = new Set(["waiting", "closed", "gone", "full", "off"]);
+/** What has become of the answers given so far. It stays at the bottom of the screen while the page is longer. */
+function liveLine() {
+  if (!livePage()) return null;
+  refs.live = el("p", { class: "sva-live", "data-testid": "live-state" }, el("span"));
+  // Read out once, and when something is wrong; not after every answer
+  refs.liveSay = el("p", { class: "sr-only", role: "status", "aria-live": "polite" });
+  return [refs.live, refs.liveSay];
+}
+let liveSaid = "";
+function paintLive() {
+  if (!refs.live) return;
+  const state = LIVE_BAD.has(live.state) ? live.state : S.writing ? "writing" : live.state || "";
+  refs.live.hidden = sending || !livePage() || S.sendState !== "idle";      // (the button's own news stands under it)
+  if (refs.live.dataset.state !== state) {
+    refs.live.dataset.state = state;
+    const text = state ? t("sva.live." + state) : "";                    // (nothing given yet: the notice says it all)
+    refs.live.firstChild.textContent = AS_PREVIEW && state ? t("sva.live.preview", { text }) : text;
+  }
+  if ((state === "ok" || LIVE_BAD.has(state)) && state !== liveSaid) { liveSaid = state; refs.liveSay.textContent = refs.live.textContent; }
+}
+
+// Leaving a text box: what is in it goes. (Not on the way to another box of the same question: hours, minutes, seconds.)
+app.addEventListener("focusout", e => {
+  const w = S.writing;
+  if (!w || inTextBox(e.relatedTarget, w.id)) return;
+  setTimeout(() => {                                                    // (the last kana arrive after this event)
+    if (S.writing !== w) return;
+    S.writing = null;
+    if (live) live.change();
+    paintLive();
+  }, 0);
+});
+
 // ---------------------------------------------------------------- sending (as sendBox in js/exp-client.js)
 
 function queue(value) {
@@ -705,8 +837,10 @@ function unqueue() {
 async function send(value) {
   if (sending || !S.sid) return;
   sending = true;
+  if (live) live.stop();                                           // the whole answers replace what went before
   S.sendState = "sending";
   paintStatus();
+  paintLive();
   queue(value);
   partNo++;                                                        // no more tries of the answers up to a section,
   if (partGoing) await partGoing.catch(() => { /* its page said so */ });   // and the last one lands first
@@ -764,7 +898,9 @@ async function send(value) {
     return;
   }
   S.sendState = state;
+  if (checkAnswers(S.form, S.answers).value !== value) { notWhole(); goLive(); }       // changed meanwhile
   paintStatus();
+  paintLive();
   if (serverErrors) showErrors(serverErrors);
 }
 
@@ -1057,15 +1193,23 @@ addEventListener("langchange", () => {
   if (SAMPLE && S.form) { S.form = cleanForm(S.lesson.form()); S.fp = fingerprint(S.form); }
   draw();
 });
-addEventListener("online", flush);
-addEventListener("pagehide", saveNow);
+/** The page is being left, or another one is looked at: the answers so far go at once, a text that was being written too. */
+function leave() {
+  saveNow();
+  if (!live || !livePage()) return;
+  if (!composing) S.writing = null;
+  live.leave();
+}
+addEventListener("online", () => { flush(); if (live) live.wake(); });
+addEventListener("pagehide", leave);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     clearTimeout(poll.timer);
-    saveNow();
+    leave();
     return;
   }
   flush();
+  if (live) live.wake();
   if (!poll.on) return;
   if (poll.stopped) {
     // Stopped after closing: one look on coming back (the teacher may have opened more results since).

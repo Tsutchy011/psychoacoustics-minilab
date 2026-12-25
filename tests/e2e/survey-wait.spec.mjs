@@ -8,8 +8,10 @@ const plainText = locator => locator.evaluate(n => n.textContent.replace(/[\u200
 const byId = (page, id) => page.locator(`[data-testid=${id}]`);
 
 const opt = (...labels) => labels.map((label, i) => ({ id: "o" + i, label }));
+// Sent with the button only (`send`), so the way into a waiting page sends the answers up to it. Those of other surveys
+// are with the teacher by then: survey-live.spec.mjs.
 const FORM = {
-  title: "第11回 聞き取り", quiz: { on: false },
+  title: "第11回 聞き取り", quiz: { on: false }, send: "end",
   items: [
     { id: "q1", type: "radio", title: "1つめの音は、どう聞こえましたか。", required: true, vis: "live", options: opt("1つの流れ", "2つの流れ") },
     { id: "s2", type: "section", title: "2つめの音", wait: true, waitNote: "スライドの説明を聞いてから進みます。" },
@@ -189,7 +191,7 @@ test("the editor: a switch between the sections, a line for the students, undo, 
   const [view] = await Promise.all([context.waitForEvent("page"), byId(page, "preview-top").click()]);
   view.on("request", r => { if (/\/v1\//.test(r.url())) asked.push(r.url()); });
   await expect(view.locator(".sva-q")).toHaveCount(1);
-  expect(await plainText(next(view))).toBe("送信して次へ");
+  expect(await plainText(next(view))).toBe("次へ");
   await next(view).click();
   await expect(byId(view, "survey-wait")).toBeVisible();
   expect(await plainText(byId(view, "wait-note"))).toBe("スライドの説明を聞いてから進みます。");

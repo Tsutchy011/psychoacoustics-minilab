@@ -105,7 +105,7 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 | --- | --- | --- | --- |
 | `POST /v1/sessions` | teacher | `{exp, config?, days?}` | 201 `{sid, key, exp, config, open, expires_at}` |
 | `GET /v1/sessions/{sid}` | student | – | `{sid, exp, config, open, expires_at}` |
-| `POST /v1/sessions/{sid}/submit` | student | `{device, value}` | `{n, same?}` |
+| `POST /v1/sessions/{sid}/submit` | student | `{device, value}` | `{n, same?, no?}` |
 | `POST /v1/sessions/{sid}/results` | teacher | `{key, since?}` | `{now, exp, config, open, expires_at, devices, items:[{device, value, omit, n, updated_at}]}` |
 | `POST /v1/sessions/{sid}/update` | teacher | `{key, config?, open?, days?, pack?, wait?}` | `{config, open, expires_at}` |
 | `POST /v1/sessions/{sid}/exclude` | teacher | `{key, devices:[…], omit}` | `{changed}` |
@@ -129,7 +129,8 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 - `config` is cleaned by the server: `title` (≤ 80 characters), `lang` (`ja` or `en`),
   `link` `{mode: "none"}`, `{mode: "gform", form, entry}` or `{mode: "page", url (https only), label?}`.
 - `sid`: 7 characters from `23456789abcdefghjkmnpqrstuvwxyz`. `key`: 22 characters (128 random bits).
-- Sending the same value again is accepted without writing. A device may change its value every 6 seconds at most.
+- Sending the same value again is accepted without writing. A device may change its value every 6 seconds at most
+  (survey answers that are still being given: see below).
 - Bodies are limited to 2 KB (an `update` that carries a `pack`: 16 KB), so one `exclude` call carries up to about
   100 device ids.
 - Errors: 400 `bad_request`, 403 `bad_key`, 404 `not_found` (also expired), 409 `closed`,
@@ -146,6 +147,14 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
   (not the teacher's text patterns), and answers 400 `bad_answers` with `errors` (`{<id>: code}`).
   A quiz with `quiz.show: "submit"` takes one answer per device (a different one: 409 `locked`)
   and returns its answers as `key`.
+- A survey's answers also arrive while they are given: `value` is then what `checkLive(form, answers, {at, no}).value`
+  makes, `{">": "<section waited for, or nothing>~<number>", …}` with the questions answered so far (nothing is required
+  yet; an answer that does not fit its question is left out). The server keeps the snapshot with the highest number: an
+  older one that arrives late changes nothing (`same: true`, with `no`, the number of the one kept). There is no
+  6-second gap for these, and at most 300 are stored per device (then 429 `too_many`). Whole answers take their place at
+  once and stay. Quizzes, and forms with `send: "end"`, take whole answers only (400 `bad_answers`, `{"form":
+  "no_partial"}`). All of these rules are `receive` in `js/survey/form.js`; the students' page sends with
+  `survey/live.js` (one request at a time, 2 seconds apart).
 - A section with `wait` in the form is one that students wait for. On the way into it their page sends the answers so
   far: `value` is then what `checkPart(form, answers, <section id>).value` makes, `{">": "<section id>", …}` with only
   the pages before that section. Whole answers take the place of such a part at once (without the 6 seconds, and also

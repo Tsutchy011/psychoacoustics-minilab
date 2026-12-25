@@ -1,0 +1,230 @@
+// Answers that reach the teacher while they are given (survey/live.js), in real browsers: question by question on the
+// students' page (survey/answer.js), without the button at the end, which says that they are whole. When they are sent,
+// to the second: server/test/survey-live.test.mjs, with a clock of its own.   npm run test:e2e
+import { test, expect } from "@playwright/test";
+
+// Text as read: the joins that js/wrap-ja.js puts between Japanese phrases (U+200B, U+2060) left out
+const plainText = locator => locator.evaluate(n => n.textContent.replace(/[\u200b\u2060]/g, "").trim());
+const byId = (page, id) => page.locator(`[data-testid=${id}]`);
+
+const opt = (...labels) => labels.map((label, i) => ({ id: "o" + i, label }));
+const FORM = {
+  title: "第13回 ふりかえり", quiz: { on: false },
+  items: [
+    { id: "q1", type: "radio", title: "内容は理解できましたか。", required: true, vis: "teacher", options: opt("よくわかった", "少しわかった", "わからなかった") },
+    { id: "q2", type: "checkbox", title: "聞こえた音をすべて選んでください。", vis: "teacher", options: opt("足音", "時計", "雨"), other: true },
+    { id: "q3", type: "short", title: "今日の言葉を1つ書いてください。", required: true, vis: "teacher" },
+    { id: "s2", type: "section", title: "感想" },
+    { id: "q4", type: "paragraph", title: "質問があれば書いてください。", vis: "teacher" },
+    { id: "q5", type: "short", title: "聞こえた回数", vis: "teacher", valid: { kind: "number", min: 0 } },
+  ],
+};
+
+/** A survey on the local server (never the public one). Its key stays in the test: it is not printed. */
+async function handOut(page, baseURL, form = FORM) {
+  const res = await page.request.post(new URL("v1/sessions", baseURL).href, {
+    headers: { "Content-Type": "text/plain;charset=UTF-8" },
+    data: JSON.stringify({ exp: "survey", days: 1, config: { title: "第13回", lang: "ja", link: { mode: "none" } }, form }),
+  });
+  expect(res.ok()).toBe(true);
+  return res.json();
+}
+const post = (page, baseURL, path, data) => page.request.post(new URL(path, baseURL).href, { headers: { "Content-Type": "text/plain" }, data: JSON.stringify(data) });
+/** What the teacher's page would get: the answers of each student, with the mark of those that are not whole apart. */
+async function atTeacher(page, baseURL, sv) {
+  const res = await post(page, baseURL, `v1/sessions/${sv.sid}/results`, { key: sv.key, since: 0 });
+  return (await res.json()).items.map(i => { const { ">": mark, ...answers } = JSON.parse(i.value); return { mark: mark || "", answers }; });
+}
+/** The answers sent from this page, in order. */
+function watchSent(page) {
+  const sent = [];
+  page.on("request", r => { if (/\/submit$/.test(r.url())) sent.push(JSON.parse(JSON.parse(r.postData()).value)); });
+  return sent;
+}
+const q = (page, id) => page.locator(`.sva-q[data-qid="${id}"]`);
+const choose = (page, id, i) => q(page, id).locator("label").nth(i).click();
+const next = page => page.locator(".sva-next");
+const state = page => byId(page, "live-state");
+const says = (page, s) => expect.poll(() => plainText(state(page))).toBe(s);
+
+test("question by question: the teacher has each answer within seconds, and the button says when they are whole", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL), sent = watchSent(page);
+  await page.goto(`survey/?s=${sv.sid}`);
+  await expect(state(page)).toBeHidden();                                       // nothing to say yet
+  const banner = await plainText(page.locator("#classBanner"));
+  expect(banner).toBe("「第13回」のアンケートです。1問答えるたびに、教員の集計画面へ反映されます。最後に［回答を送信（完了）］を押してください（氏名は送信されません）。");
+  expect(await plainText(page.locator("footer.site p").first())).toContain("1問答えるたびに教員の集計画面へ送信されます");
+  await expect(byId(page, "live-note")).toHaveCount(0);                        // said once
+
+  // The first answer goes by itself; what is required and still empty is no problem
+  await choose(page, "q1", 1);
+  await says(page, "反映中…");
+  await says(page, "回答を自動反映済み");
+  expect(await atTeacher(page, baseURL, sv)).toEqual([{ mark: "~1", answers: { q1: "o1" } }]);
+
+  // Several answers in a row are one request, not one each
+  await choose(page, "q1", 0);
+  await choose(page, "q2", 0);
+  await choose(page, "q2", 2);
+  await expect.poll(() => atTeacher(page, baseURL, sv)).toEqual([{ mark: "~2", answers: { q1: "o0", q2: ["o0", "o2"] } }]);
+  expect(sent.length).toBe(2);
+
+  // Text goes when the box is left, not while it is written
+  await q(page, "q3").locator("input").pressSequentially("ミッシング", { delay: 20 });
+  await says(page, "入力中…");
+  await page.waitForTimeout(1800);
+  expect(sent.length).toBe(2);
+  await q(page, "q3").locator("input").blur();
+  await expect.poll(() => atTeacher(page, baseURL, sv)).toEqual([{ mark: "~3", answers: { q1: "o0", q2: ["o0", "o2"], q3: "ミッシング" } }]);
+  await says(page, "回答を自動反映済み");
+
+  // The next page: words where a number belongs are left out, and only those
+  await next(page).click();
+  await q(page, "q5").locator("input").fill("3回くらい");
+  await q(page, "q4").locator("textarea").fill("とくにありません");
+  await q(page, "q4").locator("textarea").blur();
+  await expect.poll(() => atTeacher(page, baseURL, sv).then(a => a[0].answers.q4)).toBe("とくにありません");
+  expect("q5" in (await atTeacher(page, baseURL, sv))[0].answers).toBe(false);
+  expect(await plainText(next(page))).toBe("回答を送信（完了）");
+  await next(page).click();
+  await expect(q(page, "q5").locator(".sva-err")).toBeVisible();                // whole answers are checked as always
+  await q(page, "q5").locator("input").fill("3");
+  await next(page).click();
+  await expect(page.locator(".sva-done")).toBeVisible();
+  const whole = { q1: "o0", q2: ["o0", "o2"], q3: "ミッシング", q4: "とくにありません", q5: "3" };
+  expect(await atTeacher(page, baseURL, sv)).toEqual([{ mark: "", answers: whole }]);
+
+  // Changed after sending: nothing goes until the button is pressed again
+  const n = sent.length;
+  await page.locator(".sva-done button").first().click();
+  await expect(state(page)).toHaveCount(0);
+  expect(await plainText(page.locator("#classBanner"))).toContain("修正後に［回答を再送信］を押してください");
+  await choose(page, "q1", 2);
+  await page.waitForTimeout(1800);
+  expect(sent.length).toBe(n);
+  expect((await atTeacher(page, baseURL, sv))[0]).toEqual({ mark: "", answers: whole });
+});
+
+test("次へ sends at once; a reload goes on where it was, and sends nothing twice", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL), sent = watchSent(page);
+  await page.goto(`survey/?s=${sv.sid}`);
+  await q(page, "q3").locator("input").fill("倍音");
+  await choose(page, "q1", 0);
+  const [r] = await Promise.all([page.waitForRequest(/\/submit$/, { timeout: 900 }), next(page).click()]);       // not after a pause
+  expect(JSON.parse(JSON.parse(r.postData()).value)).toMatchObject({ q1: "o0", q3: "倍音" });
+  await says(page, "回答を自動反映済み");
+  await page.waitForTimeout(500);
+  const n = sent.length;
+  await page.reload();
+  await says(page, "回答を自動反映済み");
+  await expect(q(page, "q4")).toBeVisible();
+  await page.waitForTimeout(1600);
+  expect(sent.length).toBe(n);
+  // On from the same number
+  await q(page, "q5").locator("input").fill("4");
+  await q(page, "q5").locator("input").blur();
+  await expect.poll(() => atTeacher(page, baseURL, sv)).toEqual([{ mark: `~${n + 1}`, answers: { q1: "o0", q3: "倍音", q5: "4" } }]);
+});
+
+test("leaving the page: the last answers go, a text that was still being written too", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL);
+  await page.goto(`survey/?s=${sv.sid}`);
+  await choose(page, "q1", 2);
+  await q(page, "q3").locator("input").pressSequentially("書きかけ");
+  await page.goto("privacy.html");
+  await expect.poll(() => atTeacher(page, baseURL, sv).then(a => a.map(x => x.answers))).toEqual([{ q1: "o2", q3: "書きかけ" }]);
+});
+
+test("no connection: the page says so, and the newest answers go when it is back; a closed survey says so", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL), sent = watchSent(page);
+  await page.goto(`survey/?s=${sv.sid}`);
+  await page.route("**/submit", r => r.abort());
+  await choose(page, "q1", 0);
+  await says(page, "通信が途切れています。回復後に自動で反映されます");
+  await choose(page, "q1", 1);
+  await choose(page, "q2", 1);
+  await page.unroute("**/submit");
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await says(page, "回答を自動反映済み");
+  expect((await atTeacher(page, baseURL, sv)).map(x => x.answers)).toEqual([{ q1: "o1", q2: ["o1"] }]);
+  expect(sent.at(-1)).toMatchObject({ q1: "o1", q2: ["o1"] });
+
+  await post(page, baseURL, `v1/sessions/${sv.sid}/update`, { key: sv.key, open: false });
+  await choose(page, "q1", 2);
+  await says(page, "回答受付は終了しました");
+  expect((await atTeacher(page, baseURL, sv)).map(x => x.answers)).toEqual([{ q1: "o1", q2: ["o1"] }]);
+  await page.reload();
+  expect(await plainText(page.locator(".sva-msg"))).toContain("受付終了までの回答は、教員の集計画面に反映されています。");
+});
+
+test("the whole answers that did not arrive: changed afterwards, they are answers so far again", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL, { ...FORM, items: FORM.items.slice(0, 1) });
+  await page.goto(`survey/?s=${sv.sid}`);
+  await choose(page, "q1", 0);
+  await says(page, "回答を自動反映済み");
+  await page.clock.install();
+  await page.route("**/submit", r => r.abort());
+  await next(page).click();
+  const status = page.locator(".sva-status");
+  await expect.poll(async () => { await page.clock.runFor(6000); return plainText(status); }).toContain("まだ送信できていません");
+  await expect(state(page)).toBeHidden();                                       // the button's own news stands there
+  await page.unroute("**/submit");
+  await choose(page, "q1", 1);
+  await expect(status).toBeEmpty();
+  await expect(state(page)).toBeVisible();
+  await expect.poll(async () => { await page.clock.runFor(1000); return atTeacher(page, baseURL, sv).then(a => a.map(x => [x.mark !== "", x.answers])); }).toEqual([[true, { q1: "o1" }]]);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("pc.pending") || "[]").length)).toBe(0);
+  await next(page).click();
+  await expect(page.locator(".sva-done")).toBeVisible();
+  expect(await atTeacher(page, baseURL, sv)).toEqual([{ mark: "", answers: { q1: "o1" } }]);
+});
+
+test("a waiting page: the answers are with the teacher, who sees who waits and no longer waits", async ({ page, baseURL }) => {
+  const items = FORM.items.map(it => (it.id === "s2" ? { ...it, wait: true } : it));
+  const sv = await handOut(page, baseURL, { ...FORM, items });
+  await page.goto(`survey/?s=${sv.sid}`);
+  await choose(page, "q1", 0);
+  await q(page, "q3").locator("input").fill("倍音");
+  expect(await plainText(next(page))).toBe("次へ");
+  await next(page).click();
+  await expect(byId(page, "survey-wait")).toBeVisible();
+  await expect.poll(() => plainText(byId(page, "wait-part"))).toBe("✓ ここまでの回答を送信しました。");
+  expect((await atTeacher(page, baseURL, sv))[0]).toMatchObject({ mark: expect.stringMatching(/^s2~\d+$/), answers: { q1: "o0", q3: "倍音" } });
+  await post(page, baseURL, `v1/sessions/${sv.sid}/publish`, { key: sv.key, opened: { s2: 1 } });
+  await byId(page, "wait-check").click();
+  await expect(q(page, "q4")).toBeVisible();
+  await expect.poll(() => atTeacher(page, baseURL, sv).then(a => a[0].mark)).toMatch(/^~\d+$/);
+});
+
+test("a quiz, and a survey set to be sent all at once: nothing goes before the button", async ({ page, baseURL }) => {
+  const quiz = { title: "小テスト", quiz: { on: true, show: "submit" }, items: [{ ...FORM.items[0], key: { points: 1, answer: "o0" } }] };
+  const end = { ...FORM, send: "end", items: FORM.items.slice(0, 1) };
+  const sent = watchSent(page);
+  for (const form of [quiz, end]) {
+    const sv = await handOut(page, baseURL, form), n = sent.length;
+    await page.goto(`survey/?s=${sv.sid}`);
+    await choose(page, "q1", 0);
+    await expect(state(page)).toHaveCount(0);
+    expect(await plainText(page.locator("#classBanner"))).toContain("回答後に［回答を送信］を押してください");
+    expect(await plainText(page.locator("footer.site p").first())).toContain("［回答を送信］を押したときのみ");
+    expect(await plainText(next(page))).toBe("回答を送信");
+    await page.waitForTimeout(1600);
+    expect(sent.length).toBe(n);
+    expect(await atTeacher(page, baseURL, sv)).toEqual([]);
+    await next(page).click();
+    if (form.quiz.on) await page.locator(".sva-confirm button.primary").click();
+    await expect(page.locator(".sva-done")).toBeVisible();
+    expect(await atTeacher(page, baseURL, sv)).toEqual([{ mark: "", answers: { q1: "o0" } }]);
+  }
+});
+
+test("the preview says how it goes, and sends nothing", async ({ page }) => {
+  const asked = [];
+  page.on("request", r => { if (/\/v1\//.test(r.url())) asked.push(r.url()); });
+  await page.addInitScript(form => localStorage.setItem("pc.survey.preview", JSON.stringify(form)), { v: 1, ...FORM });
+  await page.goto("survey/?preview=1");
+  expect(await plainText(byId(page, "live-note"))).toContain("1問答えるたびに、教員の集計画面へ反映されます。");
+  await choose(page, "q1", 0);
+  await says(page, "回答を自動反映済み（プレビュー）");
+  expect(asked).toEqual([]);
+});

@@ -208,6 +208,29 @@
 .sva-unit { display: inline-flex; align-items: center; gap: 0.45rem; }
 .sva-q .sva-dur-in { width: 4rem; text-align: right; }
 
+/* ---------- what has become of the answers given so far (survey/live.js) ---------- */
+/* One small line at the bottom of the screen while the page is longer (the page fades out above it, so that no answer is
+   half covered); at the end of the page it stands above the buttons. Its place is kept while it says nothing. */
+.sva-live {
+  position: sticky; bottom: 0; z-index: 3; margin: 0 -1rem; padding: 0.3rem 1rem calc(0.5rem + env(safe-area-inset-bottom));
+  background: var(--bg); color: var(--muted); font-size: var(--step--1); line-height: 1.5; text-align: center; text-wrap: balance;
+}
+.sva-live::before { content: ""; position: absolute; inset: auto 0 100%; height: 1.25rem; background: linear-gradient(to top, var(--bg), transparent); pointer-events: none; }
+.sva-live[data-state=""] { visibility: hidden; }
+.sva-live[hidden] { display: none; }
+.sva-live > span::before {
+  content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.45rem; border-radius: 50%; background: var(--dot);
+  vertical-align: 0.05em; transition: background-color 0.25s;
+}
+.sva-live[data-state="ok"] { color: var(--ok); }
+.sva-live[data-state="ok"] > span::before { background: var(--ok); }
+.sva-live[data-state="going"] > span::before { animation: sva-live 0.9s ease-in-out infinite alternate; }
+.sva-live:is([data-state="waiting"], [data-state="off"]) { color: var(--warn); font-weight: 700; }
+.sva-live:is([data-state="closed"], [data-state="gone"], [data-state="full"]) { color: var(--err); font-weight: 700; }
+.sva-live:is([data-state="waiting"], [data-state="off"], [data-state="closed"], [data-state="gone"], [data-state="full"]) > span::before { background: currentcolor; }
+@keyframes sva-live { from { opacity: 0.35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sva-live > span::before { animation: none !important; } }
+
 /* ---------- Back, page n of m, Next / Send ---------- */
 .sva-nav { display: flex; flex-direction: column; gap: 0.75rem; }
 .sva-progress { height: 5px; border-radius: 999px; background: var(--pill); overflow: hidden; }

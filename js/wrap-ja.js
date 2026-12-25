@@ -56,7 +56,8 @@ function wordLength(cs, i) {
 
 // Width of text in full-width characters (ASCII counts as about half).
 const widthOf = c => (c.charCodeAt(0) < 0x80 ? 0.55 : 1);
-const SHORT = 8;   // pieces up to this width may keep a particle after a bracket, or a ［button name］ whole
+const SHORT = 8;   // pieces up to this width may keep a particle after a bracket
+const BUTTON = 10; // a ［button name］ up to this width stays whole (［回答を送信（完了）］)
 
 const SET = ["もう一度", "もう一方", "もう少し", "もう1回", "もう一つ", "その他"];   // set phrases kept whole (see KEEP)
 const ahead = (cs, i, n) => cs.slice(i, i + n).join("");
@@ -138,7 +139,7 @@ export function breakJa(s) {
       }
       out += cs[i];
       piece = /\s/.test(cs[i]) ? 0 : piece + widthOf(cs[i]);
-      if (cs[i] === "［") inBtn = buttonWidth(cs, i) <= SHORT;
+      if (cs[i] === "［") inBtn = buttonWidth(cs, i) <= BUTTON;
       else if (cs[i] === "］") inBtn = false;
       a0 = a;
       a = cs[i];
