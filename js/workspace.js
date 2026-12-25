@@ -1,0 +1,437 @@
+// The teacher's workspace (授業・マイ教材): one list of everything this browser has for teaching, by subject (科目) and
+// class week (第○回). What is listed lives where it always did, and is only read and put together here:
+//   pc.survey.library   subjects, and the surveys saved in them (survey/saved.js)
+//   pc.sessions         what is handed out now, with the teacher's keys (js/api.js)
+//   pc.kept             copies of what was handed out (js/kept.js)
+//   pc.survey.draft     the survey in the editor (survey/edit.js)
+// One key is added, for what those do not know:
+//   pc.workspace = { v: 1, topics, place, link, plans, order }
+//     topics   [{ id, subject, name, at }]            the class weeks of all subjects, the first week first
+//     place    { "<key>": { subject, topic, at, own? } }   where a material was put, and when; own: a saved survey made as
+//                                                     a copy (a row of its own, though it is the same as a handout)
+//     link     { "s:<code>": "f:<id>" }               the saved survey that a handout was made from
+//     plans    [{ id, kind, exp, title, set, at }]    a mini experiment or 授業パック that is not handed out yet
+//     order    "new" | "old"                          the week on top: the latest, or the first
+// A key: "f:<id of a saved survey>", "s:<class code>", "p:<id of a plan>", "d:" (the survey that is only in the editor).
+// Reading changes nothing. A material without a place is 未分類 (not sorted yet), so nothing is ever missing from the list.
+// No DOM code (the tests run it in Node: server/test/workspace.test.mjs).
+
+import { SURVEY, LIMITS, cleanForm, cleanLine, newId, questions } from "./survey/form.js";
+import { PACK, END } from "./lesson-pack.js";
+import { KEPT_KEY, findKept, forgetKept } from "./kept.js";
+import { LIB_KEY, MORE_KEY, UNFILED, addSubject, cleanName, dropSubject, findSurvey, moveSurvey, putSurvey, readLibrary, removeSurvey, unfiled, writeLibrary } from "../survey/saved.js";
+import { onlyHere } from "../survey/resume.js";
+
+export const WS_KEY = "pc.workspace", DRAFT_KEY = "pc.survey.draft";
+export const TOPICS_MAX = 300, PLANS_MAX = 100;
+const PLACES_MAX = 3000;                                // the oldest places go first
+const ID_RE = /^[a-z0-9]{1,12}$/, KEY_RE = /^[fsp]:[a-z0-9]{1,12}$/;
+
+const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
+const isForm = f => isObj(f) && Array.isArray(f.items);
+const str = v => (typeof v === "string" ? v : "");
+const local = () => { try { return globalThis.localStorage; } catch { return null; } };
+
+// ---------------------------------------------------------------- the store
+
+/** The workspace of this browser, checked; empty when there is none. */
+export function readWs(storage = local()) {
+  let raw = null;
+  try { raw = JSON.parse(storage.getItem(WS_KEY) || "null"); } catch { raw = null; }
+  const w = isObj(raw) ? raw : {}, ids = new Set(), topics = [], place = {}, link = {}, plans = [];
+  for (const x of Array.isArray(w.topics) ? w.topics : []) {
+    if (!isObj(x) || !ID_RE.test(x.id) || ids.has(x.id) || !ID_RE.test(x.subject)) continue;
+    ids.add(x.id);
+    topics.push({ id: x.id, subject: x.subject, name: cleanName(x.name, "—"), at: Number(x.at) || 0 });
+  }
+  for (const [k, x] of Object.entries(isObj(w.place) ? w.place : {})) {
+    if (KEY_RE.test(k) && isObj(x)) place[k] = { subject: str(x.subject), topic: str(x.topic), at: Number(x.at) || 0, ...(x.own ? { own: 1 } : {}) };
+  }
+  for (const [k, x] of Object.entries(isObj(w.link) ? w.link : {})) if (KEY_RE.test(k) && KEY_RE.test(x)) link[k] = x;
+  for (const x of Array.isArray(w.plans) ? w.plans : []) {
+    if (!isObj(x) || !ID_RE.test(x.id) || plans.some(p => p.id === x.id) || !(x.kind === "exp" || x.kind === PACK) || !str(x.exp)) continue;
+    plans.push({ id: x.id, kind: x.kind, exp: x.exp, title: cleanName(x.title), set: isObj(x.set) ? x.set : {}, at: Number(x.at) || 0 });
+  }
+  return { v: 1, topics, place, link, plans, order: w.order === "old" ? "old" : "new" };
+}
+
+/** Store it; false when this browser refuses (storage full or blocked). */
+export function writeWs(ws, storage = local()) {
+  const keys = Object.keys(ws.place);
+  if (keys.length > PLACES_MAX) for (const k of keys.sort((a, b) => ws.place[a].at - ws.place[b].at).slice(0, keys.length - PLACES_MAX)) delete ws.place[k];
+  try { storage.setItem(WS_KEY, JSON.stringify(ws)); return true; } catch { return false; }
+}
+
+const STORES = [WS_KEY, LIB_KEY, MORE_KEY, KEPT_KEY, DRAFT_KEY];
+
+/**
+ * Read the workspace and the saved surveys, change them (fn({ ws, lib })), and store both in one go, so that nothing that
+ * another tab wrote meanwhile is lost. fn may say no: { ok: false, … } or false; then nothing is stored.
+ * → { ok: true, value, undo } (undo() puts everything back as it was; false when something else has changed since),
+ *   or { ok: false, … } with fn's answer, or code "storage" when this browser refuses.
+ */
+export function change(fn, storage = local()) {
+  const read = () => STORES.map(k => { try { return storage.getItem(k); } catch { return null; } });
+  const was = read(), ws = readWs(storage), { lib } = readLibrary(storage), libWas = JSON.stringify(lib);
+  const value = fn({ ws, lib });
+  if (value === false || (isObj(value) && value.ok === false)) return { ok: false, ...(isObj(value) ? value : {}) };
+  const now = [];
+  const back = () => {
+    if (read().some((s, i) => s !== now[i])) return false;
+    // What gets smaller first: there was room for all of it before
+    const size = i => (was[i] || "").length - (now[i] || "").length;
+    try {
+      for (const i of STORES.map((_, i) => i).sort((a, b) => size(a) - size(b))) if (was[i] == null) storage.removeItem(STORES[i]); else if (was[i] !== now[i]) storage.setItem(STORES[i], was[i]);
+      return true;
+    } catch { return false; }
+  };
+  const done = (JSON.stringify(lib) === libWas || writeLibrary(lib, storage)) && writeWs(ws, storage);
+  now.push(...read());
+  if (!done) { back(); return { ok: false, code: "storage" }; }
+  return { ok: true, value, undo: back };
+}
+
+// ---------------------------------------------------------------- class weeks
+
+/** The number in 「第12回」 or "Week 12" (0: none). */
+export function weekNo(name) {
+  const m = str(name).normalize("NFKC").match(/第\s*(\d{1,3})\s*[回週講]|\b(?:week|class|lesson|lecture|session)\s*#?\s*(\d{1,3})\b/i);
+  return m ? Number(m[1] || m[2]) : 0;
+}
+
+export const topicsOf = (ws, subject) => ws.topics.filter(t => t.subject === subject);
+export const findTopic = (ws, id) => ws.topics.find(t => t.id === id) || null;
+export const nextNo = (ws, subject) => Math.max(0, ...topicsOf(ws, subject).map(t => weekNo(t.name))) + 1;
+
+/** A new week: before the first week of its subject with a later number, else after the others. → the week, or null. */
+export function addTopic(ws, subject, name, now = Date.now()) {
+  const n = cleanName(name);
+  if (!n || ws.topics.length >= TOPICS_MAX) return null;
+  const t = { id: newId(new Set(ws.topics.map(x => x.id)), 6), subject, name: n, at: now };
+  const no = weekNo(n), i = no ? ws.topics.findIndex(x => x.subject === subject && weekNo(x.name) > no) : -1;
+  if (i < 0) ws.topics.push(t); else ws.topics.splice(i, 0, t);
+  return t;
+}
+
+/** 第1回 to 第n回 at once, without those that are there already. nameOf(number) → name. → how many were added. */
+export function fillTopics(ws, subject, n, nameOf, now = Date.now()) {
+  const has = new Set(topicsOf(ws, subject).map(t => weekNo(t.name)));
+  let added = 0;
+  for (let i = 1; i <= n; i++) if (!has.has(i) && addTopic(ws, subject, nameOf(i), now)) added++;
+  return added;
+}
+
+export function renameTopic(ws, id, name) {
+  const t = findTopic(ws, id), n = cleanName(name);
+  if (!t || !n) return false;
+  t.name = n;
+  return true;
+}
+
+/** One place earlier (-1) or later (1) among the weeks of its subject. */
+export function moveTopic(ws, id, d) {
+  const mine = topicsOf(ws, (findTopic(ws, id) || {}).subject), i = mine.findIndex(t => t.id === id), other = mine[i + d];
+  if (i < 0 || !other) return false;
+  const a = ws.topics.indexOf(mine[i]), b = ws.topics.indexOf(other);
+  [ws.topics[a], ws.topics[b]] = [ws.topics[b], ws.topics[a]];
+  return true;
+}
+
+/** The week goes; its materials stay, 未分類 in its subject. */
+export function removeTopic(ws, id) {
+  const n = ws.topics.length;
+  ws.topics = ws.topics.filter(t => t.id !== id);
+  return ws.topics.length < n;
+}
+
+/** The subject goes, and its weeks; its materials stay, without a subject. */
+export function removeSubjectOf({ ws, lib }, id) {
+  if (dropSubject(lib, id) < 0) return false;
+  ws.topics = ws.topics.filter(t => t.subject !== id);
+  return true;
+}
+
+// ---------------------------------------------------------------- one row per material
+
+const sent = new Map();                                 // "<id> <saved_at>" → the survey as it is handed out
+/** The survey as it would be handed out, as one string; "" while it has a problem. (Saved ones are checked once.) */
+function asSent(form, memo = "") {
+  if (memo && sent.has(memo)) return sent.get(memo);
+  let s = "";
+  try { s = JSON.stringify(cleanForm(form)); } catch { s = ""; }
+  if (memo) { if (sent.size > 2000) sent.clear(); sent.set(memo, s); }
+  return s;
+}
+const count = f => { try { return questions(f).length; } catch { return 0; } };
+const kindOf = f => (isObj(f) && isObj(f.quiz) && f.quiz.on === true ? "quiz" : "survey");
+const named = f => cleanLine(str(f && f.title), LIMITS.title);
+
+/** What a handout is made of, as one string, to know it again (its class code and its dates aside); "" when not known. */
+function contentOf(e) {
+  if (e.form) return JSON.stringify(e.form);
+  if (!e.pack) return ["exp", e.exp, e.title, e.lang, JSON.stringify(e.link || null)].join("|");
+  const steps = e.pack.steps;
+  if (steps.some(s => s.exp === SURVEY && !s.form)) return "";
+  const waits = (e.pack.waits || []).map(w => [w.before === END ? END : steps.findIndex(s => s.sid === w.before), w.note]);
+  return JSON.stringify([PACK, e.title, e.lang, steps.map(s => [s.exp, s.title, s.form || null]), waits, e.pack.riape]);
+}
+
+/**
+ * Everything there is, one row per material:
+ *   { key, keys, kind: "survey" | "quiz" | "exp" | "pack", exp, state: "live" | "draft" | "past", title, cls, subject,
+ *     topic, at, order, sid, fid, plan, slot, since, used, questions, steps: [{ exp, title }], expires_at }
+ *   key, keys   its first key, and all of them: a saved survey, the handout made from it and older handouts of the same
+ *               questions are one material
+ *   title       "" when it has none (then the page names it)      cls   the class title, when it says something else
+ *   subject, topic   where it is ("" for none)      at   last changed, or handed out      order   when it was put there
+ *   sid         the class code of its (latest) handout      fid   the saved survey      plan   the plan
+ *   slot        it is the survey in the editor      since   "saved" | "handed": changed since then
+ *   used        a saved survey that is a step of a pack: "live" | "past" (the pack's state)
+ * sessions: mySessions(); kept: readKept(); lib: readLibrary().lib; draft: pc.survey.draft. None of them is changed.
+ */
+export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
+  const subjects = new Set(lib.subjects.map(s => s.id).filter(id => id !== UNFILED));
+  const only = subjects.size === 1 ? [...subjects][0] : "";          // with one subject, everything belongs to it
+  const topics = new Map(ws.topics.filter(t => subjects.has(t.subject)).map(t => [t.id, t]));
+  const spotOf = (key, own = "") => {
+    const p = ws.place[key], t = p && topics.get(p.topic);
+    const subject = own ? (own === UNFILED ? only : own) : t ? t.subject : p && subjects.has(p.subject) ? p.subject : only;
+    return { subject, topic: t && t.subject === subject ? t.id : "", at: (p && p.at) || 0, loose: !own && !p };
+  };
+  const rows = [], same = new Map();                    // same: content → the rows made of it
+  const fits = (a, b) => a.loose || b.loose || (a.subject === b.subject && (a.topic === b.topic || !a.topic || !b.topic));
+  const put = (row, spot, content = "") => {
+    Object.assign(row, { keys: [row.key], subject: spot.subject, topic: spot.topic, loose: spot.loose, order: spot.at });
+    rows.push({ cls: "", sid: "", fid: "", plan: "", slot: false, since: "", used: "", questions: 0, steps: [], expires_at: 0, ...row });
+    if (content) same.set(content, [...(same.get(content) || []), rows[rows.length - 1]]);
+  };
+  const saved = new Set(lib.surveys.map(e => "f:" + e.id));
+  /** Was this handout made from this saved survey? Known for new ones (link); else the same questions say so, but not for a
+   *  survey that was made as a copy. */
+  const made = (s, f) => { const l = ws.link[s]; return l && saved.has(l) ? l === f : !(ws.place[f] && ws.place[f].own); };
+  const related = (row, key) => (key.startsWith("f:") ? row.keys.every(k => !k.startsWith("s:") || made(k, key)) : !row.fid || made(key, "f:" + row.fid));
+  /** The row of the same content, when it is not somewhere else: it gets one more key. Else null. */
+  const join = (content, spot, key, live = false) => {
+    const row = content ? (same.get(content) || []).find(r => fits(r, spot) && related(r, key) && (!live || r.state === "live")) : null;
+    if (!row) return null;
+    row.keys.push(key);
+    if (row.loose || (!row.topic && spot.topic)) Object.assign(row, { subject: spot.subject || row.subject, topic: spot.topic, loose: spot.loose, order: spot.at || row.order });
+    return row;
+  };
+
+  const copies = new Map(kept.map(e => [e.sid, e])), inPack = new Map(), stepForm = new Map(), titles = new Set();
+  const live = new Set(sessions.map(s => s.sid));
+  for (const e of kept) {
+    if (e.form) titles.add(named(e.form));
+    for (const s of e.pack ? e.pack.steps : []) {
+      if (!s.form) continue;
+      titles.add(named(s.form));
+      stepForm.set(s.sid, s.form);
+      const c = JSON.stringify(s.form);
+      if (inPack.get(c) !== "live") inPack.set(c, live.has(e.sid) ? "live" : "past");
+    }
+  }
+  const stepsOf = e => (e && e.pack ? e.pack.steps.map(s => ({ exp: s.exp, title: s.title || named(s.form) })) : []);
+
+  // 1. handed out now: a row each, as each has its own class code and answers
+  const packs = new Set(sessions.filter(s => s.exp === PACK).map(s => s.sid));
+  for (const s of sessions) {
+    if (s.pack && packs.has(s.pack)) continue;          // a step: it is opened from its pack
+    const copy = copies.get(s.sid), form = s.exp === SURVEY ? (copy && copy.form) || stepForm.get(s.sid) || null : null;
+    const title = form ? named(form) : s.exp === SURVEY || s.exp === PACK ? s.title : "", cls = copy ? copy.title : s.exp === SURVEY ? "" : s.title;
+    put({ key: "s:" + s.sid, kind: s.exp === PACK ? PACK : s.exp === SURVEY ? kindOf(form) : "exp", exp: s.exp, state: "live", title, cls: cls === title ? "" : cls,
+      sid: s.sid, at: s.created_at, questions: form ? count(form) : 0, steps: stepsOf(copy), expires_at: s.expires_at }, spotOf("s:" + s.sid), copy ? contentOf(copy) : form ? JSON.stringify(form) : "");
+  }
+
+  // 2. saved surveys; the one in the editor as it is there
+  const slot = isObj(draft) && isForm(draft.form) ? draft : null, handed = new Set(Object.values(ws.link));
+  for (const e of lib.surveys) {
+    if (!isForm(e.form)) continue;
+    const here = !!slot && slot.savedId === e.id, changed = here && JSON.stringify(slot.form) !== slot.base, form = changed ? slot.form : e.form;
+    const key = "f:" + e.id, spot = spotOf(key, e.subject), content = titles.has(named(form)) ? asSent(form, changed ? "" : `${e.id} ${e.saved_at}`) : "";
+    const row = join(content, spot, key, true);
+    if (row) { row.fid ||= e.id; row.slot ||= here; continue; }
+    put({ key, kind: kindOf(form), exp: SURVEY, state: "draft", title: (changed ? "" : e.title) || named(form), fid: e.id, slot: here, used: (content && inPack.get(content)) || "",
+      since: changed && !slot.auto ? "saved" : handed.has(key) ? "handed" : "", at: changed ? Number(slot.at) || e.saved_at : e.saved_at, questions: count(form) }, spot, content);
+  }
+
+  // 3. handed out before: one row with the saved survey of the same questions, or its own
+  for (const e of kept) {
+    if (live.has(e.sid)) continue;
+    const key = "s:" + e.sid, spot = spotOf(key), content = contentOf(e), row = join(content, spot, key);
+    if (row) {
+      if (row.state === "draft") Object.assign(row, { state: "past", at: e.at, since: "" });
+      row.sid ||= e.sid;
+      continue;
+    }
+    const title = e.form ? named(e.form) : e.pack ? e.title : "";
+    put({ key, kind: e.pack ? PACK : e.form ? kindOf(e.form) : "exp", exp: e.exp, state: "past", title, cls: e.title === title ? "" : e.title,
+      sid: e.sid, at: e.at, questions: e.form ? count(e.form) : 0, steps: stepsOf(e) }, spot, content);
+  }
+
+  // 4. the survey that is only in the editor
+  if (slot && !lib.surveys.some(e => e.id === slot.savedId) && onlyHere(slot, { lib, kept })) {
+    const p = isObj(slot.place) ? slot.place : {}, t = topics.get(p.topic);
+    put({ key: "d:", kind: kindOf(slot.form), exp: SURVEY, state: "draft", title: named(slot.form), slot: true, since: isObj(slot.out) && slot.out.mark && !slot.out.copy ? "handed" : "",
+      at: Number(slot.at) || 0, questions: count(slot.form) }, { subject: t ? t.subject : subjects.has(p.subject) ? p.subject : only, topic: t ? t.id : "", at: Number(p.at) || 0, loose: false });
+  }
+
+  // 5. chosen, not handed out yet
+  for (const p of ws.plans) {
+    put({ key: "p:" + p.id, kind: p.kind, exp: p.exp, state: "draft", title: p.title, plan: p.id, at: p.at,
+      steps: (Array.isArray(p.set.steps) ? p.set.steps : []).filter(isObj).map(s => ({ exp: str(s.exp), title: str(s.title) || named(s.form) })) }, spotOf("p:" + p.id));
+  }
+  for (const r of rows) { r.order ||= r.at; delete r.loose; }
+  return rows;
+}
+
+/** The weeks and materials to show, subject by subject: [{ subject: { id, name } | null, topics: [{ topic | null, rows }] }].
+ *  topic null: 未分類 in that subject; subject null: no subject. rows: some of rowsOf(). In a week the materials stand in
+ *  the order they were put there; 未分類 has the latest first. */
+export function arrange({ ws, lib, rows }) {
+  const byOrder = (a, b) => a.order - b.order || a.at - b.at, latest = (a, b) => b.at - a.at;
+  const group = (subject, list) => {
+    const weeks = subject ? topicsOf(ws, subject.id).map(topic => ({ topic, rows: list.filter(r => r.topic === topic.id).sort(byOrder) })) : [];
+    if (ws.order !== "old") weeks.reverse();
+    const rest = list.filter(r => !r.topic).sort(latest);
+    return { subject, topics: rest.length ? [...weeks, { topic: null, rows: rest }] : weeks };
+  };
+  const out = lib.subjects.filter(s => s.id !== UNFILED).map(s => group(s, rows.filter(r => r.subject === s.id)));
+  const none = group(null, rows.filter(r => !r.subject));
+  return none.topics.length ? [...out, none] : out;
+}
+
+/** The materials that all of the typed words are found in. textOf(row) → the words the page shows for it. */
+export function search(rows, typed, textOf) {
+  const fold = s => String(s).normalize("NFKC").toLowerCase(), words = fold(typed).split(/\s+/).filter(Boolean);
+  return words.length ? rows.filter(r => { const s = fold([textOf(r), r.sid, r.title, r.cls].join(" ")); return words.every(w => s.includes(w)); }) : rows;
+}
+
+/** Is there anything of a teacher in this browser? (Else the top page opens with the catalogue.) */
+export const hasAny = d => !!(d.ws.topics.length || d.lib.subjects.length || rowsOf(d).length);
+
+// ---------------------------------------------------------------- where a material is
+
+/** Put a material into a subject and a week ("" for none). Changes both in place. → { ok } or { ok: false, code, … }. */
+export function placeRow({ ws, lib }, row, { subject = "", topic = "" }, now = Date.now()) {
+  for (const key of row.keys) {
+    if (key.startsWith("f:") && findSurvey(lib, key.slice(2))) {
+      if (!subject) unfiled(lib);
+      const r = moveSurvey(lib, key.slice(2), subject || UNFILED);
+      if (!r.ok) return r;
+    }
+    if (KEY_RE.test(key)) ws.place[key] = { subject, topic, at: now, ...(ws.place[key] && ws.place[key].own ? { own: 1 } : {}) };
+  }
+  return { ok: true };
+}
+
+/** The 未分類 materials whose title names a week: [{ row, no, subject, topic }]. topic null: that week is to be made.
+ *  One without a subject goes where that number is, when it is in one subject only. (subject "": there is no subject yet) */
+export function guesses({ ws, lib, rows }) {
+  const list = rows.map(row => ({ row, no: row.topic ? 0 : weekNo(row.title) || weekNo(row.cls) })).filter(x => x.no);
+  const weeks = ws.topics.map(topic => ({ no: weekNo(topic.name), subject: topic.subject, topic }));
+  for (const { row, no } of list) if (row.subject && !weeks.some(w => w.no === no && w.subject === row.subject)) weeks.push({ no, subject: row.subject, topic: null });
+  const none = !lib.subjects.some(s => s.id !== UNFILED);
+  return list.flatMap(({ row, no }) => {
+    const found = weeks.filter(w => w.no === no && (!row.subject || w.subject === row.subject));
+    return found.length === 1 ? [{ row, ...found[0] }] : !found.length && none ? [{ row, no, subject: "", topic: null }] : [];
+  });
+}
+
+/** Sort them into their weeks, the weeks made where needed. words: { subject, week: number → name }. → how many. */
+export function sortIn(d, list, words, now = Date.now()) {
+  let n = 0;
+  for (const g of [...list].sort((a, b) => a.row.at - b.row.at)) {
+    const subject = g.subject || firstSubject(d.lib, words.subject);
+    const topic = d.ws.topics.find(t => (g.topic ? t.id === g.topic.id : t.subject === subject && weekNo(t.name) === g.no)) || addTopic(d.ws, subject, words.week(g.no), now);
+    if (subject && topic && placeRow(d, g.row, { subject, topic: topic.id }, now + n).ok) n++;
+  }
+  return n;
+}
+
+/** The subject to put something in when nobody has said which: the one chosen last, or a first one with this name. */
+export function firstSubject(lib, name) {
+  const s = lib.subjects.find(x => x.id === lib.current && x.id !== UNFILED) || lib.subjects.find(x => x.id !== UNFILED);
+  if (s) return s.id;
+  const r = addSubject(lib, name);
+  return r.ok ? r.subject.id : "";
+}
+
+// ---------------------------------------------------------------- chosen, not handed out yet
+
+export const findPlan = (ws, id) => ws.plans.find(p => p.id === id) || null;
+
+/** Keep a plan (without id: a new one), and its place when one is given. → the plan, or null when there are too many. */
+export function putPlan(ws, { id = "", kind, exp, title = "", set = {}, place = null }, now = Date.now()) {
+  let p = findPlan(ws, id);
+  if (!p) {
+    if (ws.plans.length >= PLANS_MAX) return null;
+    p = { id: newId(new Set(ws.plans.map(x => x.id)), 6), kind, exp };
+    ws.plans.push(p);
+  }
+  Object.assign(p, { title: cleanName(title), set, at: now });
+  if (place) ws.place["p:" + p.id] = { subject: str(place.subject), topic: str(place.topic), at: now };
+  return p;
+}
+
+export function removePlan(ws, id) {
+  const n = ws.plans.length;
+  ws.plans = ws.plans.filter(p => p.id !== id);
+  delete ws.place["p:" + id];
+  return ws.plans.length < n;
+}
+
+/** A pack that was handed out → the settings of a new one: every step a new handout, the waiting pages closed. */
+export function packSet(e) {
+  const waitAt = before => { const w = (e.pack.waits || []).find(x => x.before === before); return w ? { note: w.note, open: false } : null; };
+  return { lang: e.lang, days: e.days, endWait: waitAt(END), riape: e.pack.riape,
+    steps: e.pack.steps.map(s => ({ src: s.exp === SURVEY ? "survey" : "exp", exp: s.exp, title: s.title, wait: waitAt(s.sid), ...(s.form ? { form: s.form } : {}) })) };
+}
+
+/**
+ * Something was handed out: it stands where it was made. from: the key it was made from ("f:…", "p:…", or "s:…" for a
+ * copy handed out again), or place: { subject, topic }. A plan has done its work and goes.
+ */
+export function handedOut({ ws, lib }, sid, { from = "", place = null } = {}, now = Date.now()) {
+  const p = place || ws.place[from], e = from.startsWith("f:") ? findSurvey(lib, from.slice(2)) : null;
+  const subject = str(p && p.subject) || (e && e.subject !== UNFILED ? e.subject : "");
+  if (p || e) ws.place["s:" + sid] = { subject, topic: str(p && p.topic), at: (p && p.at) || now };
+  if (e) ws.link["s:" + sid] = from;
+  if (from.startsWith("p:")) removePlan(ws, from.slice(2));
+}
+
+// ---------------------------------------------------------------- copying and deleting a material
+
+/** A copy of a material as a draft, next to it. title: its name. draft: pc.survey.draft (for the survey in the editor).
+ *  → { ok, key } or { ok: false, code } ("none": its questions are not in this browser). */
+export function copyRow(d, row, title, { storage = local(), draft = null } = {}, now = Date.now()) {
+  const e = row.sid ? findKept(row.sid, storage) : null, place = { subject: row.subject, topic: row.topic };
+  if (row.kind === "survey" || row.kind === "quiz") {
+    const own = findSurvey(d.lib, row.fid), form = row.slot && isObj(draft) && isForm(draft.form) ? draft.form : own ? own.form : e && e.form;
+    if (!form) return { ok: false, code: "none" };
+    if (!row.subject) unfiled(d.lib);
+    const r = putSurvey(d.lib, { subject: row.subject || UNFILED, title, form: JSON.parse(JSON.stringify(form)), now });
+    if (!r.ok) return r;
+    d.ws.place["f:" + r.entry.id] = { ...place, at: now, own: 1 };
+    return { ok: true, key: "f:" + r.entry.id };
+  }
+  const p = findPlan(d.ws, row.plan), set = p ? p.set : e && e.pack ? packSet(e) : e ? { title: e.title, lang: e.lang, days: e.days, link: e.link || null } : null;
+  if (!set) return { ok: false, code: "none" };
+  const made = putPlan(d.ws, { kind: row.kind, exp: row.exp, title, set: JSON.parse(JSON.stringify(set)), place }, now);
+  return made ? { ok: true, key: "p:" + made.id } : { ok: false, code: "full" };
+}
+
+/** A material goes: its saved survey, its copies, its plan. (What is handed out now is deleted on its own page.) */
+export function removeRow({ ws, lib }, row, storage = local()) {
+  if (row.state === "live") return false;
+  for (const key of row.keys) {
+    const id = key.slice(2);
+    if (key.startsWith("f:")) removeSurvey(lib, id);
+    if (key.startsWith("s:")) forgetKept(id, storage);
+    if (key.startsWith("p:")) removePlan(ws, id);
+    delete ws.place[key];
+    delete ws.link[key];
+  }
+  if (row.slot) try { storage.removeItem(DRAFT_KEY); } catch { /* blocked */ }
+  return true;
+}
