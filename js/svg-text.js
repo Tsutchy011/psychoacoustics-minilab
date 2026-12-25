@@ -11,9 +11,11 @@ const charWidth = c => (c.charCodeAt(0) < 0x7f || c === "\u00a0" ? 0.58 : 1);
 /** About how wide a text is (px): a Japanese character is as wide as the font size; Latin ones are counted a little wide. */
 export const widthOf = (s, size) => [...plain(String(s))].reduce((a, c) => a + charWidth(c), 0) * size;
 
-/** The pieces of a text that stay whole: a line ends between phrases or at a space, but not between a number and its unit. */
+/** The pieces of a text that stay whole: a line ends between phrases or at a space, but not between a number and its unit
+ *  or what it stands for (7：とてもよく). */
 const pieces = s => breakJa(plain(String(s))).replace(/\u2060/g, "").replace(/ /g, " " + ZW).split(ZW).filter(Boolean).reduce((out, p) => {
-  if (out.length && /\d $/.test(out[out.length - 1]) && !/^\d/.test(p)) out[out.length - 1] += p;
+  const last = out[out.length - 1];
+  if (last && ((/\d $/.test(last) && !/^\d/.test(p)) || /^\d+：$/.test(last))) out[out.length - 1] += p;
   else out.push(p);
   return out;
 }, []);

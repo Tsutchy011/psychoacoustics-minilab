@@ -25,11 +25,12 @@ export function formOf(r, def) {
 
 const F = { tick: 12, axis: 13, value: 13, small: 11 };
 
-const nice = (span, most) => {
+/** A round step that cuts a span into at most this many parts. */
+export const nice = (span, most) => {
   const raw = span / most, p = 10 ** Math.floor(Math.log10(raw));
   return [1, 2, 5, 10].map(k => k * p).find(k => k >= raw * 0.999);
 };
-const ticksOf = (lo, hi, step) => { const out = []; for (let i = Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-6; i++) out.push(+(i * step).toFixed(10)); return out; };
+export const ticksOf = (lo, hi, step) => { const out = []; for (let i = Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-6; i++) out.push(+(i * step).toFixed(10)); return out; };
 
 /** Decimals for the means of a result: shares have one; numbers as many as their size asks for. */
 export function digitsOf(r) {
@@ -40,7 +41,7 @@ export function digitsOf(r) {
 export const fixed = (v, d) => (v == null || !Number.isFinite(v) ? "—" : v.toFixed(d).replace(/^-/, "−"));
 
 /** The dots of one cell: side by side where the values are (nearly) the same, within `room`. → [{ x: from the middle, y, v }] */
-function spread(vals, yOf, r, room) {
+export function spread(vals, yOf, r, room) {
   const rows = new Map();
   for (const v of [...vals].sort((a, b) => a.v - b.v || a.no - b.no)) {
     const y = yOf(v.v), k = Math.round(y / (2 * r));
@@ -52,7 +53,8 @@ function spread(vals, yOf, r, room) {
     return row.map((d, i) => ({ ...d, x: (i - (row.length - 1) / 2) * step }));
   });
 }
-const mostAlike = cells => Math.max(1, ...cells.map(c => { const m = new Map(); for (const { v } of c.vals) { const k = v.toFixed(2); m.set(k, (m.get(k) || 0) + 1); } return Math.max(0, ...m.values()); }));
+/** The most values that are (nearly) the same in one cell. */
+export const mostAlike = cells => Math.max(1, ...cells.map(c => { const m = new Map(); for (const { v } of c.vals) { const k = v.toFixed(2); m.set(k, (m.get(k) || 0) + 1); } return Math.max(0, ...m.values()); }));
 
 export function anSvg(r, def, { width = 700, pal = LIGHT, words, caption = "" } = {}) {
   const form = formOf(r, def), err = form === "stack" || form === "matrix" ? "none" : def.err;

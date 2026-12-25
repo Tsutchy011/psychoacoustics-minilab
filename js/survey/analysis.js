@@ -216,7 +216,7 @@ export function cleanDef(form, raw) {
 }
 
 /** What students read in these questions and could answer: two surveys that give the same here asked the same thing. */
-const asked = (form, ids) => JSON.stringify(ids.map(id => {
+export const asked = (form, ids) => JSON.stringify(ids.map(id => {
   const q = questions(form).find(x => x.id === id);
   return q ? [q.type, same(q.title), (q.rows || []).map(r => [r.id, same(r.label)]), optionsOf(q).map(o => [o.id, same(o.label)])] : null;
 }));
