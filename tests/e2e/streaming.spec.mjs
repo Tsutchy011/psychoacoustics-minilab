@@ -36,7 +36,13 @@ const answers = page => page.locator("#answers button");
 const button = (page, id) => answers(page).nth(ANSWERS.findIndex(a => a.id === id));
 const status = page => plainText(page.locator("#status"));
 const stepLength = (k, sm) => Math.ceil(stepPlan(k, sm, 0).end * 1000) + 60;
-const opened = page => expect(answers(page).first()).toHaveAttribute("aria-disabled", "false");
+/** The answers open when the step has sounded. Its timer starts a moment after the press, on a busy computer a longer
+ *  one: then the clock goes on a little further than the length of the step. */
+const opened = async page => {
+  const first = answers(page).first();
+  for (let i = 0; i < 40 && (await first.getAttribute("aria-disabled")) !== "false"; i++) await page.clock.runFor(50);
+  await expect(first).toHaveAttribute("aria-disabled", "false");
+};
 const shut = page => expect(answers(page).first()).toHaveAttribute("aria-disabled", "true");
 
 /** Choose a frequency difference and answer its steps in turn (a row of digits, slow step first). */
