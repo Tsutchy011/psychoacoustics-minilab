@@ -185,6 +185,31 @@ test("a survey made for a week: it stays there from the draft to the results, an
   await expect(id(page, "week-wk12").locator(".item")).toHaveCount(0);
 });
 
+test("the first material of all: its subject and week make themselves, the week by the number in its title", async ({ page }) => {
+  const place = () => plainText(page.locator("#itemBar .place"));
+  await page.goto("./#my");
+  await id(page, "start-survey").click();
+  await ready(page);
+  await expect.poll(place).toMatch(/^授業・マイ教材\/未分類/);
+  await id(page, "form-title").fill("第13回 ふりかえり");
+  await expect.poll(place).toMatch(/^授業・マイ教材\/科目 1\/第13回/);
+  await id(page, "form-title").fill("第14回 ふりかえり");
+  await expect.poll(place).toMatch(/^授業・マイ教材\/科目 1\/第14回/);
+  await page.goto("./");
+  const week = page.locator('[data-testid^="week-"]').filter({ has: page.locator(".item") }).first();
+  expect(await plainText(week)).toMatch(/第14回[\s\S]*第14回 ふりかえり/);
+  await expect(rows(page)).toHaveCount(1);
+
+  await page.evaluate(() => localStorage.clear());
+  await page.goto("./#catalog");
+  await id(page, "tab-my").click();
+  await id(page, "start-pack").click();
+  await id(page, "pack-title").fill("聴覚心理学");
+  await expect.poll(place).toMatch(/科目 1\/第1回/);
+  await id(page, "pack-title").fill("第12回 聴覚心理学");
+  await expect.poll(place).toMatch(/科目 1\/第12回/);
+});
+
 test("finding: by words of the title, the week and the class code, and by state; a long week is shown in part", async ({ page, baseURL }) => {
   const sv = await handOut(page, baseURL, { exp: "survey", form: FORM("聴力検査の復習"), config: CONFIG("第2回") });
   const titles = Array.from({ length: 16 }, (_, i) => `小問 ${i + 1}`), lib = library(...titles);

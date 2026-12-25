@@ -9,7 +9,7 @@ import { LIB_KEY, MORE_KEY, UNFILED, addSubject, memoryStorage, putSurvey, readL
 import { markOf } from "../../survey/resume.js";
 import {
   WS_KEY, DRAFT_KEY, TOPICS_MAX, readWs, writeWs, change, weekNo, addTopic, fillTopics, renameTopic, moveTopic, removeTopic, nextNo, topicsOf, removeSubjectOf,
-  rowsOf, arrange, search, hasAny, placeRow, guesses, sortIn, putPlan, findPlan, handedOut, copyRow, removeRow, settle, placeAt, linksOf, bucketOf,
+  rowsOf, arrange, search, hasAny, placeRow, guesses, sortIn, putPlan, findPlan, handedOut, copyRow, removeRow, settle, placeAt, followTitle, linksOf, bucketOf,
 } from "../../js/workspace.js";
 
 const DAY = 86_400_000, NOW = Date.UTC(2026, 11, 26, 3, 0);
@@ -334,6 +334,35 @@ test("reading is forgiving; search finds words in any order, width and case asid
   assert.deepEqual(find("SV22222"), ["第12回 ふりかえり"]);
   assert.equal(find(" ").length, rows.length);
   assert.deepEqual(find("ない言葉"), []);
+});
+
+test("the first week makes itself: by the number in the title of the first material, as long as it holds nothing else and has no name of its own", () => {
+  const words = { subject: "科目 1", week: n => `第${n}回` }, st = memoryStorage(), d = { ws: readWs(st), lib: readLibrary(st).lib };
+  const { subject, topic } = placeAt(d, "first", words, true, "第13回 ふりかえり"), name = () => d.ws.topics.map(t => t.name).join();
+  assert.equal(name(), "第13回");
+  // While the title is written: 「第1」, 「第14回」, a title without a number, and the same after a reload
+  assert.equal(followTitle(d.ws, topic, "第13回 小テスト", words), false);
+  assert.equal(followTitle(d.ws, topic, "第14回 小テスト", words), true);
+  assert.equal(name(), "第14回");
+  writeWs(d.ws, st);
+  d.ws = readWs(st);
+  assert.equal(followTitle(d.ws, topic, "小テスト", words), true);
+  assert.equal(name(), "第1回");
+  // Its own place does not count, that of another material does
+  d.ws.place["p:mine"] = { subject, topic, at: NOW };
+  assert.equal(followTitle(d.ws, topic, "第2回", words, "p:mine"), true);
+  d.ws.place["f:other"] = { subject, topic, at: NOW };
+  assert.equal(followTitle(d.ws, topic, "第3回", words, "p:mine"), false);
+  delete d.ws.place["f:other"];
+  // A week with that number is there already
+  const third = addTopic(d.ws, subject, "第3回 音の高さ", NOW);
+  assert.equal(followTitle(d.ws, topic, "第3回", words, "p:mine"), false);
+  // Named by the teacher, and weeks that the teacher made: they stay as they are
+  assert.equal(followTitle(d.ws, third.id, "第4回", words), false);
+  renameTopic(d.ws, topic, "第2回 聴覚の生理");
+  assert.equal(followTitle(d.ws, topic, "第5回", words, "p:mine"), false);
+  assert.equal(name(), "第2回 聴覚の生理,第3回 音の高さ");
+  assert.equal(followTitle(d.ws, "nothere", "第5回", words), false);
 });
 
 test("a place as it was chosen: a week, 未分類, a new week, a new subject; and the places that an address names", () => {

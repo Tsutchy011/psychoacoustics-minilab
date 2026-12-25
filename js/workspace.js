@@ -6,7 +6,8 @@
 //   pc.survey.draft     the survey in the editor (survey/edit.js)
 // One key is added, for what those do not know:
 //   pc.workspace = { v: 1, topics, place, link, plans, order }
-//     topics   [{ id, subject, name, at }]            the class weeks of all subjects, the first week first
+//     topics   [{ id, subject, name, at, auto? }]     the class weeks of all subjects, the first week first; auto: it made
+//                                                     itself with the first material (placeAt), and goes by that one's title
 //     place    { "<key>": { subject, topic, at, own? } }   where a material was put, and when; own: a saved survey made as
 //                                                     a copy (a row of its own, though it is the same as a handout)
 //     link     { "s:<code>": "f:<id>" }               the saved survey that a handout was made from
@@ -42,7 +43,7 @@ export function readWs(storage = local()) {
   for (const x of Array.isArray(w.topics) ? w.topics : []) {
     if (!isObj(x) || !ID_RE.test(x.id) || ids.has(x.id) || !ID_RE.test(x.subject)) continue;
     ids.add(x.id);
-    topics.push({ id: x.id, subject: x.subject, name: cleanName(x.name, "—"), at: Number(x.at) || 0 });
+    topics.push({ id: x.id, subject: x.subject, name: cleanName(x.name, "—"), at: Number(x.at) || 0, ...(x.auto ? { auto: 1 } : {}) });
   }
   for (const [k, x] of Object.entries(isObj(w.place) ? w.place : {})) {
     if (KEY_RE.test(k) && isObj(x)) place[k] = { subject: str(x.subject), topic: str(x.topic), at: Number(x.at) || 0, ...(x.own ? { own: 1 } : {}) };
@@ -125,6 +126,7 @@ export function renameTopic(ws, id, name) {
   const t = findTopic(ws, id), n = cleanName(name);
   if (!t || !n) return false;
   t.name = n;
+  delete t.auto;
   return true;
 }
 
@@ -416,16 +418,34 @@ export function settle({ ws, lib }, to, words, now = Date.now()) {
 /**
  * Where something new goes, from an address (…&at=<this>): a week's id, "s-<a subject's id>", or "first": the first week,
  * with its subject, both made when there is none. → { subject, topic }, or null when it names nothing that is here.
- * make: false: only what is there already.
+ * make: false: only what is there already. title: of the new thing; a week that is made is the one it names (第13回).
  */
-export function placeAt({ ws, lib }, at, words, make = true) {
+export function placeAt({ ws, lib }, at, words, make = true, title = "") {
   const t = findTopic(ws, at), s = str(at).startsWith("s-") ? lib.subjects.find(x => x.id === at.slice(2) && x.id !== UNFILED) : null;
   if (t) return { subject: t.subject, topic: t.id };
   if (s) return { subject: s.id, topic: "" };
   if (at !== "first") return null;
   if (!make && !lib.subjects.some(x => x.id !== UNFILED)) return null;
-  const subject = firstSubject(lib, words.subject), first = topicsOf(ws, subject)[0] || (make ? addTopic(ws, subject, words.week(1)) : null);
+  const subject = firstSubject(lib, words.subject);
+  let first = topicsOf(ws, subject)[0];
+  if (!first && make) {
+    first = addTopic(ws, subject, words.week(weekNo(title) || 1));
+    if (first) first.auto = 1;
+  }
   return { subject, topic: first ? first.id : "" };
+}
+
+/**
+ * The week that made itself for the first material goes by the number in that one's title while the title is written, so
+ * that 「第13回 ふりかえり」 is not found in 第1回. Not once something else is in the week, or somebody has named it.
+ * key: the material's own, when it has one. → true when the name of the week has changed.
+ */
+export function followTitle(ws, id, title, words, key = "") {
+  const t = findTopic(ws, id), no = weekNo(title) || 1;
+  if (!t || !t.auto || weekNo(t.name) === no || topicsOf(ws, t.subject).some(x => weekNo(x.name) === no)) return false;
+  if (Object.entries(ws.place).some(([k, x]) => x.topic === id && k !== key)) return false;
+  t.name = cleanName(words.week(no));
+  return true;
 }
 
 // ---------------------------------------------------------------- chosen, not handed out yet

@@ -287,7 +287,7 @@ $("#startBtn").addEventListener("click", async () => {
     // It stands where its plan or the earlier handout stood, or in the week it was asked for from
     const { plan, again, place, at } = S.start;
     clearTimeout(saveTimer);
-    change(d => { handedOut(d, r.sid, plan ? { from: "p:" + plan } : again ? { from: "s:" + again } : { place: place || placeAt(d, at, madeWords()) }); });
+    change(d => { handedOut(d, r.sid, plan ? { from: "p:" + plan } : again ? { from: "s:" + again } : { place: place || placeAt(d, at, madeWords(), true, r.config.title) }); });
     location.replace("#open=" + r.sid + "&view=qr");        // Back leads to where the teacher came from, not to handing it out again
   } catch (e) {
     err.textContent = errorText(e);

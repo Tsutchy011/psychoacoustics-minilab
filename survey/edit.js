@@ -53,7 +53,7 @@ import { findKept, fixKept, keepHandout, keptForm, readKept } from "../js/kept.j
 import { PACK } from "../js/lesson-pack.js";
 import { itemBar, newRow, pagesOf, rowWhere } from "../js/item-bar.js";
 import { madeWords, nameOf as nameOfRow, readAll, w } from "../js/place.js";
-import { change, handedOut, keepSurvey, placeAt, removeSubjectOf } from "../js/workspace.js";
+import { change, findTopic, followTitle, handedOut, keepSurvey, placeAt, readWs, removeSubjectOf, writeWs } from "../js/workspace.js";
 import { keepMissing } from "../js/kept-list.js";
 import { initThemeButton } from "../js/theme.js";
 import { waitMark } from "../js/wait.js";
@@ -335,11 +335,11 @@ function persist() {
   S.savedAt = Date.now();
   if (S.first && !isBlank(S.form)) {
     // The first words for a class that has no weeks yet: now it gets its first subject and week
-    const r = change(d => placeAt(d, "first", madeWords()));
+    const r = change(d => placeAt(d, "first", madeWords(), true, S.form.title));
     forgetLib();
     S.first = false;
     if (r.ok) S.place = { ...r.value, at: S.savedAt };
-  }
+  } else weekByTitle();
   stored = store.set(DRAFT, {
     v: 1, form: S.form, savedId: S.savedId, base: S.base, out: S.out, bulk: S.bulk, created: S.created, at: S.savedAt,
     place: S.place, prov: [...S.prov], dist: { days: S.days, title: S.optTitle, lang: S.optLangSet ? S.optLang : "" },
@@ -351,6 +351,13 @@ function persist() {
   drawBar();
 }
 const flush = () => { if (saveTimer) persist(); };
+/** That first week goes by the number in the title, also when it is written later (js/workspace.js followTitle). */
+function weekByTitle() {
+  const ws = readWs(), key = S.savedId ? "f:" + S.savedId : "", { topic } = (key && ws.place[key]) || S.place || {};
+  if (!topic || !(findTopic(ws, topic) || {}).auto || !followTitle(ws, topic, S.form.title, madeWords(), key) || !writeWs(ws)) return;
+  forgetLib();
+  barShown = "";
+}
 
 /**
  * The draft was written in another tab of this site (the teacher's other window, or an AI agent's tab): take it in,

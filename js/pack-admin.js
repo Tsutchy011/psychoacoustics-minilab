@@ -30,7 +30,7 @@ import { findKept, keepHandout, keptForm } from "./kept.js";
 import { keptList, keptDate, daysOf } from "./kept-list.js";
 import { newRow, pagesOf, rowWhere } from "./item-bar.js";
 import { madeWords, nameOf, readAll, subjectsOf, w as ws, whyNot } from "./place.js";
-import { PLANS_MAX, change, fileSlot, findPlan, findTopic, formNow, handedOut, placeAt, putPlan, removePlan, rowsOf } from "./workspace.js";
+import { PLANS_MAX, change, fileSlot, findPlan, findTopic, followTitle, formNow, handedOut, placeAt, putPlan, removePlan, rowsOf } from "./workspace.js";
 import { addSurveyWords } from "./survey/words.js";
 
 addSurveyWords();            // "sv." words: a survey's name, and why its questions cannot be handed out
@@ -508,8 +508,9 @@ function keepPlan() {
   if (blank && !N.plan) return;
   const r = change(d => {
     if (blank) { removePlan(d.ws, N.plan); return { id: "", place: N.place }; }
-    const place = findPlan(d.ws, N.plan) ? null : N.place || placeAt(d, N.at, madeWords());
-    const p = putPlan(d.ws, { id: N.plan, kind: PACK, exp: PACK, title: line(N.title, PACK_LIMITS.title), set: setNow(), place });
+    const title = line(N.title, PACK_LIMITS.title), place = findPlan(d.ws, N.plan) ? null : N.place || placeAt(d, N.at, madeWords(), true, title);
+    const p = putPlan(d.ws, { id: N.plan, kind: PACK, exp: PACK, title, set: setNow(), place });
+    if (p) followTitle(d.ws, (d.ws.place["p:" + p.id] || {}).topic, title, madeWords(), "p:" + p.id);
     return p ? { id: p.id, place: place || N.place } : { ok: false, code: "full", max: PLANS_MAX };
   });
   N.failed = r.ok ? "" : whyNot(r);
@@ -1007,7 +1008,7 @@ async function publish(ctx, { go, say }, to = "") {
       pack: { ...pack, steps: N.steps.map((s, i) => ({ ...pack.steps[i], exp: s.exp, form: s.clean })) } });
     // It stands where it was made, its steps with it; the draft has done its work
     if (!N.edit) change(d => {
-      const place = (N.plan && d.ws.place["p:" + N.plan]) || N.place || placeAt(d, N.at, madeWords());
+      const place = (N.plan && d.ws.place["p:" + N.plan]) || N.place || placeAt(d, N.at, madeWords(), true, config.title);
       handedOut(d, p, { from: N.plan ? "p:" + N.plan : "", place });
       for (const s of N.steps) if (!d.ws.place["s:" + s.sid]) handedOut(d, s.sid, { from: s.fid ? "f:" + s.fid : "", place });
     });
