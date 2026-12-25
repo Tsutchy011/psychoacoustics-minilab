@@ -77,6 +77,15 @@ export function summarize(recs, spec, t) {
   return out;
 }
 
+/**
+ * The rows with the largest value (sign −1: the smallest), for sentences such as "largest at …": several when they are
+ * equal, none when that says nothing (all of them are equal, or more than three).
+ */
+export function topRows(rows, value = r => r.v, sign = 1) {
+  const best = Math.max(...rows.map(r => sign * value(r))), same = rows.filter(r => sign * value(r) > best - 1e-9);
+  return same.length < rows.length && same.length <= 3 ? same : [];
+}
+
 // ---- reading pasted tables (no server) ----
 
 /** Tab-separated (pasted from a spreadsheet) or comma-separated (CSV), with quotes. */

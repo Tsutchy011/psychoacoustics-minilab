@@ -33,6 +33,10 @@ export default {
       dirs: ["L90", "L45", "F", "R45", "R90", "B"].map(d => "localization.dir." + d),
     },
   },
+  summary(st, t) {
+    const [fb, lat, hit] = [st.fb[0], st.lat[0], st.hit[0]];
+    return fb.n && lat.n && hit.n ? t("localization.summary", { hit: Math.round(hit.v), lat: Math.round(lat.v), fb: Math.round(fb.v) }) : "";
+  },
   sample(r) {
     const pc = 0.78, pfb = 0.2;                     // made-up answers: mostly right, some front–back confusions
     const groups = [];

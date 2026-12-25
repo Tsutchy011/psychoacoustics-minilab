@@ -2,6 +2,8 @@ export default {
   "chart.x": "マスカーの中心周波数（kHz）",
   "chart.y": "閾値上昇（dB）",
   "chart.mark": "プローブ音 1 kHz",
+  "summary": "閾値上昇の平均が最も大きかったのは、マスカーの中心周波数が {label} のとき（{v} dB）です。",
+  "summarySides": "1 kHz から 400 Hz 離れたマスカーでは、600 Hz で {lo} dB、1400 Hz で {hi} dB でした。",
 
   // The experiment page
   "page.note": "プローブ音は 5 dB ずつ小さくなり、ある段階でマスカーに埋もれて聞こえなくなります。<b>はっきり聞こえた個数</b>を回答してください。同じ周波数を2回測定して平均します。",

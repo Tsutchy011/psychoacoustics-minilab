@@ -1,6 +1,7 @@
 // Stream segregation: how a galloping rhythm sounds (one sequence, two streams, or either) at four frequency
 // differences and five tempos. The class chart is a grid of the 20 conditions, laid out as the figure in textbooks:
 // faster to the left, larger differences on top; each cell shows how many people gave each answer.
+import { topRows } from "../../js/stats.js";
 import { SEMIS, STEPS, ANSWERS, answerAt, readResult, resultString } from "./logic.js";
 
 const LOOK = { 1: "blue", 3: "line", 2: "accent" };
@@ -17,6 +18,20 @@ export default {
     xLabel: "streaming.chart.x", yLabel: "streaming.chart.y", xEnds: ["streaming.chart.fast", "streaming.chart.slow"],
     condName: (y, x, t) => t("streaming.chart.cond", { y, x }),
     answers: ANSWERS.map(a => ({ id: a.id, label: `streaming.ans.${a.name}`, color: LOOK[a.id] })),
+  },
+  /** The share of 「2つ」 at the smallest and the largest difference, at the slowest and the fastest tempo; where 「どちらにも」 is most common. */
+  summary(st, t) {
+    const got = st.grid.filter(r => r.n), at = id => ANSWERS.findIndex(a => a.id === id);
+    if (got.length < st.grid.length) return "";
+    const share = (rows, i) => Math.round(rows.reduce((a, r) => a + r.c[i] / r.n, 0) / rows.length * 100);
+    const by = (key, v) => share(got.filter(r => r[key] === v), at("2")), ends = list => [list[0], list[list.length - 1]];
+    const [y1, y2] = ends(SEMIS), [x1, x2] = ends(STEPS), either = at("3");
+    const top = topRows(got, r => r.c[either] / r.n);
+    return [
+      t("streaming.summary", { y1, p1: by("y", y1), y2, p2: by("y", y2), n: STEPS.length }),
+      t("streaming.summaryTempo", { x1, p1: by("x", x1), x2, p2: by("x", x2), n: SEMIS.length }),
+      top.length ? t("streaming.summaryEither", { cond: top.map(r => r.label).join(t("share.and")), p: share(top, either) }) : "",
+    ].filter(Boolean).join(t("share.sp"));
   },
   /**
    * One made-up student (sample data): two boundaries near those in textbooks, moved a little for each person.

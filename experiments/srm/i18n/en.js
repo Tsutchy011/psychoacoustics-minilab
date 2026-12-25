@@ -5,6 +5,10 @@ export default {
   "series.same": "Co-located (noise in front)",
   "series.apart": "Separated (noise at 90° right)",
   "series.srm": "Release from masking (SRM)",
+  "summaryUp": "With the noise at 90° right, words correct rose by {d} points on average over the noise in front (mean difference at SNRs of {at} dB). This difference is the spatial release from masking.",
+  "summaryNone": "With the noise at 90° right, words correct were not higher than with the noise in front (mean difference {d} points at SNRs of {at} dB).",
+  "summaryOwn": "The median individual release from masking (SRM) is {v} dB.",
+  "and": ", ",
 
   "page.how": "You hear one word at a time in noise. Type the word you heard. The word always comes <b>from the front</b>; the noise comes <b>from the front (co-located)</b> or <b>from 90° to the right (separated)</b>.",
   "page.lang": "The words are in the language of the page when you start: Japanese words, typed in <b>hiragana</b>, on the Japanese page, and English words, typed in letters, on the English page.",

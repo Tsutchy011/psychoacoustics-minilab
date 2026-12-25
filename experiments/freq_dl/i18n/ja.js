@@ -1,8 +1,8 @@
 export default {
   "chart.y": "周波数弁別閾 Δf ／ f（%）",
-  "summaryItem": "{label}：Δf ≈ {hz} Hz（{pct}%）",
+  "summary": "周波数弁別閾（Δf）の中央値は、{list}でした。",
+  "summaryItem": "{label} で約 {hz} Hz（{pct}%）",
   "join": "、",
-  "tail": "（中央値）",
 
   // The experiment page
   "page.how": "<b>A・B の2つのセット</b>が続けて提示されます。各セットは2つの純音からなり、一方のセットは<b>同じ高さの2音</b>、もう一方は<b>わずかに高さの異なる2音</b>です。<b>どちらのセットに違いがあったか</b>を、必ずどちらかで回答してください（2肢強制選択法）。2回続けて正解すると周波数差が小さくなり、誤答すると大きくなります（2-down 1-up 法）。",

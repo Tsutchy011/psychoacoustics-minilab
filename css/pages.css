@@ -135,6 +135,15 @@ pre.notice { margin: 0.4rem 0 0; white-space: pre-wrap; word-break: keep-all; ov
 .count span { font-size: var(--step-1); font-weight: 700; }
 .h-md { font-size: var(--step-2); }
 .results-body .chart { max-width: 60rem; }
+/* 結果の説明: the result in sentences (js/result-words.js) */
+.result-words { display: flex; flex-direction: column; gap: 0.4rem; max-width: 60rem; padding: 0.7rem 1rem 0.8rem; border-radius: var(--radius-sm); background: var(--soft); }
+.result-words[hidden] { display: none; }
+.result-words .sv-sub { margin: 0; }
+.result-words p { margin: 0; line-height: 1.75; }
+.result-words-text { display: flex; flex-direction: column; gap: 0.3rem; }
+.result-words .row { gap: 0.4rem 1.2rem; }
+.result-words .btn.quiet { padding-inline: 0; }
+.result-words textarea { width: 100%; font-family: var(--font-body); font-size: 1rem; line-height: 1.7; }
 .people { list-style: none; padding: 0; gap: 0; }
 .people li { display: grid; grid-template-columns: 3.6rem minmax(0, 1fr) auto; gap: 0.6rem; align-items: center; padding: 0.4rem 0; border-bottom: 1px dashed var(--line); }
 .people li .v { font-family: var(--font-mono); font-size: var(--step--1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

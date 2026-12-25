@@ -200,21 +200,23 @@
       <p id="emptyMsg" class="muted" data-i18n="share.empty"></p>
       <div id="hiddenMsg" class="chart-hidden" hidden data-i18n="share.hiddenMsg"></div>
       <div id="chartArea" class="stack results-body" hidden>
-        <p id="summary" class="lead"></p>
         <div id="chart" class="chart" role="img"></div>
         <p id="chartNote" class="hint"></p>
         <div id="matrixArea" class="stack" hidden>
           <h3 class="h-sm" data-i18n="share.matrix"></h3>
           <div id="matrix" class="chart" role="img"></div>
         </div>
+        <div id="summary"></div>
         <details class="more">
           <summary data-i18n="share.table"></summary>
           <div class="tablewrap"><table class="tbl" id="tbl"><thead></thead><tbody></tbody></table></div>
         </details>
         <div class="row">
+          <button id="saveReport" class="btn" type="button" data-testid="save-report" data-i18n="rep.save"></button>
           <button id="savePng" class="btn" type="button" data-i18n="share.savePng"></button>
           <button id="saveCsv" class="btn" type="button" data-i18n="share.saveCsv"></button>
         </div>
+        <p class="hint" data-i18n="rep.note"></p>
       </div>
     </div>
 

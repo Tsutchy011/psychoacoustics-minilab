@@ -4,6 +4,9 @@ export default {
   "chart.x": "Signal frequency (kHz)",
   "chart.y": "Amount of masking (dB)",
   "chart.mark": "Masker 1 kHz",
+  "summary": "Mean masking was largest with the signal at {label} ({v} dB).",
+  "summarySides": "It averaged {lo} dB below the masker ({fl} Hz) and {hi} dB above it ({fh} Hz).",
+  "and": " and ",
 
   "page.note": "The signal gets 5 dB softer with each tone and at some point disappears into the masker. Report how many tones you heard <b>clearly</b>. Each condition is measured twice and averaged.",
   "page.warn": "<b>Beware of loud sounds.</b> Put the earphones in both ears and turn the volume down before you start. Do not change the volume during the task.",

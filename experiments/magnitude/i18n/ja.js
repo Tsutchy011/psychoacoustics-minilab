@@ -4,8 +4,8 @@ export default {
   "chart.exponent": "べき指数（個人ごとの推定値）",
   "chart.ref": "10 dB で2倍（べき指数 0.3）",
   "chart.cond": "{d} dB",
-  "summary": "クラス全体では、10 dB の増加で約 {ratio} 倍（べき指数 {exponent}）。",
-  "summaryMedian": "クラス全体では、10 dB の増加で約 {ratio} 倍（べき指数 {exponent}。個人ごとのべき指数の中央値 {median}）。",
+  "summary": "クラス全体では、レベルが 10 dB 増すごとに、感じる大きさが約 {ratio} 倍になりました（べき指数 {exponent}）。",
+  "summaryMedian": "クラス全体では、レベルが 10 dB 増すごとに、感じる大きさが約 {ratio} 倍になりました（べき指数 {exponent}、個人ごとのべき指数の中央値 {median}）。",
 
   // The experiment page
   "page.note": "音圧レベルは校正していないため、横軸の値は目安です。レベル差に対する大きさの変化の傾向は確認できます。",

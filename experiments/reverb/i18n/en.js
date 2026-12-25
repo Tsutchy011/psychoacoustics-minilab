@@ -3,6 +3,10 @@ export default {
   "cat.steady_dry": "Steady noise",
   "cat.mod_dry": "Modulated noise",
   "cat.mod_rev": "Modulated noise\n+ reverberation",
+  "summary": "Mean words correct: {list}.",
+  "summaryItem": "{v}% ({label})",
+  "summaryDiff": "Modulating the noise changed it by {mod} points, and adding reverberation by a further {rev} points.",
+  "join": ", ",
 
   "page.how": "You hear one word at a time in noise. Choose the word you heard from <b>four candidates</b>. There are 24 trials, about 7 minutes in all.",
   "page.note": "There are two kinds of noise: <b>noise of constant level</b> (steady noise) and <b>noise whose level goes up and down quickly</b> (modulated noise). Modulated noise has gaps, and in them you can catch parts of the word. You also compare what happens when the same modulated noise is heard <b>in a reverberant room</b>.",

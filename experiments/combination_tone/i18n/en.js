@@ -3,6 +3,12 @@ export default {
   "chart.y": "Combination tone frequency (Hz)",
   "chart.ref": "Predicted 2f₁−f₂",
   "chart.miss": "Not heard",
+  "summary": "Median combination tone: {list}.",
+  "summaryItem": "{v} Hz for {label} Hz (predicted {ref} Hz)",
+  "summaryDev": "The largest difference from the predicted 2f₁−f₂ is {d} Hz ({p}%).",
+  "summaryMiss": "Not heard by: {list}.",
+  "summaryMissItem": "{n} for {label} Hz",
+  "join": "; ",
 
   "page.note": "Combination tones are faint and can be hard to hear at first. <b>Some people do not hear them.</b> If you cannot hear one, press Not heard; that is recorded as a result too.",
   "page.warn": "<b>Beware of loud sounds.</b> Put the earphones in both ears and turn the volume down before you start. Do not change the volume during the task.",

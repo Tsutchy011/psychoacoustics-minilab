@@ -32,11 +32,14 @@ export function copyable(node, text) {
   node.textContent = breakJa(text);
   node.oncopy = e => {
     if (!e.clipboardData) return;
-    e.clipboardData.setData("text/plain", String(getSelection()).replace(/[\u200b\u2060]/g, ""));
+    e.clipboardData.setData("text/plain", toPaste(getSelection()));
     e.preventDefault();
   };
   return node;
 }
+
+/** Text for the clipboard: without the marks for line breaks (js/wrap-ja.js), and with ordinary spaces. */
+const toPaste = s => String(s).replace(/[\u200b\u2060]/g, "").replace(/\u00a0/g, " ");
 
 /** Read a parameter from ?query, then from #hash (key=value pairs). */
 export function param(name) {
@@ -79,7 +82,7 @@ export function randomId(bytes = 12) {
 /** Copy text inside a click handler. Returns true when it worked.
  *  Embedded pages may block the clipboard API, so an old-style copy is tried as well. */
 export async function copyText(text) {
-  text = String(text).replace(/[\u200b\u2060]/g, "");   // no line-break marks (js/wrap-ja.js) in what people paste
+  text = toPaste(text);
   try {
     await navigator.clipboard.writeText(text);
     return true;

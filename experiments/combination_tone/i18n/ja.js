@@ -3,6 +3,12 @@ export default {
   "chart.y": "結合音の周波数（Hz）",
   "chart.ref": "2f₁−f₂ の計算値",
   "chart.miss": "聞こえなかった",
+  "summary": "結合音の周波数の中央値は、{list}でした。",
+  "summaryItem": "{label} Hz で {v} Hz（計算値 {ref} Hz）",
+  "summaryDev": "2f₁−f₂ の計算値との差は、最も大きい組で {d} Hz（{p}%）です。",
+  "summaryMiss": "聞こえなかった人は、{list}です。",
+  "summaryMissItem": "{label} Hz で {n}人",
+  "join": "、",
 
   // The experiment page
   "page.note": "結合音は小さく、慣れないと聞き取りにくい音です。<b>聞こえない人もいます。</b>聞こえない場合は［聞こえない］を押してください。聞こえないことも結果として記録されます。",

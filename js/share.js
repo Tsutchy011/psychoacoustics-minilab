@@ -9,15 +9,18 @@
 // survey's own results (js/survey/panel.js, loaded only for surveys); #exp=survey opens the editor.
 
 import { t, tIn, lang, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
-import { $, $$, el, param, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
+import { $, $$, el, param, store, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
 import { api, DEMO, HOME, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, updateSession, forgetSession, fixHomeLinks } from "./api.js";
 import { findKept, keepHandout, fixKept } from "./kept.js";
 import { keptDate, daysOf } from "./kept-list.js";
 import { initThemeButton } from "./theme.js";
 import { byId, loadSpec, pageUrl } from "./experiments.js";
 import { resultRegex } from "./formats.js";
-import { summarize, collectTable, fmt } from "./stats.js";
+import { summarize, collectTable } from "./stats.js";
 import { chartSvg, matrixOf, matrixSvg, palette, LIGHT, svgToPng } from "./charts.js";
+import { classTable, chartNotes, classWords, classReport } from "./class-report.js";
+import { daysText, fileName } from "./report.js";
+import { resultWords, sentencesOf } from "./result-words.js";
 import { qrSvg } from "./qr.js";
 import { SITE_ROOT } from "../config.js";
 import { surveyNotice as noticeOf } from "../survey/publish.js";
@@ -27,6 +30,7 @@ const S = {
   sid: "", key: "", info: null, items: new Map(), since: 0,
   hidden: false, timer: 0, lastChange: 0, polling: false, recs: [], pasteRecs: null,
   survey: false, form: null, panel: null, formAsked: false, kept: false,
+  auto: [], note: "", words: null, wordsUi: { edit: false }, unread: "",   // 結果の説明 of an experiment: drawWords()
 };
 
 // Surveys: the "experiment" id of their sessions (js/survey/form.js), the editor, and the results panel.
@@ -45,6 +49,7 @@ async function route() {
   stopPolling();
   closeBig();
   closePanel();
+  Object.assign(S, { auto: [], note: "", words: null, wordsUi: { edit: false } });
   message("");
   // The teacher's own link: keep the key in this browser, then take it out of the address bar.
   const ls = normalizeCode(param("s")), lk = param("k");
@@ -588,8 +593,8 @@ function draw() {
   const has = recs.length > 0;
   // Results the chart cannot use (sent before an experiment changed its measurement): say so, rather than drop them
   const unread = S.view === "live" ? [...S.items.values()].filter(i => !i.omit).length - recs.length : 0;
-  const unreadNote = unread ? t("share.unread", { n: unread }) : "";
-  $("#emptyMsg").textContent = unreadNote || t("share.empty");
+  S.unread = unread ? t("share.unread", { n: unread }) : "";
+  $("#emptyMsg").textContent = S.unread || t("share.empty");
   $("#emptyMsg").hidden = has || S.hidden;
   $("#hiddenMsg").hidden = !S.hidden;
   $("#chartArea").hidden = !has || S.hidden;
@@ -598,21 +603,11 @@ function draw() {
   const w = $("#chart").getBoundingClientRect().width || 700;
   $("#chart").innerHTML = chartSvg(recs, st, S.spec, { width: w, t, pal: palette() });
   $("#chart").setAttribute("aria-label", t("share.chartAria", { n: recs.length }));
-  $("#summary").textContent = S.spec.summary ? S.spec.summary(st, t) : "";
-  $("#summary").hidden = !$("#summary").textContent;
-  const ch = S.spec.chart;
-  const statName = t("stat." + ch.stat);
-  $("#chartNote").textContent = [
-    ...(ch.type === "grid" ? [t("share.noteGrid")] : [
-      t(ch.type === "cat" ? "share.noteCat" : "share.noteXy", { stat: statName }),
-      t("share.noteCi", { stat: statName, how: t("ci." + ch.stat), dir: t(ch.swap ? "share.dirH" : "share.dirV") }),
-      ch.stat === "median" ? t("share.noteMedian") : "",
-    ]),
-    t("share.noteN", { n: recs.length }),
-    unreadNote,
-  ].filter(Boolean).join(t("share.sp"));
+  $("#chartNote").textContent = [...chartNotes(S.spec, recs.length, t), S.unread].filter(Boolean).join(t("share.sp"));
+  S.auto = classWords(st, S.spec, t);
+  drawWords();
   // Presented × answered (sound localization)
-  const mxOn = !!ch.matrix;
+  const mxOn = !!S.spec.chart.matrix;
   $("#matrixArea").hidden = !mxOn;
   if (mxOn) {
     const mat = matrixOf(recs, S.spec);
@@ -623,40 +618,24 @@ function draw() {
   renderTable(st);
 }
 
-/** The table of a grid chart: how many people gave each answer in each condition. */
-function renderGrid(st) {
-  const ch = S.spec.chart, share = (v, n) => (n ? t("tbl.share", { n: v, p: Math.round(v / n * 100) }) : "—");
-  $("#tbl thead").replaceChildren(el("tr", {}, [t("tbl.cond"), t("tbl.n"), ...ch.answers.map(a => t(a.label))].map(h => el("th", { text: h }))));
-  $("#tbl tbody").replaceChildren(...st.grid.map(r => el("tr", {},
-    [r.label, String(r.n), ...r.c.map(v => share(v, r.n))].map(c => el("td", { text: c })))));
+/** 結果の説明: the sentences of the experiment, or what the teacher wrote in their place (for a handout: kept in this browser). */
+const noteKey = sid => "pc.report." + sid;
+function drawWords() {
+  if (!S.words) {
+    const key = S.view === "live" ? noteKey(S.sid) : "", kept = key ? store.get(key, null) : null;
+    if (kept && typeof kept.note === "string") S.note = kept.note;
+    S.words = resultWords({ name: "words", ui: S.wordsUi, auto: () => S.auto, get: () => S.note,
+      set: s => { S.note = s; if (key && s) store.set(key, { note: s }); else if (key) store.del(key); } });
+    $("#summary").replaceChildren(S.words.node);
+  }
+  S.words.draw();
 }
 
 function renderTable(st) {
-  if (st.grid) return renderGrid(st);
-  const ch = S.spec.chart, multi = ch.series.length > 1;
-  const hasMiss = !!ch.missLabel, hasRef = ch.type === "cat" && ch.cats.some(c => c.ref);
-  const head = [t("tbl.cond"), t("tbl.n"), t("tbl.value"), t("tbl.ci"), t("tbl.range")];
-  if (hasRef) head.push(t("tbl.ref"));
-  if (hasMiss) head.push(t(ch.missLabel));
+  const { head, rows } = classTable(st, S.spec, t);
   $("#tbl thead").replaceChildren(el("tr", {}, head.map(h => el("th", { text: h }))));
-  const rows = [];
-  for (const sr of ch.series) {
-    for (const r of st[sr.id]) {
-      const u = sr.unit != null ? sr.unit : (ch.unit || "");
-      const name = sr.single ? t(sr.label) : (multi && sr.label ? t(sr.label) + " · " : "") + r.label;
-      const cells = [
-        el("td", { text: name }),
-        el("td", { text: String(r.n) }),
-        el("td", {}, r.v == null ? "—" : fmt(r.v) + u, el("span", { class: "stat", text: `(${t("stat." + (sr.stat || ch.stat))})` })),
-        el("td", { text: r.ciLo != null ? `${fmt(r.ciLo)}–${fmt(r.ciHi)}${u}` : "—" }),
-        el("td", { text: r.n ? `${fmt(r.min)}–${fmt(r.max)}${u}` : "—" }),
-      ];
-      if (hasRef) cells.push(el("td", { text: r.ref ? r.ref + u : "—" }));
-      if (hasMiss) cells.push(el("td", { text: t("tbl.people", { n: r.miss }) }));
-      rows.push(el("tr", {}, cells));
-    }
-  }
-  $("#tbl tbody").replaceChildren(...rows);
+  $("#tbl tbody").replaceChildren(...rows.map(r => el("tr", {}, r.map(c => (typeof c === "object"
+    ? el("td", {}, c.text, el("span", { class: "stat", text: `(${c.note})` })) : el("td", { text: c }))))));
 }
 
 function renderPeople() {
@@ -740,6 +719,7 @@ $("#confirmYes").addEventListener("click", async () => {
     await api.remove(S.sid, S.key, what);
     if (what === "session") {
       forgetSession(S.sid);
+      store.del(noteKey(S.sid));
       if (S.panel) S.panel.forget();   // a survey: this browser's categories, picks and summaries too
       stopPolling();
       toast(t("share.deletedSession"));
@@ -768,6 +748,22 @@ const stamp = () => {
   const d = new Date(), p = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 };
+/** 結果のまとめ: the chart, the table and the result in words, in one picture to share with the class. */
+$("#saveReport").addEventListener("click", async () => {
+  const recs = S.recs;
+  if (!recs.length) return;
+  const cls = (S.view === "live" && S.info && S.info.config && S.info.config.title) || "", title = t(`exp.${S.exp}.title`);
+  const times = S.view === "live" ? [...S.items.values()].filter(i => !i.omit).map(i => i.updated_at) : [Date.now()];
+  try {
+    const png = await svgToPng(classReport(recs, S.spec, t, {
+      eyebrow: cls || t("share.results"), title,
+      sub: [[daysText(times, lang()), t("rep.people", { n: recs.length })].join(lang() === "ja" ? "　" : " · ")],
+      summary: sentencesOf(S.note, S.auto), more: [S.unread].filter(Boolean),
+    }));
+    saveBlob(png, fileName([cls, title, t("rep.file"), stamp().slice(0, 8)], "png"));
+    toast(DEMO ? t("demo.saveNote") : t("share.saved"));
+  } catch { toast(t("err.other", { code: "png" })); }
+});
 $("#savePng").addEventListener("click", async () => {
   const recs = S.recs;
   if (!recs.length) return;
@@ -901,6 +897,7 @@ $("#demoBanner").hidden = !DEMO;
 addEventListener("hashchange", route);
 addEventListener("langchange", () => {
   refreshTexts();
+  S.words = null;   // made anew in this language
   draw();
   if (S.view === "pack" && packModule) packModule.then(m => m.onLang()).catch(() => {});
   if (S.view === "live" && !$("#packTabs").hidden) packTabs(S.sid);

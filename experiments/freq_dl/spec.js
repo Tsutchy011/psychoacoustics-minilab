@@ -14,7 +14,7 @@ export default {
   },
   summary(st, t) {
     const items = st.main.filter(r => r.n).map(r => t("freq_dl.summaryItem", { label: r.label, hz: (r.v * r.x / 100).toPrecision(2), pct: r.v.toPrecision(2) }));
-    return items.length ? items.join(t("freq_dl.join")) + t("freq_dl.tail") : "";
+    return items.length ? t("freq_dl.summary", { list: items.join(t("freq_dl.join")) }) : "";
   },
   sample(r) {
     return [[1000, 0.3], [4000, 0.5]].map(([f, p]) => {

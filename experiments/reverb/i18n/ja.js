@@ -3,6 +3,10 @@ export default {
   "cat.steady_dry": "定常雑音",
   "cat.mod_dry": "変調雑音",
   "cat.mod_rev": "変調雑音\n＋残響",
+  "summary": "正答率の平均は、{list} でした。",
+  "summaryItem": "{label}で {v}%",
+  "summaryDiff": "雑音を変調したときの変化は {mod} ポイント、さらに残響を加えたときの変化は {rev} ポイントです。",
+  "join": "、",
 
   // The experiment page
   "page.how": "雑音の中で単語が1語ずつ提示されます。<b>4個の候補</b>から、聞こえた単語を選んでください。全24試行で、約7分かかります。",

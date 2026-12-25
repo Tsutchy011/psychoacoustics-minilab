@@ -2,6 +2,10 @@ export default {
   "chart.x": "周波数（Hz）",
   "chart.y": "基準音とのレベル差（dB）",
   "chart.mark": "基準 1 kHz",
+  "summary": "1 kHz の基準音と同じ大きさに聞こえるレベルの平均は、{list} でした（基準音とのレベル差）。",
+  "summaryItem": "{label} で {v} dB",
+  "summaryMost": "最も大きなレベルが必要だった周波数は {most}、最も小さなレベルで足りた周波数は {least} です。",
+  "join": "、",
 
   // The experiment page
   "page.note": "音圧レベルは校正していないため、縦軸の値は目安です。周波数による変化の傾向は確認できます。結果はイヤホンの周波数特性（特に低音の再生能力）によっても変わります。",

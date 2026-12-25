@@ -37,6 +37,8 @@
   --focus: #DD6B20;
   --chart-bg: #FBFCFE;
   --grid: #E4E9F0;
+  /* Series of a chart that only colour tells apart, in this order (js/charts.js holds the same for saved images) */
+  --cat-1: #0070C0; --cat-2: #E04B0B; --cat-3: #0E9F8E; --cat-4: #8A4FBF; --cat-5: #B07A00; --cat-6: #C2307A;
   --shade: rgba(15, 23, 42, 0.55);
   /* QR codes stay dark on white in every theme: some phone cameras cannot read inverted codes. */
   --qr-bg: #FFFFFF;
@@ -86,6 +88,7 @@
   --focus: #FF9A57;
   --chart-bg: #141B25;
   --grid: #2E3A4C;
+  --cat-1: #3D97DE; --cat-2: #F2662E; --cat-3: #12A592; --cat-4: #A97BE0; --cat-5: #C78E14; --cat-6: #E05A98;
   --shade: rgba(0, 0, 0, 0.7);
   --qr-bg: #FFFFFF;
   --qr-fg: #101418;

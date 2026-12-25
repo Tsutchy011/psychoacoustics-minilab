@@ -5,6 +5,7 @@ export default {
   "series.fb": "Front–back confusions",
   "series.lat": "Left–right error",
   "series.hit": "Correct (%)",
+  "summary": "Mean over the six directions: {hit}% correct, left–right error {lat}°, front–back confusions {fb}% (about 50% when front and back cannot be told apart).",
   "dir.L90": "L 90°",
   "dir.L45": "L 45°",
   "dir.F": "Front 0°",

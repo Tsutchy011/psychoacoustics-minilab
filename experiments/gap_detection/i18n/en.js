@@ -2,6 +2,10 @@ export default {
   "chart.y": "Gap detection threshold (ms)",
   "cat.wide": "Broadband noise",
   "cat.nb500": "500 Hz band of noise",
+  "summary": "Median gap detection threshold: {list}.",
+  "summaryItem": "{v} ms ({label})",
+  "summaryRatio": "The 500 Hz band of noise needed a gap about {r} times as long as broadband noise.",
+  "join": ", ",
 
   "page.how": "A noise is played twice (A and B). Only one of them contains a very short <b>silent gap</b>. Answer <b>which noise had the gap</b>, always choosing one of the two (two-interval forced choice). After two correct answers in a row the gap gets shorter; after a wrong answer it gets longer (2-down 1-up). <b>Correct or wrong is shown at first, but not later in the run.</b> When it gets difficult, answer as it sounds to you.",
   "page.note": "The two conditions, broadband noise and a band of noise centred on 500 Hz, take about 3 minutes each. In the band condition another noise (a hiss) keeps playing in the background; the gap is always in the low, humming sound.",

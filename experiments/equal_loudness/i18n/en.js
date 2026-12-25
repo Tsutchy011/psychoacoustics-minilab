@@ -2,6 +2,10 @@ export default {
   "chart.x": "Frequency (Hz)",
   "chart.y": "Level re the standard (dB)",
   "chart.mark": "Standard 1 kHz",
+  "summary": "Mean level that sounds as loud as the 1 kHz standard, relative to it: {list}.",
+  "summaryItem": "{v} dB at {label}",
+  "summaryMost": "The highest level was needed at {most}, the lowest at {least}.",
+  "join": ", ",
 
   "page.note": "Sound levels are not calibrated, so the values on the vertical axis are approximate. The trend across frequency can still be seen. The frequency response of your earphones (especially at low frequencies) also affects the result.",
   "page.warn": "<b>Beware of loud sounds.</b> Put the earphones in both ears and turn the volume down before you start. Do not change the volume during the task.",

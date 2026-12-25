@@ -4,6 +4,8 @@ export default {
   "chart.x": "Masker centre frequency (kHz)",
   "chart.y": "Threshold elevation (dB)",
   "chart.mark": "Probe 1 kHz",
+  "summary": "Mean threshold elevation was largest with the masker at {label} ({v} dB).",
+  "summarySides": "With maskers 400 Hz away from 1 kHz it was {lo} dB (600 Hz) and {hi} dB (1400 Hz).",
 
   "page.note": "The probe gets 5 dB softer with each tone and at some point disappears into the masker. Report how many tones you heard <b>clearly</b>. Each frequency is measured twice and averaged.",
   "page.warn": "<b>Beware of loud sounds.</b> Put the earphones in both ears and turn the volume down before you start. Do not change the volume during the task.",

@@ -8,6 +8,9 @@ export default {
   "ans.one": "1つ",
   "ans.either": "どちらにも",
   "ans.two": "2つ",
+  "summary": "「2つ」と回答した割合は、周波数差が {y1} 半音のとき {p1}%、{y2} 半音のとき {p2}% です（音の開始間隔 {n} 段階の平均）。",
+  "summaryTempo": "音の開始間隔では、{x1} ms のとき {p1}%、{x2} ms のとき {p2}% です（周波数差 {n} 段階の平均）。",
+  "summaryEither": "「どちらにも」の割合が最も高かった条件は、{cond}（{p}%）です。",
   "sub.one": "タタタ・タタタ",
   "sub.either": "聞き方\u200bしだいで",     // on narrow phones the line breaks here
   "sub.two": "低と高が別々に",

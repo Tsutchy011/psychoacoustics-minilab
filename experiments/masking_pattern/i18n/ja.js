@@ -2,6 +2,9 @@ export default {
   "chart.x": "信号音の周波数（kHz）",
   "chart.y": "マスキング量（dB）",
   "chart.mark": "マスカー 1 kHz",
+  "summary": "マスキング量の平均が最も大きかったのは、信号音が {label} のとき（{v} dB）です。",
+  "summarySides": "マスカーより低い側（{fl} Hz）の平均は {lo} dB、高い側（{fh} Hz）の平均は {hi} dB でした。",
+  "and": "・",
 
   // The experiment page
   "page.note": "信号音は 5 dB ずつ小さくなり、ある段階でマスカーに埋もれて聞こえなくなります。<b>はっきり聞こえた個数</b>を回答してください。同じ条件を2回測定して平均します。",

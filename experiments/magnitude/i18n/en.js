@@ -4,8 +4,8 @@ export default {
   "chart.exponent": "Exponent (individual estimates)",
   "chart.ref": "Twice as loud per 10 dB (exponent 0.3)",
   "chart.cond": "{d} dB",
-  "summary": "For the class, loudness grows about {ratio} times per 10 dB (exponent {exponent}).",
-  "summaryMedian": "For the class, loudness grows about {ratio} times per 10 dB (exponent {exponent}; median of individual exponents {median}).",
+  "summary": "For the class, loudness grew about {ratio} times per 10 dB (exponent {exponent}).",
+  "summaryMedian": "For the class, loudness grew about {ratio} times per 10 dB (exponent {exponent}; median of individual exponents {median}).",
 
   "page.note": "Sound levels are not calibrated, so the level values are approximate. The trend of loudness with level can still be seen.",
   "page.warn": "<b>Beware of loud sounds.</b> Put the earphones in both ears and turn the volume down before you start. Do not change the volume during the task.",

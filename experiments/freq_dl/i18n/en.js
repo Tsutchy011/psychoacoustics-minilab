@@ -1,8 +1,8 @@
 export default {
   "chart.y": "Difference limen Δf / f (%)",
-  "summaryItem": "{label}: Δf ≈ {hz} Hz ({pct}%)",
-  "join": "; ",
-  "tail": " (medians).",
+  "summary": "Median difference limen (Δf): {list}.",
+  "summaryItem": "about {hz} Hz ({pct}%) at {label}",
+  "join": ", ",
 
   "page.how": "Two pairs of tones, <b>A and B</b>, are played one after the other. In one pair the two tones are <b>the same in pitch</b>; in the other they <b>differ slightly in pitch</b>. Answer <b>which pair contained the difference</b>, always choosing one of the two (two-interval forced choice). After two correct answers in a row the difference gets smaller; after a wrong answer it gets larger (2-down 1-up).",
   "page.note": "The two conditions, 1 kHz and 4 kHz, take about 3 minutes each. The loudness changes a little from tone to tone on purpose: judge the <b>pitch</b>, not the loudness. <b>Correct or wrong is shown at first, but not later in the run.</b> When it gets difficult, answer as it sounds to you.",
