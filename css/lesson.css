@@ -87,8 +87,10 @@
 .pack-pick .row.between > p { margin: 0; min-width: 0; }
 .pack-pick .row.between > .btn { flex: none; min-height: 0; padding-block: 0.6rem; margin-block: -0.5rem; }   /* level with the note, but as easy to press as before */
 .pack-pick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; max-height: 22rem; overflow: auto; }
-.pack-pick-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.35rem 0.2rem; border-bottom: 1px solid var(--hair); }
+.pack-pick-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.75rem; padding: 0.35rem 0.2rem; border-bottom: 1px solid var(--hair); }
 .pack-pick-row:last-child { border-bottom: 0; }
+.pack-pick-row > :first-child { flex: 1 1 11rem; min-width: 0; }          /* a long button goes under the words rather than squeeze them */
+.pack-pick-row .btn { flex: none; white-space: nowrap; }
 .pack-pick-head { font-size: var(--step--1); font-weight: 700; color: var(--muted); padding-top: 0.4rem; }
 .pack-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.75rem; }
 .pack-field select { min-height: 2.25rem; }
