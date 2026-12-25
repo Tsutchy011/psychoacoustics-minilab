@@ -9,7 +9,7 @@ import { LIB_KEY, MORE_KEY, UNFILED, addSubject, memoryStorage, putSurvey, readL
 import { markOf } from "../../survey/resume.js";
 import {
   WS_KEY, DRAFT_KEY, TOPICS_MAX, readWs, writeWs, change, weekNo, addTopic, fillTopics, renameTopic, moveTopic, removeTopic, nextNo, topicsOf, removeSubjectOf,
-  rowsOf, arrange, search, hasAny, placeRow, guesses, sortIn, putPlan, findPlan, handedOut, copyRow, removeRow, settle, placeAt, followTitle, linksOf, bucketOf,
+  rowsOf, arrange, search, hasAny, placeRow, guesses, sortIn, putPlan, findPlan, planWith, handedOut, copyRow, removeRow, settle, placeAt, followTitle, linksOf, bucketOf,
 } from "../../js/workspace.js";
 
 const DAY = 86_400_000, NOW = Date.UTC(2026, 11, 26, 3, 0);
@@ -175,7 +175,53 @@ test("the same questions elsewhere, and changed questions, are rows of their own
   // A saved survey that a pack is using
   change(d => { putSurvey(d.lib, { subject: a.id, title: "第13回 ふりかえり", form: form("第13回 ふりかえり"), now: NOW }); putSurvey(d.lib, { subject: a.id, title: "", form: form("第10回 ふりかえり"), now: NOW }); }, st);
   rows = rowsOf(read());
-  assert.deepEqual(["第13回 ふりかえり", "第10回 ふりかえり"].map(x => { const r = rows.find(y => y.title === x); return [r.state, r.used]; }), [["draft", "live"], ["draft", "past"]]);
+  assert.deepEqual(["第13回 ふりかえり", "第10回 ふりかえり"].map(x => { const r = rows.find(y => y.title === x); return [r.state, r.pack]; }), [["live", "s:pack333"], ["past", "s:pack222"]]);
+});
+
+test("a survey that is a step of a pack goes with it: out with its answers, then among the past ones; a draft of a pack knows it", () => {
+  const { st, a, sessions, read } = used(), add = (title, f) => { let id = ""; change(d => { id = putSurvey(d.lib, { subject: a.id, title, form: f, now: NOW }).entry.id; }, st); return "f:" + id; };
+  const key = add("第13回 ふりかえり", form("第13回 ふりかえり")), id = key.slice(2), now = () => by(rowsOf(read()), key), links = r => { const l = linksOf(r); return [l.edit, l.share, l.results]; };
+  // The words of the step can be corrected, the students have the link of the pack, the answers are the step's own
+  assert.deepEqual([now().state, now().sid, now().expires_at, now().questions, now().since], ["live", "stepa33", NOW + 29 * DAY, 1, ""]);
+  assert.deepEqual(links(now()), ["survey/edit.html#live=stepa33", "share.html#open=pack333&view=qr", "share.html#open=stepa33"]);
+  assert.equal(bucketOf(by(rowsOf(read(sessions.map(s => (s.sid === "stepa33" ? { ...s, closed: 1 } : s)))), key)), "past", "closed for answers");
+  // The same questions saved once more are a row of their own (deleting one does not take the other)
+  const twin = add("第13回 ふりかえり", form("第13回 ふりかえり"));
+  assert.deepEqual([key, twin].map(k => by(rowsOf(read()), k).keys), [[key], [twin]]);
+
+  // Its words are being corrected in the editor: the row says so, there is no second one, saved or not
+  const draft = st.getItem(DRAFT_KEY), base = JSON.stringify(form("第13回 ふりかえり")), words = JSON.parse(base), out = { sid: "stepa33", at: NOW, mark: markOf(JSON.parse(base)), copy: false };
+  words.items[0].title = "質問の文言を直しました";
+  const set = d => st.setItem(DRAFT_KEY, JSON.stringify({ base, at: NOW, out, ...d }));
+  set({ form: words, savedId: id });
+  assert.deepEqual([now().state, now().pending, now().slot, now().title, by(rowsOf(read()), "d:")], ["live", true, true, "第13回 ふりかえり", undefined]);
+  set({ form: words, savedId: "" });
+  const only = by(rowsOf(read()), "d:");
+  assert.deepEqual([only.state, only.sid, only.pack, only.pending, only.since, linksOf(only).edit], ["live", "stepa33", "s:pack333", true, "", "survey/edit.html#live=stepa33"]);
+  // With one more question it is another survey, changed since it was handed out
+  set({ form: form("第13回 ふりかえり", 2), savedId: "" });
+  assert.deepEqual([by(rowsOf(read()), "d:").state, by(rowsOf(read()), "d:").pack, by(rowsOf(read()), "d:").since], ["draft", "", "handed"]);
+  st.setItem(DRAFT_KEY, draft);
+
+  // The saved survey can go while the pack is out; the pack keeps its questions
+  const r = change(d => removeRow(d, now(), st), st);
+  assert.deepEqual([r.ok, now(), by(rowsOf(read()), "s:pack333").steps[0].title], [true, undefined, "ふりかえり"]);
+  assert.ok(r.undo());
+
+  // The pack has ended: its survey is among the past ones too, and is handed out from its saved copy
+  const later = by(rowsOf(read(sessions.filter(s => s.pack !== "pack333" && s.sid !== "pack333"))), key);
+  assert.deepEqual([later.state, later.sid, later.at, later.pack], ["past", "", NOW - DAY, "s:pack333"]);
+  assert.deepEqual(links(later), [`survey/edit.html#saved=${id}`, `survey/edit.html#saved=${id}&tab=distribute`, ""]);
+  // Only its own answers were deleted: nothing to look at any more
+  assert.equal(by(rowsOf(read(sessions.filter(s => s.sid !== "stepa33"))), key).state, "past");
+
+  // In the draft of a pack: a draft, and the pack takes its name as it is now
+  const own = add("第14回 ふりかえり", form("第14回 ふりかえり")), step = { src: "survey", exp: "survey", fid: own.slice(2), title: "", form: form("古い名前") };
+  let first, second;
+  change(d => { first = putPlan(d.ws, { kind: "pack", exp: "pack", title: "一", set: { steps: [step] } }, NOW); second = putPlan(d.ws, { kind: "pack", exp: "pack", title: "二", set: { steps: [step] } }, NOW + 5); }, st);
+  assert.deepEqual([by(rowsOf(read()), own).state, by(rowsOf(read()), own).pack], ["draft", "p:" + second.id]);
+  assert.deepEqual([planWith(readWs(st), own.slice(2)).id, planWith(readWs(st), ""), planWith(readWs(st), "none")], [second.id, null, null], "of two packs, the one changed last");
+  assert.deepEqual(by(rowsOf(read()), "p:" + first.id).steps, [{ exp: "survey", title: "第14回 ふりかえり" }]);
 });
 
 test("the same experiment or pack handed out every year is one row", () => {

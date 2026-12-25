@@ -119,8 +119,7 @@ export default {
   "handed": "handed out {date}",
   "pending": "has changes that are not applied yet",
   "since.handed": "changed since it was handed out",
-  "used.live": "handed out in a lesson pack",
-  "used.past": "was in a lesson pack",
+  "inPack": "a step of a lesson pack",
   "edit": "Edit",
   "editOf": "Edit “{name}”",
   "share": "QR & link",
@@ -140,7 +139,9 @@ export default {
   "tryStudent": "Try it as a student",
   "remove": "Delete",
   "removeLive": "Delete the answers and the link…",
+  "removePack": "Delete the lesson pack…",
   "removed": "“{name}” was deleted.",
+  "removedStep": "“{name}” was deleted. The lesson pack that is handed out stays as it is.",
   "more": "Show {n} more",
 
   // the top of a material's pages: where it is, and its three pages

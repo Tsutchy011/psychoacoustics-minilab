@@ -53,10 +53,10 @@ export function workspaceView(root, { examples, tried }) {
 
   function facts(r) {
     const out = [];
-    if (r.state === "live") out.push(answered(r), el("span", {}, w("code"), " ", el("span", { class: "code" }, r.sid)));
+    if (r.state === "live") out.push(answered(r), r.pack ? null : el("span", {}, w("code"), " ", el("span", { class: "code" }, r.sid)));
     if (r.cls) out.push(el("span", { class: "ugc" }, breakJa(r.cls)));
     if (r.questions) out.push(quiet(w("questions", { n: r.questions })));
-    if (r.state === "draft" && r.used) out.push(quiet(w("used." + r.used)));
+    if (r.pack) out.push(quiet(w("inPack")));
     if (r.since) out.push(quiet(w("since." + r.since)));
     if (r.pending) out.push(el("span", { class: "pend" }, w("pending")));
     if (r.state === "draft") out.push(quiet(w(r.plan ? "added" : "edited", { date: dated(r.at) })));
@@ -70,9 +70,9 @@ export function workspaceView(root, { examples, tried }) {
     const name = nameOf(r), to = linksOf(r), st = stateOf(r), live = r.state === "live", id = r.sid || r.fid || r.plan || "editor";
     const of = key => plain(w(key, { name }));
     // The same buttons in the same places for every material; only the one that matters now stands out
-    const main = live ? ["results", "primary", to.results, `mine-open-${r.sid}`]
+    const main = live ? ["results", "primary", to.results, `mine-open-${id}`]
       : st === "always" ? ["share", "tint", to.share, `item-share-${id}`]
-      : r.state === "past" ? ["again", "soft", to.share, `kept-again-${r.sid}`] : ["hand", "tint", to.share, `item-hand-${id}`];
+      : r.state === "past" ? ["again", "soft", to.share, `kept-again-${id}`] : ["hand", "tint", to.share, `item-hand-${id}`];
     return el("div", { class: "item", role: "listitem", "data-key": r.key, "data-state": st, "data-testid": `item-${id}` },
       el("div", { class: "what" },
         el("div", { class: "badges" }, kindBadge(r), stateBadge(r)),
@@ -89,7 +89,7 @@ export function workspaceView(root, { examples, tried }) {
           { label: w("copy"), testid: "item-copy", run: () => copied(r, name) },
           r.kind === "exp" ? { label: w("tryStudent"), href: pageUrl(r.exp), testid: "item-try" } : null,
           { line: true },
-          live ? { label: w("removeLive"), href: `${to.share}&end=1`, danger: true, testid: "item-end" } : { label: w("remove"), danger: true, testid: "item-remove", run: () => removed(r, name) },
+          live && !r.pack ? { label: w(r.kind === "pack" ? "removePack" : "removeLive"), href: `${to.share}&end=1`, danger: true, testid: "item-end" } : { label: w("remove"), danger: true, testid: "item-remove", run: () => removed(r, name) },
         ])));
   }
 
@@ -104,7 +104,7 @@ export function workspaceView(root, { examples, tried }) {
   function removed(r, name) {
     const res = change(x => removeRow(x, r));
     if (!res.ok) { toast(whyNot(res), 6000); return; }
-    told(w("removed", { name }), res, draw);
+    told(w(r.state === "live" ? "removedStep" : "removed", { name }), res, draw);
     draw();
   }
 
@@ -386,6 +386,11 @@ export function workspaceView(root, { examples, tried }) {
   function next() {
     while (busy < AT_ONCE && queue.length) { busy++; count(queue.shift()).finally(() => { busy--; next(); }); }
   }
+  function counted(sid, n) {
+    counts.set(sid, n);
+    updateSession(sid, { n });
+    for (const e of $$(`[data-n="${sid}"]`, box.list)) put(e, countText(n));
+  }
   async function count(sid) {
     const r = rows.find(x => x.sid === sid && x.state === "live"), m = findSession(sid);
     if (!r || !m) return;
@@ -393,12 +398,18 @@ export function workspaceView(root, { examples, tried }) {
       const res = await api.results(sid, m.key, NO_ITEMS);
       let n = res.devices;
       // A pack: the step that most students have answered
-      for (const s of r.steps) { const k = findSession(s.sid); if (k) n = Math.max(n, (await api.results(s.sid, k.key, NO_ITEMS)).devices); }
+      for (const s of r.steps) {
+        const k = findSession(s.sid);
+        if (!k) continue;
+        asked.set(s.sid, Date.now());                    // it may have a row of its own: the same answer for both
+        const one = (await api.results(s.sid, k.key, NO_ITEMS)).devices;
+        n = Math.max(n, one);
+        counted(s.sid, one);
+      }
       const closed = res.open ? 0 : 1, turned = !!closed !== !!m.closed;
-      counts.set(sid, n);
-      updateSession(sid, { n, closed });
-      if (turned) { draw(); return; }
-      for (const e of $$(`[data-n="${sid}"]`, box.list)) put(e, countText(n));
+      updateSession(sid, { closed });
+      counted(sid, n);
+      if (turned) draw();
     } catch (e) {
       // Deleted from another computer: only its copy is left
       if (e.code === "not_found") { forgetSession(sid); draw(); }

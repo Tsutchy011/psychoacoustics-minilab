@@ -195,14 +195,15 @@ export function onlyWords(out, form) {
 /**
  * Everything there is, one row per material:
  *   { key, keys, kind: "survey" | "quiz" | "exp" | "pack", exp, state: "live" | "draft" | "past", title, cls, subject,
- *     topic, at, order, sid, fid, plan, slot, since, used, questions, steps: [{ exp, title, sid? }], expires_at, closed }
+ *     topic, at, order, sid, fid, plan, slot, since, pack, questions, steps: [{ exp, title, sid? }], expires_at, closed }
  *   key, keys   its first key, and all of them: a saved survey, the handout made from it and older handouts of the same
  *               questions are one material
  *   title       "" when it has none (then the page names it)      cls   the class title, when it says something else
  *   subject, topic   where it is ("" for none)      at   last changed, or handed out      order   when it was put there
  *   sid         the class code of its (latest) handout      fid   the saved survey      plan   the plan
  *   slot        it is the survey in the editor      since   "saved" | "handed": changed since then
- *   used        a saved survey that is a step of a pack: "live" | "past" (the pack's state)
+ *   pack        a survey that is a step of a pack: the pack's key ("s:…", or "p:…" for a draft). It is in the state of its
+ *               pack: handed out with it, its answers are at hand (sid: the step's own class code)
  *   closed      handed out, and no longer open for answers
  * sessions: mySessions(); kept: readKept(); lib: readLibrary().lib; draft: pc.survey.draft. None of them is changed.
  */
@@ -219,7 +220,7 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
   const fits = (a, b) => a.loose || b.loose || (a.subject === b.subject && (a.topic === b.topic || !a.topic || !b.topic));
   const put = (row, spot, content = "") => {
     Object.assign(row, { keys: [row.key], subject: spot.subject, topic: spot.topic, loose: spot.loose, order: spot.at });
-    rows.push({ cls: "", sid: "", fid: "", plan: "", slot: false, since: "", used: "", pending: false, questions: 0, steps: [], expires_at: 0, closed: false, ...row });
+    rows.push({ cls: "", sid: "", fid: "", plan: "", slot: false, since: "", pack: "", pending: false, questions: 0, steps: [], expires_at: 0, closed: false, ...row });
     if (content) same.set(content, [...(same.get(content) || []), rows[rows.length - 1]]);
   };
   const saved = new Set(lib.surveys.map(e => "f:" + e.id));
@@ -229,7 +230,7 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
   const related = (row, key) => (key.startsWith("f:") ? row.keys.every(k => !k.startsWith("s:") || made(k, key)) : !row.fid || made(key, "f:" + row.fid));
   /** The row of the same content, when it is not somewhere else: it gets one more key. Else null. */
   const join = (content, spot, key, live = false) => {
-    const row = content ? (same.get(content) || []).find(r => fits(r, spot) && related(r, key) && (!live || r.state === "live")) : null;
+    const row = content ? (same.get(content) || []).find(r => fits(r, spot) && related(r, key) && (!live || (r.state === "live" && !r.pack))) : null;
     if (!row) return null;
     row.keys.push(key);
     if (row.loose || (!row.topic && spot.topic)) Object.assign(row, { subject: spot.subject || row.subject, topic: spot.topic, loose: spot.loose, order: spot.at || row.order });
@@ -237,17 +238,22 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
   };
 
   const copies = new Map(kept.map(e => [e.sid, e])), inPack = new Map(), stepForm = new Map(), titles = new Set();
-  const live = new Set(sessions.map(s => s.sid));
+  const live = new Map(sessions.map(s => [s.sid, s]));
   for (const e of kept) {
     if (e.form) titles.add(named(e.form));
     for (const s of e.pack ? e.pack.steps : []) {
       if (!s.form) continue;
       titles.add(named(s.form));
       stepForm.set(s.sid, s.form);
-      const c = JSON.stringify(s.form);
-      if (inPack.get(c) !== "live") inPack.set(c, live.has(e.sid) ? "live" : "past");
+      // The pack that these questions are a step of: one that is out now, and of several the latest
+      const c = JSON.stringify(s.form), was = inPack.get(c), now = { sid: s.sid, pack: e.sid, at: e.at, out: live.has(e.sid) && live.has(s.sid) };
+      if (!was || now.out > was.out || (now.out === was.out && now.at > was.at)) inPack.set(c, now);
     }
   }
+  const asStep = x => {
+    const s = x.out ? live.get(x.sid) : null;
+    return { pack: "s:" + x.pack, ...(s ? { state: "live", sid: s.sid, at: s.created_at, expires_at: s.expires_at, closed: !!s.closed } : { state: "past", at: x.at }) };
+  };
   const stepsOf = e => (e && e.pack ? e.pack.steps.map(s => ({ exp: s.exp, title: s.title || named(s.form), sid: s.sid })) : []);
 
   // 1. handed out now: a row each, as each has its own class code and answers
@@ -262,9 +268,10 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
 
   // Corrected words of a survey that is handed out, in the editor and not applied yet: its row says so, there is no second one
   const slot = isObj(draft) && isForm(draft.form) ? draft : null, handed = new Set(Object.values(ws.link));
-  const own = slot && isObj(slot.out) && !slot.out.copy ? rows.find(r => r.sid === slot.out.sid && r.kind !== PACK) : null;
-  const fixing = !!own && onlyWords((copies.get(own.sid) || {}).form, slot.form);
-  if (fixing) own.pending = true;
+  const out = slot && isObj(slot.out) && !slot.out.copy && live.get(slot.out.sid), own = out ? rows.find(r => r.sid === out.sid && r.kind !== PACK) : null;
+  const fixing = !!out && onlyWords((copies.get(out.sid) || {}).form || stepForm.get(out.sid), slot.form);
+  if (fixing && own) own.pending = true;
+  const fixStep = fixing && !own ? { ...asStep({ sid: out.sid, pack: out.pack, out: true }), pending: true } : null;      // the words of a step
 
   // 2. saved surveys; the one in the editor as it is there
   for (const e of lib.surveys) {
@@ -273,9 +280,9 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
     const key = "f:" + e.id, spot = spotOf(key, e.subject), content = titles.has(named(form)) ? asSent(form, changed ? "" : `${e.id} ${e.saved_at}`) : "";
     const row = join(content, spot, key, true);
     if (row) { row.fid ||= e.id; row.slot ||= here; continue; }
-    const used = (content && inPack.get(content)) || "";
-    put({ key, kind: kindOf(form), exp: SURVEY, state: "draft", title: nameWith(e, form, (ws.place[key] || {}).own) || named(form), fid: e.id, slot: here, used,
-      since: handed.has(key) && !used ? "handed" : "", at: changed ? Number(slot.at) || e.saved_at : e.saved_at, questions: count(form) }, spot, content);
+    const step = content && inPack.get(content), plan = step ? null : planWith(ws, e.id);
+    put({ key, kind: kindOf(form), exp: SURVEY, state: "draft", title: nameWith(e, form, (ws.place[key] || {}).own) || named(form), fid: e.id, slot: here, pack: plan ? "p:" + plan.id : "",
+      since: handed.has(key) && !step ? "handed" : "", at: changed ? Number(slot.at) || e.saved_at : e.saved_at, questions: count(form), ...((here && fixStep) || (step && asStep(step)) || {}) }, spot, content);
   }
 
   // 3. handed out before: one row with the saved survey of the same questions, or its own
@@ -284,6 +291,7 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
     const key = "s:" + e.sid, spot = spotOf(key), content = contentOf(e), row = join(content, spot, key);
     if (row) {
       if (row.state === "draft") Object.assign(row, { state: "past", at: e.at, since: "" });
+      else if (row.pack && row.state === "past") row.at = Math.max(row.at, e.at);
       row.sid ||= e.sid;
       continue;
     }
@@ -293,16 +301,16 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
   }
 
   // 4. the survey that is only in the editor
-  if (slot && !fixing && !lib.surveys.some(e => e.id === slot.savedId) && onlyHere(slot, { lib, kept })) {
+  if (slot && (!fixing || fixStep) && !lib.surveys.some(e => e.id === slot.savedId) && onlyHere(slot, { lib, kept })) {
     const p = isObj(slot.place) ? slot.place : {}, t = topics.get(p.topic);
-    put({ key: "d:", kind: kindOf(slot.form), exp: SURVEY, state: "draft", title: named(slot.form), slot: true, since: isObj(slot.out) && slot.out.mark && !slot.out.copy ? "handed" : "",
-      at: Number(slot.at) || 0, questions: count(slot.form) }, { subject: t ? t.subject : subjects.has(p.subject) ? p.subject : only, topic: t ? t.id : "", at: Number(p.at) || 0, loose: false });
+    put({ key: "d:", kind: kindOf(slot.form), exp: SURVEY, state: "draft", title: named(slot.form), slot: true, since: !fixStep && isObj(slot.out) && slot.out.mark && !slot.out.copy ? "handed" : "",
+      at: Number(slot.at) || 0, questions: count(slot.form), ...(fixStep || {}) }, { subject: t ? t.subject : subjects.has(p.subject) ? p.subject : only, topic: t ? t.id : "", at: Number(p.at) || 0, loose: false });
   }
 
   // 5. chosen, not handed out yet
   for (const p of ws.plans) {
     put({ key: "p:" + p.id, kind: p.kind, exp: p.exp, state: "draft", title: p.kind === PACK ? p.title : "", cls: p.kind === PACK ? "" : p.title, plan: p.id, at: p.at,
-      steps: (Array.isArray(p.set.steps) ? p.set.steps : []).filter(isObj).map(s => ({ exp: str(s.exp), title: str(s.title) || named(s.form) })) }, spotOf("p:" + p.id));
+      steps: stepsIn(p).map(s => ({ exp: str(s.exp), title: str(s.title) || named(formNow({ lib, draft: slot }, s.fid) || s.form) })) }, spotOf("p:" + p.id));
   }
   for (const r of rows) { r.order ||= r.at; delete r.loose; }
   return rows;
@@ -337,7 +345,10 @@ export const bucketOf = r => (r.state === "live" && r.closed ? "past" : r.state)
  *  page): one handed out by its class code, a saved survey, a plan, or a copy to start from again. */
 export function linksOf(r) {
   const survey = r.kind === "survey" || r.kind === "quiz", open = `share.html#open=${r.sid}`;
-  if (r.state === "live") return { edit: survey ? `survey/edit.html#live=${r.sid}` : r.kind === PACK ? `share.html#exp=${PACK}&edit=${r.sid}` : "", share: `${open}&view=qr`, results: open };
+  if (r.state === "live") return {
+    edit: survey ? `survey/edit.html#live=${r.sid}` : r.kind === PACK ? `share.html#exp=${PACK}&edit=${r.sid}` : "",
+    share: `${r.pack ? `share.html#open=${r.pack.slice(2)}` : open}&view=qr`, results: open,             // students have the pack's link
+  };
   if (survey) {
     const it = r.slot ? "" : r.fid ? `saved=${r.fid}` : `from=${r.sid}`;
     return { edit: "survey/edit.html" + (it ? "#" + it : ""), share: "survey/edit.html#" + [it, "tab=distribute"].filter(Boolean).join("&"), results: "" };
@@ -452,6 +463,10 @@ export function followTitle(ws, id, title, words, key = "") {
 
 export const findPlan = (ws, id) => ws.plans.find(p => p.id === id) || null;
 
+const stepsIn = p => (Array.isArray(p.set.steps) ? p.set.steps : []).filter(isObj);
+/** The pack, not handed out yet, that a saved survey is a step of (of several, the one changed last), or null. */
+export const planWith = (ws, fid) => (fid ? ws.plans.filter(p => p.kind === PACK && stepsIn(p).some(s => s.fid === fid)) : []).sort((a, b) => b.at - a.at)[0] || null;
+
 /** Keep a plan (without id: a new one), and its place when one is given. → the plan, or null when there are too many. */
 export function putPlan(ws, { id = "", kind, exp, title = "", set = {}, place = null }, now = Date.now()) {
   let p = findPlan(ws, id);
@@ -548,9 +563,10 @@ export function copyRow(d, row, title, { storage = local(), draft = null } = {},
   return made ? { ok: true, key: "p:" + made.id } : { ok: false, code: "full" };
 }
 
-/** A material goes: its saved survey, its copies, its plan. (What is handed out now is deleted on its own page.) */
+/** A material goes: its saved survey, its copies, its plan. (What is handed out now is deleted on its own page; a pack that
+ *  is out has the questions of its steps, so a saved survey can go meanwhile.) */
 export function removeRow({ ws, lib }, row, storage = local()) {
-  if (row.state === "live") return false;
+  if (row.state === "live" && !row.pack) return false;
   for (const key of row.keys) {
     const id = key.slice(2);
     if (key.startsWith("f:")) removeSurvey(lib, id);

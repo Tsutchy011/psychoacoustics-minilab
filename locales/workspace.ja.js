@@ -118,8 +118,7 @@ export default {
   "handed": "{date}に配布",
   "pending": "反映していない変更があります",
   "since.handed": "配布後に変更あり",
-  "used.live": "授業パックで配布中",
-  "used.past": "授業パックで配布済み",
+  "inPack": "授業パックのステップ",
   "edit": "編集",
   "editOf": "「{name}」を編集",
   "share": "配布・QR",
@@ -139,7 +138,9 @@ export default {
   "tryStudent": "学生の画面で試す",
   "remove": "削除する",
   "removeLive": "回答と配布を削除…",
+  "removePack": "授業パックを削除…",
   "removed": "「{name}」を削除しました。",
+  "removedStep": "「{name}」を削除しました。配布中の授業パックは、そのまま使えます。",
   "more": "ほか {n}件を表示",
 
   // 教材の画面の上部：パンくず、3つの画面の切り替え
