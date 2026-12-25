@@ -8,9 +8,9 @@
 //   ⌘/Ctrl + E                the Settings tab;  ⌘/Ctrl + Enter  hand out;  ⌘/Ctrl + Shift + P  preview
 //   ⌘/Ctrl + I, then I / H / P / V / B (⌘/Ctrl held)   add a question / title and description / image / video /
 //                             section
+//   ⌘/Ctrl + Z                undo;  ⌘/Ctrl + Shift + Z  redo (off the Mac also Ctrl + Y)
 // Added here: ⌘/Ctrl + S (save in this browser), ⌘/Ctrl + Shift + S (save to a file), ⌘/Ctrl + O (open a file),
-// and ? outside text boxes for the list, as on the thesis check pages. ⌘/Ctrl + Z (undo after a deletion or a
-// replacement) is handled in survey/edit.js and only listed here.
+// and ? outside text boxes for the list, as on the thesis check pages.
 // "mod" is ⌘ on a Mac (and on an iPad with a keyboard), Ctrl elsewhere; "alt" is Option on a Mac.
 // No DOM here: actionFor() turns a keydown into the name of an action; survey/edit-keys.js does the rest.
 // Tests: server/test/keys.test.mjs
@@ -25,6 +25,7 @@ export const KEYS = {
   saveFile: ["mod", "shift", "S"],
   open: ["mod", "O"],
   undo: ["mod", "Z"],
+  redo: ["mod", "shift", "Z"],
   settings: ["mod", "E"],
   distribute: ["mod", "Enter"],
   preview: ["mod", "shift", "P"],
@@ -75,6 +76,7 @@ export function keyOf(e) {
 const WITH_MOD = {
   "/": "help", "shift+/": "help", S: "save", "shift+S": "saveFile", O: "open", E: "settings", Enter: "distribute", "shift+P": "preview",
   J: "next", K: "prev", "shift+Enter": "add", "shift+K": "moveUp", "shift+J": "moveDown", "shift+D": "copy", I: "chord",
+  Z: "undo", "shift+Z": "redo",
 };
 
 /**
@@ -96,6 +98,7 @@ export function actionFor(e, { mac = false, typing = false, chordAt = 0, now = D
   }
   if (other) return "";
   const combo = (shift ? "shift+" : "") + k;
+  if (mod && !alt && !mac && combo === "Y") return "redo";       // as Windows programs have it (⌘ + Y is the browser's)
   if (mod && !alt) return Object.hasOwn(WITH_MOD, combo) ? WITH_MOD[combo] : "";
   if (alt && shift && !mod && k === "D") return "remove";
   // ? outside text boxes: the key that types it, or Shift with the slash key (as the thesis check pages read it;

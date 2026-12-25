@@ -17,7 +17,7 @@ test("the Google Forms keys, with ⌘ on a Mac and Ctrl elsewhere", () => {
     ["/", {}, "help"], ["s", {}, "save"], ["S", { shiftKey: true }, "saveFile"], ["o", {}, "open"], ["e", {}, "settings"],
     ["Enter", {}, "distribute"], ["Enter", { shiftKey: true }, "add"], ["P", { shiftKey: true }, "preview"],
     ["j", {}, "next"], ["k", {}, "prev"], ["K", { shiftKey: true }, "moveUp"], ["J", { shiftKey: true }, "moveDown"],
-    ["D", { shiftKey: true }, "copy"], ["i", {}, "chord"],
+    ["D", { shiftKey: true }, "copy"], ["i", {}, "chord"], ["z", {}, "undo"], ["Z", { shiftKey: true }, "redo"],
   ];
   for (const [key, mods, want] of cases) {
     assert.equal(mac(press(key, { metaKey: true, ...mods })), want, `⌘ ${key} on a Mac`);
@@ -29,8 +29,12 @@ test("the Google Forms keys, with ⌘ on a Mac and Ctrl elsewhere", () => {
   // they work while typing too, as in Google Forms
   assert.equal(mac(press("j", { metaKey: true }), { typing: true }), "next");
   assert.equal(win(press("Enter", { ctrlKey: true, shiftKey: true }), { typing: true }), "add");
-  // other letters and ⌘/Ctrl + Z are left to the browser and the page
-  for (const key of ["a", "c", "v", "x", "z", "f", "p"]) assert.equal(mac(press(key, { metaKey: true })), "", key);
+  assert.equal(mac(press("z", { metaKey: true }), { typing: true }), "undo");
+  // Ctrl + Y redoes where Windows programs have it; ⌘ + Y is the browser's
+  assert.equal(win(press("y", { ctrlKey: true })), "redo");
+  assert.equal(mac(press("y", { metaKey: true })), "");
+  // other letters are left to the browser and the page
+  for (const key of ["a", "c", "v", "x", "f", "p"]) assert.equal(mac(press(key, { metaKey: true })), "", key);
 });
 
 test("delete: Option + Shift + D on a Mac (the key types Î there), Alt + Shift + D elsewhere", () => {

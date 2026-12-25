@@ -58,6 +58,7 @@ import { initCsv } from "./edit-csv.js";
 import { initAi } from "./edit-ai.js";
 import { initAgent, importPayload, importHints } from "./agent.js";
 import { initKeys, chips, markKeys, keysLine, menuKeys } from "./edit-keys.js";
+import { createHistory, kindOfInput, placeOf } from "./history.js";
 import { closeDialog, setFocusFallback } from "./dialogs.js";
 import {
   LIB_KEY, OLD_KEY, PER_SUBJECT, SUBJECTS_MAX, readLibrary, writeLibrary, removeOld, memoryStorage, countIn, surveysIn,
@@ -117,7 +118,8 @@ const S = {
   previewed: false,      // a preview was opened from this page: keep it up to date
   pending: null,         // a start action waiting for the answer to "save the draft first?"
   askFrom: null,         // the button that asked
-  undo: null,            // { snap, focusId } behind the message in the dock
+  undo: false,           // the message in the dock offers 元に戻す
+  doc: 0,                // which draft this is: another survey in its place gets the next number (undo and redo)
   msgTimer: 0,
   menu: "",              // the open add menu: "type" | "more" | ""
   panel: "",             // the open toolbar panel: "open" | ""
@@ -306,6 +308,7 @@ function persist() {
     v: 1, form: S.form, savedId: S.savedId, base: S.base, bulk: S.bulk, created: S.created, at: S.savedAt,
     prov: [...S.prov], dist: { days: S.days, title: S.optTitle, lang: S.optLangSet ? S.optLang : "" },
   });
+  hist.note({ savedId: S.savedId, base: S.base, created: S.created });
   if (S.previewed) writePreview();
   renderDraftState();
 }
@@ -320,26 +323,28 @@ const flush = () => { if (saveTimer) persist(); };
 function syncDraft() {
   const d = store.get(DRAFT, null);
   if (!isObj(d) || !(isObj(d.form) || Array.isArray(d.items))) return;      // removed or unreadable: keep this one
-  const snap = snapshot(), mine = JSON.stringify(S.form);
+  const mine = JSON.stringify(S.form);
   clearTimeout(saveTimer);
   saveTimer = 0;
   forgetLib();                                           // the saved copy it names may have been written just now
   if (!readDraft()) return;
+  S.doc = ++docs;
   if (S.cur && !findItem(S.cur)) S.cur = "";
-  if (JSON.stringify(S.form) === mine) { renderDraftState(); return; }
+  if (JSON.stringify(S.form) === mine) { hist.note(step()); renderDraftState(); return; }
+  commit();
   S.problems = [];
   if (S.previewed) writePreview();
   renderAll();
   scheduleCheck();
-  notify(t("sve.draft.synced"), { undo: snap });
+  notify(t("sve.draft.synced"), { undo: true });
 }
 
-/** After every change to the draft: save and check it shortly after; an offer to undo goes away. */
+/** After every change to the draft: one more step for Undo; save and check it shortly after. */
 function changed() {
+  commit();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(persist, 600);
   scheduleCheck();
-  dropUndo();
 }
 
 /** Nothing worth keeping: no title or description anywhere. */
@@ -348,18 +353,137 @@ const isBlank = f => !f.title.trim() && !str(f.desc).trim()
 /** Changed since it was last opened or saved, so replacing it would lose work. */
 const isDirty = () => !isBlank(S.form) && JSON.stringify(S.form) !== S.base;
 
-const snapshot = () => ({ form: clone(S.form), savedId: S.savedId, base: S.base, bulk: S.bulk, created: S.created, prov: new Set(S.prov) });
+// ---------------------------------------------------------------- undo and redo (survey/history.js)
 
-// ---------------------------------------------------------------- messages and undo (in the dock at the bottom)
+let hist = null;                                         // the steps, from the draft as this page read it (start)
+let docs = 0;                                            // the drafts this page has had (S.doc)
+let typed = null;                                        // while an input event runs: the text box it is about
+let ime = 0, imes = 0;                                   // the IME's conversion under way (0: none)
 
-/** A short message in the dock (never over the page): with `undo`, a button that brings back the snapshot. */
-function notify(msg, { undo = null, focusId = "", error = false, link = null } = {}) {
+/** What Undo and Redo go between: the survey (and which of its texts are provisional) with its settings for handing
+ *  out. The saved copy that the draft belongs to goes with it: saving is not undone. */
+const step = () => ({
+  json: JSON.stringify({ form: S.form, prov: [...S.prov], bulk: S.bulk, days: S.days, cls: S.optTitle, lang: S.optLangSet ? S.optLang : "" }),
+  doc: S.doc, savedId: S.savedId, base: S.base, created: S.created,
+});
+/** If the draft is not as it was at the last step: remember that one, so that Undo brings it back. An offer to undo
+ *  an earlier change then goes away. */
+function commit() {
+  if (!hist.commit(step(), typed)) return;
+  dropUndo();
+  renderHist();
+}
+
+/** The buttons ↶ ↷ (beside the tabs; on phones in the dock): off when there is nowhere to go. */
+function renderHist() {
+  const can = { undo: hist.canUndo(), redo: hist.canRedo() };
+  const all = $$("[data-hist]");
+  for (const b of all) if (can[b.dataset.hist]) b.disabled = false;
+  for (const b of all) {
+    if (can[b.dataset.hist]) continue;
+    // A button with the focus that goes off hands it to the other one.
+    if (document.activeElement === b) for (const x of all) if (x !== b && x.parentElement === b.parentElement && !x.disabled) x.focus();
+    b.disabled = true;
+  }
+}
+
+/** Where a changed setting is, for showing it (survey/history.js placeOf). */
+const SETTING_AT = { quiz: "#quizOn", show: "#quizShowBox input:checked", bulk: '#bulkVis button[aria-pressed="true"], #bulkVis button', days: "#optDays", cls: "#optTitle", lang: '#optLang button[aria-pressed="true"]' };
+const PART_AT = {
+  title: ".sve-title", desc: ".sve-desc", explain: ".sve-explain", type: ".sve-type", required: "[data-testid=item-required]", vis: "[data-testid=item-vis]",
+  src: ".sve-url", media: ".sve-media .sve-url, .sve-media input, .sve-addmedia", valid: ".sve-valid-kind, .sve-valid-toggle input", other: ".sve-opt.other .rm, .sve-add-opt",
+};
+const CONTROLS = "input, textarea, select, button";
+
+/** Show where the change was: open its tab and its card, scroll there and light it up. focus: the cursor goes there
+ *  too (it was asked for on the keyboard); at: the control that had the focus, by its place in its card. */
+function showPlace(pl, { focus = false, was = null } = {}) {
+  setTab(pl.tab);
+  let node = null, box = null;
+  const it = pl.item && findItem(pl.item);
+  if (it) {
+    selectItem(it.id);
+    box = cardOf(it.id);
+    if (pl.opt) node = box.querySelector(listSel(pl.part, pl.opt) + " .sve-opt-label");
+    else if (PART_AT[pl.part]) node = box.querySelector(PART_AT[pl.part]);
+    else if (pl.part && was && was.id === it.id) node = box.querySelectorAll(CONTROLS)[was.at] || null;
+    if (!node && pl.part) node = box.querySelector(".sve-type, .sve-sum");
+  } else {
+    if (S.cur && !findItem(S.cur)) selectItem("");
+    node = pl.tab === "s" ? $(SETTING_AT[pl.part] || "#quizOn") : pl.part === "next" ? $(".sve-flow-sel") : $(pl.part === "desc" ? "#fDesc" : "#fTitle");
+    box = node && node.closest(".card, .sve-flow");
+  }
+  if (!box) return;
+  (node || box).scrollIntoView({ block: "nearest", behavior: motion() });
+  if (!focus || !was || was.id !== pl.item) light(box);
+  if (!focus) return;
+  const n = node || box.querySelector(".sve-type, .sve-sum");
+  if (!n || n.disabled) return;
+  n.focus({ preventScroll: true });
+  // The cursor where the change ends (a label that typing replaces stays selected).
+  if (pl.at != null && typingIn(n) && n.selectionStart === n.selectionEnd) try { n.setSelectionRange(pl.at, pl.at); } catch { /* a box without a cursor to set */ }
+}
+
+/** 元に戻す (d < 0) and やり直す: to the step before or after. byKey: on the keyboard, so the cursor goes along. */
+function travel(d, { byKey = false } = {}) {
+  const r = d < 0 ? hist.undo() : hist.redo();
+  if (!r) return false;
+  closePanels();
+  closeMenus();
+  dropUndo();
+  const a = document.activeElement, card = a && a.closest ? a.closest(".sve-item") : null;
+  const was = card ? { id: card.id.slice(3), at: [...card.querySelectorAll(CONTROLS)].indexOf(a) } : a && a.closest && a.closest("#formCard") ? { id: "form", at: 0 } : null;
+  const { from, to } = r, next = JSON.parse(to.json);
+  const place = to.doc === from.doc || to.created === from.created ? placeOf(JSON.parse(from.json), next) : { tab: "q", item: "form", part: "title", opt: "", at: null };
+  Object.assign(S, {
+    form: next.form, prov: new Set(next.prov), bulk: next.bulk, days: next.days, optTitle: next.cls,
+    optLang: next.lang || lang(), optLangSet: !!next.lang, problems: [],
+  });
+  if (to.doc !== from.doc) {
+    // Another draft was in its place: this one belongs to its own saved copy again (if that is still there).
+    const gone = to.savedId && !findSurvey(readLib(), to.savedId);
+    Object.assign(S, { doc: to.doc, created: to.created, savedId: gone ? "" : to.savedId, base: gone ? "" : to.base });
+  }
+  S.folded.delete(place.item);
+  persist();
+  renderAll();
+  scheduleCheck();
+  showPlace(place, { focus: byKey, was });
+  renderHist();
+  say(t(d < 0 ? "sve.undone" : "sve.redone"));
+  return true;
+}
+
+/** ⌘/Ctrl + Z and ⌘/Ctrl + Shift + Z: in the editor's own text boxes too, since the browser forgets what was typed
+ *  in a box whenever its card is drawn again. Boxes elsewhere (names of saved copies) keep the browser's undo. */
+function travelByKey(d) {
+  const a = document.activeElement;
+  if (typingIn(a) && !a.closest("#main")) return false;
+  travel(d, { byKey: true });
+  return true;
+}
+
+/** What is typed in the editor's text boxes becomes one step at a time (survey/history.js): say which box an input
+ *  event is about while it runs, and which word the IME is converting. */
+function wireTyping() {
+  const inMain = n => typingIn(n) && !!n.closest("#main");
+  document.addEventListener("compositionstart", () => { ime = ++imes; }, true);
+  document.addEventListener("compositionend", () => { const c = ime; setTimeout(() => { if (ime === c) ime = 0; }, 0); }, true);
+  document.addEventListener("input", e => { typed = inMain(e.target) ? { box: e.target, kind: kindOfInput(e.inputType), ime } : null; }, true);
+  document.addEventListener("change", e => { typed = inMain(e.target) ? { box: e.target, settle: true } : null; }, true);
+  for (const type of ["input", "change"]) document.addEventListener(type, () => { typed = null; });
+}
+
+// ---------------------------------------------------------------- messages (in the dock at the bottom)
+
+/** A short message in the dock (never over the page): with `undo`, a button that takes back what it is about. */
+function notify(msg, { undo = false, error = false, link = null } = {}) {
   clearTimeout(S.msgTimer);
   const box = $("#dockMsg");
-  S.undo = undo ? { snap: undo, focusId } : null;
+  S.undo = !!undo;
   box.className = "sve-msg" + (error ? " err" : "");
   box.replaceChildren(el("span", { class: "sve-msg-text" }, msg));
-  if (undo) box.append(el("button", { type: "button", class: "btn sve-undo", "aria-keyshortcuts": "Control+Z Meta+Z", onclick: doUndo }, el("span", {}, t("sve.undo")), chips("undo")));
+  if (undo) box.append(el("button", { type: "button", class: "btn sve-undo", "aria-keyshortcuts": "Control+Z Meta+Z", "data-testid": "msg-undo", onclick: undoFromMsg }, el("span", {}, t("sve.undo")), chips("undo")));
   if (link) box.append(el("a", { class: "btn sve-undo", href: link.href, target: "_blank", rel: "noopener", "data-testid": "msg-link" }, link.text));
   box.hidden = false;
   renderDock();
@@ -373,22 +497,24 @@ function clearMsg() {
   clearTimeout(S.msgTimer);
   const box = $("#dockMsg");
   const hadFocus = box.contains(document.activeElement);
-  S.undo = null;
+  S.undo = false;
   box.hidden = true;
   box.replaceChildren();
   renderDock();
   if (hadFocus) (S.tab === "q" ? $("#addQ") : $("#tab" + S.tab.toUpperCase())).focus();
 }
 const dropUndo = () => { if (S.undo) clearMsg(); };
-function doUndo() {
-  const u = S.undo;
-  if (!u) return;
-  clearMsg();
-  Object.assign(S, u.snap);
-  persist();
-  renderAll();
-  if (u.focusId && cardOf(u.focusId)) focusCard(u.focusId);
-  notify(t("sve.undone"));
+/** 元に戻す in a message. The button goes away with it, so the focus goes to what came back (not on phones and tablets,
+ *  where that would open the keyboard). */
+function undoFromMsg() {
+  if (travel(-1, { byKey: !matchMedia("(pointer: coarse)").matches })) notify(t("sve.undone"));
+}
+/** Light up a card for a moment. */
+function light(card) {
+  card.classList.remove("flash");
+  void card.offsetWidth;                                 // start the highlight again
+  card.classList.add("flash");
+  setTimeout(() => card.classList.remove("flash"), 1800);
 }
 
 /** The dock: the add buttons on the Questions tab, and messages on every tab (it shows only for them elsewhere). */
@@ -560,10 +686,7 @@ function goToItem(id, code = "") {
   if (!card) return;
   selectItem(id);
   card.scrollIntoView({ block: "center", behavior: motion() });
-  card.classList.remove("flash");
-  void card.offsetWidth;                                 // start the highlight again
-  card.classList.add("flash");
-  setTimeout(() => card.classList.remove("flash"), 1800);
+  light(card);
   const target = (code && card.querySelector(`[data-fix~="${code}"]`)) || card.querySelector(".sve-title");
   if (target) target.focus({ preventScroll: true });
 }
@@ -1280,12 +1403,11 @@ function addMedia(it, kind) {
   refreshCard(it.id, kind === "tone" ? ".sve-tone input" : ".sve-url");
 }
 function removeMedia(it) {
-  const snap = snapshot();
   delete it.media;
   S.fresh.delete(it.id + ":bad_media");
   changed();
   refreshCard(it.id, ".sve-addmedia");
-  notify(t("sve.media.removed"), { undo: snap, focusId: it.id });
+  notify(t("sve.media.removed"), { undo: true });
 }
 
 function mediaBox(it) {
@@ -1646,18 +1768,18 @@ function addItem(type) {
 function removeItem(id) {
   const i = idx(id);
   if (i < 0) return;
-  const it = S.form.items[i], name = plain(itemName(it)), snap = snapshot();
+  const it = S.form.items[i], name = plain(itemName(it));
   S.form.items.splice(i, 1);
   if (it.type === "section") pruneJumps();
   for (const set of [S.folded, S.descOpen]) set.delete(id);
   if (S.cur === id) S.cur = "";
   changed();
   renderStructure();
-  // The next card's first control (not a text box, so Ctrl/⌘+Z undoes the deletion straight away).
+  // The next card's first control
   const next = S.form.items[i] || S.form.items[i - 1];
   if (next) focusCard(next.id, ".sve-sum, .sve-type");
   else $("#addQ").focus();
-  notify(t("sve.deleted", { what: name }), { undo: snap, focusId: id });
+  notify(t("sve.deleted", { what: name }), { undo: true });
 }
 
 /** A copy right below, with new ids for the item and its options, rows and columns. */
@@ -1745,7 +1867,6 @@ function pruneJumps() {
 function changeType(id, type) {
   const i = idx(id), old = S.form.items[i];
   if (!old || old.type === type) return;
-  const snap = snapshot();
   const it = blankItem(type, itemIds(), lang());
   it.id = old.id;
   it.title = old.title;
@@ -1792,7 +1913,7 @@ function changeType(id, type) {
   if (old.type === "section" || type === "section" || isQ(old) !== isQ(it)) renderStructure();
   else { refreshCard(id); renderBulk(); renderSummary(); runCheck(); }
   focusCard(id, ".sve-type");
-  notify(t("sve.typeChanged", { type: p("sv.type." + type) }), { undo: snap, focusId: id });
+  notify(t("sve.typeChanged", { type: p("sv.type." + type) }), { undo: true });
 }
 
 /** Points and the explanation always carry over; the answer only where it has the same meaning. */
@@ -1814,7 +1935,7 @@ function carryKey(old, type) {
 
 /** Results for all questions at once (new questions get the same). */
 function applyBulk(v) {
-  const qs = S.form.items.filter(isQ), snap = snapshot();
+  const qs = S.form.items.filter(isQ);
   S.bulk = v;
   for (const q of qs) q.vis = v;
   changed();
@@ -1823,7 +1944,7 @@ function applyBulk(v) {
   renderSummary();
   runCheck();
   const vis = p("sv.vis." + v);
-  if (qs.length) notify(t("sve.bulk.done", { n: qs.length, vis }), { undo: snap });
+  if (qs.length) notify(t("sve.bulk.done", { n: qs.length, vis }), { undo: true });
   else notify(t("sve.bulk.later", { vis }));
 }
 
@@ -1921,19 +2042,19 @@ function answerAsk(how) {
 /** The new form takes the draft's place; the old draft can still be brought back with Undo.
  *  prov: ids of items whose title is provisional ("form" for the survey title). */
 function setDraft(form, { savedId = "", msg = "", bulk = "", created = 0, prov = [] } = {}) {
-  const snap = snapshot();
   const ids = itemIdsOf(form);
   Object.assign(S, {
-    form, savedId, base: JSON.stringify(form), bulk: VIS.includes(bulk) ? bulk : "", created: created || Date.now(), cur: "", problems: [],
+    doc: ++docs, form, savedId, base: JSON.stringify(form), bulk: VIS.includes(bulk) ? bulk : "", created: created || Date.now(), cur: "", problems: [],
     prov: new Set((Array.isArray(prov) ? prov : []).filter(x => x === "form" || ids.has(x))),
   });
   for (const set of [S.folded, S.descOpen, S.fresh, S.titleSeen]) set.clear();
+  commit();
   persist();
   setTab("q");
   renderAll();
   scrollTo(0, 0);
   $("#fTitle").focus();
-  if (msg) notify(msg, { undo: snap });
+  if (msg) notify(msg, { undo: true });
 }
 const itemIdsOf = form => new Set((isObj(form) && Array.isArray(form.items) ? form.items : []).map(it => it && it.id));
 
@@ -1944,7 +2065,6 @@ const itemIdsOf = form => new Set((isObj(form) && Array.isArray(form.items) ? fo
  * A provisional text (構成から作る) stays provisional only where the agent left it as it was.
  */
 function updateDraft(form, msg) {
-  const snap = snapshot();
   const before = new Map(S.form.items.map(it => [it.id, it.title]));
   const titleOf = new Map(form.items.map(it => [it.id, it.title]));
   const titleKept = S.form.title === form.title;
@@ -1952,10 +2072,11 @@ function updateDraft(form, msg) {
   S.form = form;
   if (S.cur && !titleOf.has(S.cur)) S.cur = "";
   S.problems = [];
+  commit();
   persist();
   renderAll();
   scheduleCheck();
-  notify(msg, { undo: snap });
+  notify(msg, { undo: true });
 }
 
 /** Handed out just as it is now: its copy is in this browser (js/kept.js), so putting it away loses nothing. */
@@ -1971,10 +2092,9 @@ function startNew() {
   closePanels();
   closeMenus();
   const open = () => {
-    const blank = isBlank(S.form), dist = { days: S.days, optTitle: S.optTitle, optLang: S.optLang, optLangSet: S.optLangSet };
+    const blank = isBlank(S.form);
     Object.assign(S, { days: DAYS.dflt, optTitle: "", optLang: lang(), optLangSet: false });
     setDraft(blankForm(), { msg: blank ? "" : t("sve.new.done") });
-    if (S.undo) Object.assign(S.undo.snap, dist);
   };
   if (handedOut(S.form)) open(); else replaceDraft(open);
 }
@@ -2013,7 +2133,6 @@ function appendItems(raw, { quiz = false, msg = "", title = "" } = {}) {
   const room = Math.max(0, LIMITS.items - (blank ? 0 : S.form.items.length));
   const add = tmp.items.slice(0, room);
   if (!add.length) { notify(t(tmp.items.length ? "sve.list.full" : "sve.imp.none", { n: LIMITS.items }), { error: true }); return 0; }
-  const snap = snapshot();
   if (S.bulk) for (const it of add) if (isQ(it)) it.vis = S.bulk;
   for (const it of add) if (!isQ(it) && (it.type === "image" || it.type === "video") && !str(it.src).trim()) S.fresh.add(it.id + ":bad_media");
   if (blank) {
@@ -2031,7 +2150,7 @@ function appendItems(raw, { quiz = false, msg = "", title = "" } = {}) {
   const first = cardOf(add[0].id);
   if (first) { first.scrollIntoView({ block: "start", behavior: motion() }); focusCard(add[0].id); }
   const left = tmp.items.length - add.length;
-  notify(msg || (left ? t("sve.imp.addedSome", { n: add.length, left }) : t("sve.imp.added", { n: add.length })), { undo: snap, focusId: add[0].id });
+  notify(msg || (left ? t("sve.imp.addedSome", { n: add.length, left }) : t("sve.imp.added", { n: add.length })), { undo: true });
   return add.length;
 }
 
@@ -2825,6 +2944,8 @@ const keys = initKeys({
       case "moveDown": moveByKey(1); return true;
       case "copy": closeMenus(); byItem(duplicateItem); return true;
       case "remove": closeMenus(); byItem(removeItem); return true;
+      case "undo": return travelByKey(-1);
+      case "redo": return travelByKey(1);
       case "add": closeMenus(); addByKey(""); return true;
       default:
         if (a.startsWith("add:")) { closeMenus(); addByKey(a.slice(4)); return true; }
@@ -2840,6 +2961,7 @@ function markStaticKeys() {
   markKeys($("#tabS"), p("sve.tab.s"), "settings");
   markKeys($("#previewBtn"), p("sve.preview"), "preview");
   markKeys($("#pvTop"), p("sve.preview"), "preview");
+  for (const b of $$("[data-hist]")) markKeys(b, p("sve." + b.dataset.hist), b.dataset.hist);
   markKeys($("#addQ"), p("sve.add.question").replace(/^[＋+]\s*/, ""), "add");
   for (const b of $$(".sve-addblock[data-add]")) markKeys(b, p("sve.add." + b.dataset.add).replace(/^[＋+]\s*/, ""), "add:" + b.dataset.add);
   for (const [id, action] of [["fileOpenKeys", "open"], ["distGoKeys", "distribute"], ["previewKeys", "preview"]]) {
@@ -2856,6 +2978,9 @@ function start() {
   fixHomeLinks();
   $("#demoBanner").hidden = !DEMO;
   if (!readDraft()) { S.form = blankForm(); S.base = JSON.stringify(S.form); S.created = Date.now(); }
+  hist = createHistory(step());
+  wireTyping();
+  for (const b of $$("[data-hist]")) b.addEventListener("click", () => travel(b.dataset.hist === "undo" ? -1 : 1));
 
   // the toolbar
   $("#newBtn").addEventListener("click", startNew);
@@ -2907,7 +3032,7 @@ function start() {
   for (const r of $$('input[name="quizShow"]')) r.addEventListener("change", () => { if (r.checked) { S.form.quiz.show = r.value; changed(); renderSummary(); } });
   for (const b of $$("#bulkVis button")) b.addEventListener("click", () => applyBulk(b.dataset.v));
   // … the details of handing out (kept with the draft)
-  const distChanged = () => { persist(); renderDist(); renderSummary(); };
+  const distChanged = () => { commit(); persist(); renderDist(); renderSummary(); };
   $("#optDays").addEventListener("input", () => {
     const s2 = $("#optDays").value.trim();
     if (s2 !== "" && Number.isFinite(Number(s2))) { S.days = daysValue(); distChanged(); }
@@ -2942,13 +3067,7 @@ function start() {
   }
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && S.menu) { closeMenus(true); return; }
-    if (e.key === "Escape" && S.panel) { closePanels(true); return; }
-    // Ctrl/⌘+Z outside text boxes: the same as the Undo button (text boxes keep their own undo).
-    if (S.undo && !typingIn(e.target) && !(e.target && e.target.closest && e.target.closest("dialog"))
-      && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === "z") {
-      e.preventDefault();
-      doUndo();
-    }
+    if (e.key === "Escape" && S.panel) closePanels(true);
   });
 
   // handing out

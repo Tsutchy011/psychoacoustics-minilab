@@ -17,6 +17,9 @@ export default {
   "ask.discard": "保存せずに開く",
   "undo": "元に戻す",
   "undone": "元に戻しました",
+  "redo": "やり直す",
+  "redone": "やり直しました",
+  "hist": "編集の取り消しとやり直し",
 
   // ファイル
   "file.open": "ファイルを開く",
@@ -94,6 +97,7 @@ export default {
   "tab.q": "質問",
   "tab.s": "設定",
   "tab.d": "プレビュー・配布",
+  "tab.dShort": "プレビュー・配布",
   "status.ok": "✓ 配布できます",
   "status.bad": "⚠ 要確認（{n}）",
   "status.pending": "… 入力途中（{n}）",
@@ -283,8 +287,10 @@ export default {
 
   // 項目の追加（画面下）
   "add.question": "＋ 質問を追加",
+  "add.questionShort": "＋ 質問",
   "add.menu": "質問の形式",
   "add.more": "＋ その他の項目",
+  "add.moreShort": "＋ その他",
   "add.moreMenu": "質問以外の項目",
   "add.section": "＋ セクション",
   "add.text": "＋ タイトルと説明",
@@ -749,7 +755,8 @@ export default {
   "keys.r.save": "このブラウザに保存（保存済みの写しには上書き）",
   "keys.r.saveFile": "ファイルに保存（印刷できる控え）",
   "keys.r.open": "ファイルを開く（この画面で保存した控えなど）",
-  "keys.r.undo": "元に戻す（項目の削除や置き換えの直後。入力欄の中では入力の取り消し）",
+  "keys.r.undo": "編集を1つ元に戻す（続けて押すと、さらに前へ）",
+  "keys.r.redo": "元に戻した編集をやり直す",
   "keys.r.esc": "メニュー・パネル・この一覧を閉じる",
   "keys.r.settings": "設定のタブへ",
   "keys.r.distribute": "配布する（プレビュー・配布のタブへ）",

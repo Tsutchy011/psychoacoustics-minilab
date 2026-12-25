@@ -70,7 +70,7 @@ export function markKeys(node, label, action) {
 
 // The list: groups of [action or key names, words]. Key names that are words (クリック …) come from the words.
 const GROUPS = [
-  ["all", [["help", "help"], ["save", "save"], ["saveFile", "saveFile"], ["open", "open"], ["undo", "undo"], [["Esc"], "esc"]]],
+  ["all", [["help", "help"], ["save", "save"], ["saveFile", "saveFile"], ["open", "open"], ["undo", "undo"], ["redo", "redo"], [["Esc"], "esc"]]],
   ["screen", [["settings", "settings"], ["distribute", "distribute"], ["preview", "preview"]]],
   ["items", [["next", "next"], ["prev", "prev"], ["add", "add"], ["moveUp", "moveUp"], ["moveDown", "moveDown"], ["copy", "copy"], ["remove", "remove"]]],
   ["chord", [["add:", "chordQ"], ["add:text", "chordText"], ["add:image", "chordImage"], ["add:video", "chordVideo"], ["add:section", "chordSection"]]],
@@ -146,8 +146,8 @@ export function initKeys(host) {
       setTimeout(() => { if (chordAt && Date.now() - chordAt >= CHORD_MS) endChord(); }, CHORD_MS + 50);
       return;
     }
-    // Holding a key down repeats only moving about and moving items, not adding, copying, deleting or saving.
-    if (e.repeat && !["next", "prev", "moveUp", "moveDown"].includes(a)) { done(); return; }
+    // Holding a key down repeats only moving about, moving items, undo and redo; not adding, copying, deleting or saving.
+    if (e.repeat && !["next", "prev", "moveUp", "moveDown", "undo", "redo"].includes(a)) { done(); return; }
     if (host.run(a) !== false) done();
   }, true);
 

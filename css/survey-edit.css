@@ -161,6 +161,12 @@ html.sve-modal-open { overflow: hidden; }
 }
 .sve-tabs [role="tab"]:hover { color: var(--ink); }
 .sve-tabs [role="tab"][aria-selected="true"] { background: var(--paper); color: var(--navy); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14); }
+/* Undo and redo: at the left end of the tabs' line; on a phone in the dock, always at hand while writing */
+.sve-hist { display: inline-flex; align-items: center; gap: 0.1rem; }
+.sve-hist-top { grid-column: 1; justify-self: start; }
+.sve-hist-dock { display: none; }
+.sve-hist .sve-icon { color: var(--ink); }
+.sve-hist .sve-icon:disabled { color: var(--muted); }
 /* The state of the check: always a symbol and a word */
 .sve-tabend { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 0.45rem; }
 .sve-pvtop { width: 2.1rem; height: 2.1rem; background: var(--navy-soft); color: var(--navy); }
@@ -634,6 +640,9 @@ html.sve-modal-open { overflow: hidden; }
 /* for AI agents (Claude Code and the like): what to ask them, with the guide */
 .sve-agentbox { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.7rem 0.85rem; border-radius: 10px; background: var(--sve-field); border: 1px solid var(--sve-field-line); }
 
+/* Words that are shorter on a phone, or on a very narrow one (one of the two is display: none, so it is read once) */
+.sve-short, .sve-tiny { display: none; }
+
 /* ---- narrower screens: the four block buttons become one menu ---- */
 @media (max-width: 48rem) {
   .sve-addblock { display: none; }
@@ -643,10 +652,12 @@ html.sve-modal-open { overflow: hidden; }
 /* ---- phones ---- */
 @media (max-width: 40rem) {
   html { scroll-padding-top: 3.6rem; }
+  .sve-long { display: none; }
+  .sve-short { display: inline; }
   /* Only the tabs follow the page; the toolbar stays at the top */
   .sve-top { display: contents; }
   .sve-toolbar { gap: 0.35rem; }
-  .sve-state { order: 5; flex-basis: 100%; justify-content: flex-start; margin-left: 0; padding-inline: 0; }
+  .sve-state { flex: 1 1 auto; justify-content: flex-start; margin-left: 0; padding-inline: 0; }
   .sve-toolbar #distGo { margin-left: auto; }
   .sve-tabbar {
     position: sticky; top: 0; z-index: 20; grid-template-columns: minmax(0, 1fr) auto; gap: 0.35rem;
@@ -686,12 +697,23 @@ html.sve-modal-open { overflow: hidden; }
   .sve-tone > .sve-icon-gap { display: none; }
   .sve-tl { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; display: block; font-size: var(--step--1); color: var(--muted); }
   /* The dock: still one line; with a message, the add button keeps only its "+" and the other menu waits */
-  .sve-dock { gap: 0.4rem; padding-inline: 0.45rem; }
+  .sve-dock { gap: 0.3rem; padding-inline: 0.45rem 0.3rem; }
   .sve-dock.has-msg .sve-more { display: none; }
   .sve-dock.has-msg #addQ { padding-inline: 0.7rem; }
   .sve-dock.has-msg #addQ .sve-addlabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .sve-dock.has-msg #addQ::before { content: "＋"; font-size: 1.1rem; line-height: 1; }
   .sve-dock.has-msg #addQ .sve-caret { margin-left: 0.35rem; }
+  /* Undo and redo share the line with the two add buttons */
+  .sve-hist-top { display: none; }
+  .sve-hist-dock { display: inline-flex; flex: none; gap: 0; margin-left: auto; }
+  .sve-hist-dock .sve-icon { width: 2.4rem; height: 2.5rem; }
+  .sve-dock.has-msg .sve-hist-dock { display: none; }
+  .sve-dock:not(.has-msg) :is(#addQ, #addMore) { padding-inline: clamp(0.45rem, 2.6vw, 0.8rem); }
+  .sve-dock:not(.has-msg) .sve-caret { margin-left: clamp(0.25rem, 1.4vw, 0.45rem); }
+  @media (max-width: 23rem) {
+    .sve-notiny, .sve-dock:not(.has-msg) .sve-caret { display: none; }
+    .sve-tiny { display: inline; }
+  }
   .sve-msg { justify-content: space-between; }
   .sve-msg-text { text-align: left; }
   .sve-menu { grid-template-columns: minmax(0, 1fr); }
@@ -753,7 +775,8 @@ html.sve-modal-open { overflow: hidden; }
 /* The keys that fit where the work is: one line in a row that is there anyway (the card's head, the row under the
    options), never wrapped, so the page does not move when it changes; it shortens with an ellipsis instead */
 .sve-keyctx { display: none; }
-@media (hover: hover) and (pointer: fine) {
+/* Not in a narrow window: there the head of a card wraps, and its buttons would move when the line comes and goes */
+@media (hover: hover) and (pointer: fine) and (min-width: 40.01rem) {
   .sve-keyctx {
     display: block; flex: 1 1 0; min-width: 0; margin: 0 0 0 auto; text-align: right;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 0.75rem; line-height: 1.6;

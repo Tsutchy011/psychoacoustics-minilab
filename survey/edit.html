@@ -66,10 +66,15 @@
       <input id="fileInput" type="file" accept=".html,.htm,.json,text/html,application/json" data-testid="file-input" hidden>
     </div>
     <div id="tabbar" class="sve-tabbar">
+      <!-- Undo and redo: here on a wide screen, in the dock on a phone (the one that is not shown is display: none) -->
+      <div class="sve-hist sve-hist-top" role="group" data-i18n-attr="aria-label:sve.hist">
+        <button class="sve-icon" type="button" data-hist="undo" data-testid="tb-undo" data-i18n-attr="aria-label:sve.undo" disabled><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M7.2 3.8 3.6 7.4l3.6 3.6"/><path d="M3.6 7.4h8.2a4.4 4.4 0 0 1 0 8.8H8"/></svg></button>
+        <button class="sve-icon" type="button" data-hist="redo" data-testid="tb-redo" data-i18n-attr="aria-label:sve.redo" disabled><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="m12.8 3.8 3.6 3.6-3.6 3.6"/><path d="M16.4 7.4H8.2a4.4 4.4 0 0 0 0 8.8H12"/></svg></button>
+      </div>
       <div class="sve-tabs" role="tablist" data-i18n-attr="aria-label:sve.tabs">
         <button id="tabQ" role="tab" type="button" aria-selected="true" aria-controls="panelQ" data-tab="q" data-testid="tab-questions" data-i18n="sve.tab.q"></button>
         <button id="tabS" role="tab" type="button" aria-selected="false" aria-controls="panelS" tabindex="-1" data-tab="s" data-testid="tab-settings" data-i18n="sve.tab.s"></button>
-        <button id="tabD" role="tab" type="button" aria-selected="false" aria-controls="panelD" tabindex="-1" data-tab="d" data-testid="tab-distribute" data-i18n="sve.tab.d"></button>
+        <button id="tabD" role="tab" type="button" aria-selected="false" aria-controls="panelD" tabindex="-1" data-tab="d" data-testid="tab-distribute"><span class="sve-long" data-i18n="sve.tab.d"></span><span class="sve-short" data-i18n="sve.tab.dShort"></span></button>
       </div>
       <div class="sve-tabend">
         <!-- The preview (the student page, ?preview=1) from wherever the page is: the same as プレビューを開く -->
@@ -179,11 +184,11 @@
     <div id="dock" class="sve-dock" data-testid="dock">
       <div id="dockAdd" class="sve-dockadd">
         <div class="sve-addq">
-          <button id="addQ" class="btn primary" type="button" aria-expanded="false" aria-controls="typeMenu" data-testid="add-question"><span class="sve-addlabel" data-i18n="sve.add.question"></span><span class="sve-caret" aria-hidden="true">▾</span></button>
+          <button id="addQ" class="btn primary" type="button" aria-expanded="false" aria-controls="typeMenu" data-testid="add-question"><span class="sve-addlabel"><span class="sve-notiny" data-i18n="sve.add.question"></span><span class="sve-tiny" data-i18n="sve.add.questionShort"></span></span><span class="sve-caret" aria-hidden="true">▾</span></button>
           <div id="typeMenu" class="sve-menu" role="group" data-i18n-attr="aria-label:sve.add.menu" data-testid="add-menu" hidden></div>
         </div>
         <div class="sve-addq sve-more">
-          <button id="addMore" class="btn ghost" type="button" aria-expanded="false" aria-controls="moreMenu" data-testid="add-more"><span data-i18n="sve.add.more"></span><span class="sve-caret" aria-hidden="true">▾</span></button>
+          <button id="addMore" class="btn ghost" type="button" aria-expanded="false" aria-controls="moreMenu" data-testid="add-more"><span class="sve-long" data-i18n="sve.add.more"></span><span class="sve-short" data-i18n="sve.add.moreShort"></span><span class="sve-caret" aria-hidden="true">▾</span></button>
           <div id="moreMenu" class="sve-menu" role="group" data-i18n-attr="aria-label:sve.add.moreMenu" data-testid="add-more-menu" hidden></div>
         </div>
         <button class="btn ghost sve-addblock" type="button" data-add="section" data-testid="add-section" data-i18n="sve.add.section"></button>
@@ -193,6 +198,10 @@
       </div>
       <span id="addWhere" class="hint sve-where"></span>
       <div id="dockMsg" class="sve-msg" data-testid="dock-message" hidden></div>
+      <div class="sve-hist sve-hist-dock" role="group" data-i18n-attr="aria-label:sve.hist">
+        <button class="sve-icon" type="button" data-hist="undo" data-testid="dock-undo" data-i18n-attr="aria-label:sve.undo" disabled><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M7.2 3.8 3.6 7.4l3.6 3.6"/><path d="M3.6 7.4h8.2a4.4 4.4 0 0 1 0 8.8H8"/></svg></button>
+        <button class="sve-icon" type="button" data-hist="redo" data-testid="dock-redo" data-i18n-attr="aria-label:sve.redo" disabled><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="m12.8 3.8 3.6 3.6-3.6 3.6"/><path d="M16.4 7.4H8.2a4.4 4.4 0 0 0 0 8.8H12"/></svg></button>
+      </div>
     </div>
   </main>
 
