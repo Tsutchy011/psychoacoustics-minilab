@@ -300,7 +300,7 @@ export default {
   "cls.bannerTitle": "Experiment page for “{title}”. Press Send result at the end (your name is not sent).",
   "cls.gone": "This class code is no longer valid (it may have expired). You can still do the experiment, but the result cannot be sent.",
   "cls.offline": "Could not read the class settings (check your connection). You can go on; the result can be sent once you are connected.",
-  "send.title": "Send your result to the teacher",
+  "send.title": "Send your result",
   "send.titleSelf": "Your result",
   "send.notYet": "(Answers not complete)",
   "send.notYet2": "You can send once all answers are in.",
