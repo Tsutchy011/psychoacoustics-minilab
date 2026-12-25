@@ -30,7 +30,7 @@ export default {
 
   // the teacher's preview
   "preview.banner": "プレビュー：回答は送信されません",
-  "preview.none": "プレビューするアンケートがありません。作成画面の［プレビュー］から開いてください。",
+  "preview.none": "プレビューするアンケートがありません。作成画面の［プレビューを開く］から開いてください。",
   "preview.bad": "アンケートの内容を読み取れませんでした。{why}",
   "preview.doneTitle": "回答の確認が完了しました",
   "preview.doneNote": "この内容で送信できます（プレビューのため、送信はされていません）。",

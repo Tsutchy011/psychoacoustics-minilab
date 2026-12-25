@@ -249,6 +249,72 @@ test("a teacher makes a pack from what was handed out, gets one link, and moves 
   expect(mine).not.toContain(ex.sid);
 });
 
+test("a pack from nothing: a survey made inside it and written in the editor, which leads back; in the list it goes with its pack", async ({ page, baseURL }) => {
+  const id = name => page.locator(`[data-testid="${name}"]`), ready = () => page.waitForFunction(() => !!window.psychoacousticsSurvey);
+  const kinds = () => page.locator("[data-testid^=pack-add-]").evaluateAll(l => l.map(b => b.dataset.testid.slice(9)));
+  await page.goto("share.html#exp=pack");
+  await expect(id("pack-add-survey")).toBeVisible();
+  expect(await kinds()).toEqual(["survey", "exp", "paste"]);                  // nothing is handed out: nothing of that to add
+  await expect(page.getByText("待機ページ")).toBeHidden();                     // what is about steps waits for the first one
+  await id("pack-title").fill("第3回 音の高さ");
+  await id("pack-add-survey").click();
+  await id("pack-new-survey").click();
+  await ready();
+
+  // The editor knows where it belongs: the one way on is back to the pack
+  const band = id("draft-note");
+  expect(await plainText(band)).toContain("授業パック「第3回 音の高さ」のステップです");
+  await expect(id("tb-distribute")).toHaveCount(0);
+  await expect(id("place-pack")).toHaveAttribute("href", /share\.html#exp=pack&plan=\w+$/);
+  await id("to-pack").click();
+  // Nothing is written yet: the step says so, and the pack is not handed out like that
+  await expect.poll(() => plainText(id("pack-step-1-questions"))).toBe("質問を作る");
+  await expect(page.getByText("待機ページ").first()).toBeVisible();
+  await id("pack-publish").click();
+  expect(await plainText(id("pack-msg"))).toContain("1番目のアンケートには、まだ質問がありません");
+  await id("pack-step-1-questions").click();
+  await ready();
+  await id("form-title").fill("第3回 ふりかえり");
+  await id("item-title").fill("音の高さの説明は、理解できましたか。");
+  await id("opt-1").fill("はい");
+  await id("tab-distribute").click();                                          // handing it out alone is still possible, and what that means is said
+  expect(await plainText(band)).toContain("このアンケートだけのQRコードになります");
+  await id("to-pack").filter({ visible: true }).click();
+  await expect(id("pack-step-1-name")).toHaveAttribute("placeholder", "第3回 ふりかえり");
+  expect(await plainText(id("pack-step-1-questions"))).toBe("質問を編集");
+  await page.reload();
+  await expect(id("pack-step-1-name")).toHaveAttribute("placeholder", "第3回 ふりかえり");
+  await expect(id("pack-title")).toHaveValue("第3回 音の高さ");
+  await id("pack-publish").click();
+  await expect(page).toHaveURL(/share\.html#open=[2-9a-z]{7}&view=qr$/);
+  const code = (await id("pack-code").textContent()).trim();
+
+  // Students read the name that the page showed for the step
+  await page.goto(`lesson.html?p=${code}`);
+  expect(await plainText(id("lesson-steps"))).toMatch(/^①第3回 ふりかえり/);
+
+  // The list: the pack, and after it the survey, out like its pack; its answers are one press away, the link is the pack's
+  await page.goto("./");
+  await expect(page.locator("#my .item")).toHaveCount(2);
+  expect((await page.locator("#my .item .t").evaluateAll(l => l.map(n => n.textContent.replace(/[\u200b\u2060]/g, ""))))).toEqual(["第3回 音の高さ", "第3回 ふりかえり"]);
+  const row = page.locator("#my .item").nth(1), hrefs = () => row.locator(".acts a").evaluateAll(l => l.map(a => a.getAttribute("href")));
+  expect(await plainText(row)).toMatch(/^アンケート受付中第3回 ふりかえり.*授業パックのステップ/);
+  const [edit, share, results] = await hrefs();
+  expect([edit, share, results]).toEqual([expect.stringMatching(/^survey\/edit\.html#live=\w{7}$/), `share.html#open=${code}&view=qr`, expect.stringMatching(/^share\.html#open=\w{7}$/)]);
+  await row.locator("a").nth(2).click();
+  await expect(id("pack-tab-1")).toHaveClass(/here/);
+  await expect(page.locator("#surveyCard")).toBeVisible();
+  // The saved survey can go; the pack stays as it is
+  await page.goto("./");
+  await row.locator("[data-testid^=item-more-]").click();
+  await expect(page.locator(".menu.open [data-testid=item-end]")).toHaveCount(0);
+  await page.locator(".menu.open [data-testid=item-remove]").click();
+  await expect(page.locator("#my .item")).toHaveCount(1);
+  expect(await plainText(page.locator(".toast").last())).toContain("配布中の授業パックは、そのまま使えます");
+  await id("undo").click();
+  await expect(page.locator("#my .item")).toHaveCount(2);
+});
+
 test("the drawn guide to the Google Form's link: one field or two, and the words it shows are the ones the page reads", async ({ page, baseURL }) => {
   const guide = page.locator("[data-testid=gform-guide]"), url = page.locator("[data-testid=pack-gform-url]");
   const marks = () => guide.locator("ol > li").nth(1).locator(".gf-mark").evaluateAll(ns => ns.map(n => n.textContent.replace(/[\u200b\u2060]/g, "")));

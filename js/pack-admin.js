@@ -20,17 +20,18 @@ import { api, DEMO, HOME, NO_ITEMS, SID_RE, mySessions, rememberSession, findSes
 import { EXPERIMENTS, byId, loadSpec } from "./experiments.js";
 import { qrSvg } from "./qr.js";
 import { SITE_ROOT } from "../config.js";
-import { SURVEY, cleanForm, FormError } from "./survey/form.js";
+import { SURVEY, blankForm, cleanForm, FormError } from "./survey/form.js";
+import { isBlank } from "../survey/resume.js";
 import { readSets } from "../survey/sets.js";
 import { PACK, PACK_LIMITS, END, cleanRiape, riapeLink, readPrefill, gformUrl, stepKind, packConfig, line, waitPos, nextWait, readHandout } from "./lesson-pack.js";
 import { lessonUrl, markOf, endName } from "./lesson-bar.js";
 import { waitMark } from "./wait.js";
 import { prefillGuide, typedFor } from "./gform-guide.js";
-import { findKept, keepHandout, keptForm } from "./kept.js";
+import { findKept, keepHandout, keptForm, readKept } from "./kept.js";
 import { keptList, keptDate, daysOf } from "./kept-list.js";
 import { newRow, pagesOf, rowWhere } from "./item-bar.js";
 import { madeWords, nameOf, readAll, subjectsOf, w as ws, whyNot } from "./place.js";
-import { PLANS_MAX, change, fileSlot, findPlan, findTopic, followTitle, formNow, handedOut, placeAt, putPlan, removePlan, rowsOf } from "./workspace.js";
+import { PLANS_MAX, change, fileSlot, findPlan, findTopic, followTitle, formNow, handedOut, keepSurvey, placeAt, putPlan, removePlan, rowsOf } from "./workspace.js";
 import { addSurveyWords } from "./survey/words.js";
 
 addSurveyWords();            // "sv." words: a survey's name, and why its questions cannot be handed out
@@ -411,7 +412,7 @@ function freshState() {
     from: "", done: false, failed: "",          // the earlier pack it was filled in from; handed out; why it is not kept
     again: null,            // made from a copy: { title, date, missing: [names of steps that are not in it] }
     base: null,             // the list of copies to start from (js/kept-list.js)
-    steps: [],              // { src: "mine" | "exp" | "survey", sid?, exp, fid?, form?, title, label, wait?: { note, open } }
+    steps: [],              // { src: "mine" | "exp" | "survey", sid?, exp, fid?, form?, title, wait?: { note, open } }
                             // fid: the saved survey it is, which may change until the pack is handed out
     endWait: null,          // the waiting page before the end: { note, open }, or null (as a step's wait)
     picking: "",            // the list open under the steps: "" | "mine" | "exp" | "survey" | "paste"
@@ -438,7 +439,14 @@ async function sampleOf(exp) {
   return samples.get(exp);
 }
 
-const defaultName = s => (s.exp === SURVEY ? ((s.form || (s.sid && keptForm(s.sid)) || {}).title) || s.label || "" : plain(t(`exp.${s.exp}.title`)));
+/** The title a step gets: as typed, else the title of the survey itself. ("": students see the experiment's name, or 「ステップ 2」.) */
+const titleOf = s => line(s.title || (s.exp === SURVEY && (s.form || (s.sid && keptForm(s.sid)) || {}).title) || "", PACK_LIMITS.stepTitle);
+/** What students call step i of the form, in the language l. */
+const shownName = (s, i, l = lang()) => nameIn(l, { exp: s.exp, title: titleOf(s) }, i);
+/** A survey made here whose questions are still to be written. */
+const isEmpty = s => s.src === "survey" && !!s.form && isBlank(s.form);
+/** What this browser has handed out and can be a step. */
+const canBeStep = m => m.exp !== PACK && (m.exp === SURVEY || !!(byId(m.exp) && byId(m.exp).collect));
 
 /** The reaction paper as set in the form: { riape } or { error }. */
 function riapeOf() {
@@ -482,7 +490,7 @@ function typeLink(text) {
 /** All of the form that a draft keeps. */
 const setNow = () => ({ lang: N.lang, days: N.days, endWait: N.endWait,
   riape: riapeOf().riape || { mode: N.riape.mode, includeSurvey: N.riape.includeSurvey, prefill: N.riape.prefill, url: N.riape.url },
-  steps: N.steps.map(({ src, sid, exp, fid, form, title, label, wait }) => ({ src, sid, exp, fid, form, title, label, wait })) });
+  steps: N.steps.map(({ src, sid, exp, fid, form, title, wait }) => ({ src, sid, exp, fid, form, title, wait })) });
 const signature = () => JSON.stringify([line(N.title, PACK_LIMITS.title), setNow()]);
 const isChanged = () => !N.done && signature() !== N.kept;
 
@@ -493,7 +501,7 @@ function fillPlan({ title, set }, d) {
   for (const s of (Array.isArray(set.steps) ? set.steps : []).filter(Boolean)) {
     const x = { src: s.src, exp: s.exp, title: line(s.title, PACK_LIMITS.stepTitle), wait: wait(s.wait) }, form = formNow(d, s.fid) || s.form;
     if (s.src === "mine" ? SID_RE.test(s.sid) : s.src === "survey" ? form : byId(s.exp) && byId(s.exp).collect) {
-      N.steps.push({ ...x, ...(s.src === "mine" ? { sid: s.sid, label: line(s.label, PACK_LIMITS.title) } : s.src === "survey" ? { form, fid: formNow(d, s.fid) ? s.fid : "" } : {}) });
+      N.steps.push({ ...x, ...(s.src === "mine" ? { sid: s.sid } : s.src === "survey" ? { form, fid: formNow(d, s.fid) ? s.fid : "" } : {}) });
     }
   }
   setRiape(set.riape);
@@ -579,7 +587,7 @@ export async function renderNew(root, ctx, { edit: editCode = "", again: againCo
       const pack = packConfig(r.config);
       Object.assign(N, { edit: editCode, key: mine.key, title: pack.title, lang: pack.lang });
       const waitAt = before => { const w = (pack.waits || []).find(x => x.before === before); return w ? { note: w.note, open: w.open } : null; };
-      N.steps = pack.steps.map(s => ({ src: "mine", sid: s.sid, exp: s.exp, title: s.title, label: (findSession(s.sid) || {}).title || "", wait: waitAt(s.sid) }));
+      N.steps = pack.steps.map(s => ({ src: "mine", sid: s.sid, exp: s.exp, title: s.title, wait: waitAt(s.sid) }));
       N.endWait = waitAt(END);
       setRiape(pack.riape);
     } catch (e) {
@@ -656,21 +664,21 @@ function drawNew(root, ctx) {
   /** ［質問を編集］ of a survey among the steps: its own page. */
   const questionsOf = (s, i) => {
     const to = s.exp !== SURVEY ? "" : s.src === "mine" ? findSession(s.sid) && `live=${s.sid}` : s.fid && `saved=${s.fid}`;
-    return to ? el("a", { class: "btn pill pack-questions", href: new URL(`survey/edit.html#${to}`, SITE_ROOT).href, target: N.edit ? "_blank" : null, rel: N.edit ? "noopener" : null,
-      "aria-label": plain(t("pack.questionsOf", { n: i + 1 })), "data-testid": `pack-step-${i + 1}-questions` }, t("pack.questions")) : null;
+    return to ? el("a", { class: "btn pill pack-questions" + (isEmpty(s) ? " todo" : ""), href: new URL(`survey/edit.html#${to}`, SITE_ROOT).href, target: N.edit ? "_blank" : null, rel: N.edit ? "noopener" : null,
+      "aria-label": plain(t("pack.questionsOf", { n: i + 1 })), "data-testid": `pack-step-${i + 1}-questions` }, t(isEmpty(s) ? "pack.questionsNew" : "pack.questions")) : null;
   };
   const drawSteps = () => {
     const n = N.steps.length;
     stepsBox.replaceChildren(
       n ? el("ol", { class: "pack-rows pack-edit", "data-testid": "pack-edit-steps" }, N.steps.flatMap((s, i) => {
         const name = el("input", { type: "text", class: "pack-name", maxlength: String(PACK_LIMITS.stepTitle), value: s.title,
-          placeholder: defaultName(s), "aria-label": plain(t("pack.stepName", { n: i + 1 })), "data-testid": `pack-step-${i + 1}-name` });
+          placeholder: shownName({ ...s, title: "" }, i), "aria-label": plain(t("pack.stepName", { n: i + 1 })), "data-testid": `pack-step-${i + 1}-name` });
         name.addEventListener("input", () => { s.title = name.value; drawPreview(); });
         return [gapRow(i), el("li", { class: "pack-row" },
           el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
           el("span", { class: "stack tight pack-row-text" },
             el("span", { class: "row tight-row" }, el("span", { class: "tag", text: kindWord(s.exp) }),
-              el("span", { class: "muted small", text: s.src !== "mine" ? t("pack.src.new") : t(findSession(s.sid) ? "pack.src.mine" : "pack.src.noKey", { code: s.sid }) }),
+              el("span", { class: "muted small", text: s.src !== "mine" ? t(isEmpty(s) ? "pack.src.blank" : "pack.src.new") : t(findSession(s.sid) ? "pack.src.mine" : "pack.src.noKey", { code: s.sid }) }),
               questionsOf(s, i)),
             name),
           el("span", { class: "row pack-acts" },
@@ -680,12 +688,13 @@ function drawNew(root, ctx) {
       }), gapRow(n), el("li", { class: "pack-row pack-end" },
         el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(n) }),
         el("span", { class: "pack-row-text", "data-testid": "pack-edit-end" }, el("b", { text: endWord() }), " ", el("span", { class: "muted small", text: t("pack.endNote") }))))
-        : el("p", { class: "muted", text: t("pack.stepsNone") }),
+        : el("p", { text: t("pack.stepsNone") }),
       el("div", { class: "row" },
-        ["mine", "exp", "survey", "paste"].map(k => el("button", {
+        ["survey", "exp", ...(mySessions().some(canBeStep) ? ["mine"] : []), "paste"].map(k => el("button", {
           class: "btn" + (N.picking === k ? " tint" : ""), type: "button", "aria-expanded": String(N.picking === k), "data-testid": `pack-add-${k}`,
           disabled: n >= PACK_LIMITS.steps, onclick: () => { N.picking = N.picking === k ? "" : k; drawSteps(); drawPick(); },
         }, t("pack.add." + k)))));
+    for (const p of about) p.hidden = !n;                // what they are about is of use once there are some
   };
   const move = (i, d) => {
     const j = i + d;
@@ -748,7 +757,7 @@ function drawNew(root, ctx) {
         const name = info.exp === SURVEY ? own || plain(t("sv.name")) : plain(t(`exp.${info.exp}.title`));
         N.paste = "";
         N.pasteMsg = { text: t(findSession(h.sid) ? "pack.paste.done" : "pack.paste.doneNoKey", { name }), bad: false };
-        add({ src: "mine", sid: h.sid, exp: info.exp, title: info.exp === SURVEY ? line(own, PACK_LIMITS.stepTitle) : "", label: cls });
+        add({ src: "mine", sid: h.sid, exp: info.exp, title: info.exp === SURVEY ? line(own, PACK_LIMITS.stepTitle) : "" });
         pickBox.querySelector("[data-testid=pack-paste]")?.focus();
       } catch (e) {
         tell(e.code === "not_found" ? t("pack.paste.none", { code: h.sid }) : e.code === "bad_key" ? t("pack.paste.badKey") : ctx.errorText(e), true);
@@ -776,9 +785,9 @@ function drawNew(root, ctx) {
     let note = "", items = [];
     if (N.picking === "mine") {
       note = t("pack.pick.mineNote");
-      items = sorted(mySessions().filter(m => m.exp !== PACK && !used.has(m.sid) && (m.exp === SURVEY || (byId(m.exp) && byId(m.exp).collect))), m => "s:" + m.sid,
+      items = sorted(mySessions().filter(m => canBeStep(m) && !used.has(m.sid)), m => "s:" + m.sid,
         m => pickRow(m.title || plain(t(`exp.${m.exp}.title`)), `${kindWord(m.exp)} · ${t("home.code")} ${m.sid}`, () => {
-          const step = { src: "mine", sid: m.sid, exp: m.exp, title: "", label: m.title || "" };
+          const step = { src: "mine", sid: m.sid, exp: m.exp, title: "" };
           add(step);
           if (m.exp === SURVEY) nameStep(step);
         }, `pack-pick-${m.sid}`), t("pack.pick.others"));
@@ -810,12 +819,31 @@ function drawNew(root, ctx) {
         add({ src: "survey", exp: SURVEY, fid, form: x.form, title: line(x.title || (x.form && x.form.title) || "", PACK_LIMITS.stepTitle) });
       };
       items = groups.flatMap(([name, list], g) => [head(name), ...list.map((x, i) => pickRow(x.title || plain(t("sv.name")), "", () => addSurvey(x), `pack-pick-survey-${g + 1}-${i + 1}`))]);
-      if (!items.length) items = [el("li", { class: "muted", text: t("pack.pick.surveyNone") })];
+      // A new one: made here, written in the editor, which leads back. (A pack that is handed out has no draft to come back to.)
+      if (!N.edit) items.unshift(el("li", { class: "pack-pick-row" },
+        el("span", { class: "stack tight" }, el("span", { text: t("pack.pick.new") }), el("span", { class: "muted small", text: t("pack.pick.newOne") })),
+        el("button", { class: "btn tint", type: "button", "aria-label": plain(t("pack.pick.new")), "data-testid": "pack-new-survey", onclick: newSurvey }, t("pack.pick.newGo"))));
+      else if (!items.length) items = [el("li", { class: "muted", text: t("pack.pick.surveyNone") })];
     }
     pickBox.replaceChildren(
       el("div", { class: "row between" }, el("p", { class: "hint", text: note }),
         el("button", { class: "btn quiet", type: "button", onclick: () => { N.picking = ""; drawSteps(); drawPick(); } }, t("pack.pick.close"))),
       el("ul", { class: "pack-pick-list" }, items));
+  };
+  /** An empty survey as the next step, in the week of the pack, and its page in the editor. */
+  const newSurvey = () => {
+    const form = blankForm(lang()), title = line(N.title, PACK_LIMITS.title);
+    let place = null;
+    const r = change(d => {
+      place = (N.plan && d.ws.place["p:" + N.plan]) || N.place || placeAt(d, N.at, madeWords(), true, title);
+      return keepSurvey(d, { form, place: { ...place, at: Date.now() + 1000 } });      // in the list after its pack, kept as a draft only now
+    });
+    if (!r.ok) { say(whyNot(r)); return; }
+    N.place ||= place;
+    N.picking = "";
+    add({ src: "survey", exp: SURVEY, fid: r.value.entry.id, form, title: "" });
+    keepPlan();
+    if (N.failed) say(N.failed); else location.href = new URL(`survey/edit.html#saved=${r.value.entry.id}`, SITE_ROOT).href;
   };
 
   // ---- the reaction paper
@@ -874,7 +902,7 @@ function drawNew(root, ctx) {
   const drawPreview = async () => {
     const run = ++previewRun;
     touched();
-    order.replaceChildren(...(N.steps.length ? [t("pack.order"), ...N.steps.map((s, i) => el("span", { class: "ugc" }, `${markOf(i)} ${line(s.title, PACK_LIMITS.stepTitle) || defaultName(s)}`)), el("span", {}, `${markOf(N.steps.length)} ${endWord()}`)] : [t("pack.orderNone")]));
+    order.replaceChildren(...(N.steps.length ? [t("pack.order"), ...N.steps.map((s, i) => el("span", { class: "ugc" }, `${markOf(i)} ${shownName(s, i)}`)), el("span", {}, `${markOf(N.steps.length)} ${endWord()}`)] : [t("pack.orderNone")]));
     const l = N.lang;
     const o = riapeOf();
     const riape = o.riape || { mode: "none", includeSurvey: N.riape.includeSurvey };
@@ -883,7 +911,7 @@ function drawNew(root, ctx) {
     const rows = [];
     for (const [i, s] of N.steps.entries()) {
       const text = s.exp === SURVEY ? plain(tIn(l, "pack.sampleSurvey")) : await sampleOf(s.exp);
-      rows.push({ step: { sid: s.sid || "2222222", exp: s.exp, title: line(s.title, PACK_LIMITS.stepTitle) || (s.exp === SURVEY ? defaultName(s) : plain(tIn(l, `exp.${s.exp}.title`))) },
+      rows.push({ step: { sid: s.sid || "2222222", exp: s.exp, title: shownName(s, i, l) },
         done: { at: base.getTime() + i * 9 * 60000, text } });
     }
     if (run !== previewRun) return;
@@ -913,7 +941,7 @@ function drawNew(root, ctx) {
   go.addEventListener("click", () => publish(ctx, { go, say }));
 
   // ---- a pack made before, to start from (or what this form was filled in from)
-  let start = null;
+  let start = null, early = true;
   if (N.again) {
     const a = N.again;
     start = el("div", { class: "banner pack-from", "data-testid": "pack-from" },
@@ -925,21 +953,21 @@ function drawNew(root, ctx) {
       words: () => ({ title: t("pack.base.title"), lead: t("pack.base.lead"), again: t("pack.base.use"), none: t("pack.base.none") }) });
     N.base.draw();
     start = el("div", { class: "card pack-base v-edit" }, N.base.node);
+    early = readKept().some(e => e.pack);                // none made in this browser: a file of another computer is all there may be
   }
+  const about = [el("p", { class: "hint", text: t("pack.stepsNote", { n: PACK_LIMITS.steps }) }), el("p", { class: "hint", text: t("pack.wait.about") })];
 
   root.replaceChildren(...[
     band,
     N.edit ? null : el("p", { class: "lead v-edit", text: t("pack.lead") }),
-    start,
+    early ? start : null,
     el("div", { class: "card stack pack-form v-edit" },
       el("div", { class: "stack tight" },
         el("label", { class: "field" }, el("span", { text: t("pack.nameLabel") }), title),
         el("p", { class: "hint", text: t("pack.nameNote") }))),
     el("section", { class: "card stack v-edit", "aria-labelledby": "packStepsTitle" },
       el("h2", { id: "packStepsTitle", class: "h-md", text: t("pack.steps") }),
-      el("p", { class: "hint", text: t("pack.stepsNote", { n: PACK_LIMITS.steps }) }),
-      el("p", { class: "hint", text: t("pack.wait.about") }),
-      stepsBox, pickBox),
+      about, stepsBox, pickBox),
     el("section", { class: "card stack v-edit" }, riapeBox, preview),
     el("section", { class: "card stack pack-form", "aria-labelledby": "packReady" },
       el("h2", { id: "packReady", class: "h-md", text: t(N.edit ? "pack.readyEdit" : "pack.ready") }),
@@ -947,7 +975,8 @@ function drawNew(root, ctx) {
       el("div", { class: "field" }, el("span", { text: t("share.langLabel") }), langSeg),
       N.edit ? null : el("label", { class: "field" }, el("span", { text: t("share.daysLabel") }), el("span", { class: "row" }, days, el("span", { text: t("share.daysUnit") }))),
       el("div", { class: "row" }, go, N.edit ? el("a", { class: "btn", href: "#open=" + N.edit, onclick: () => { N.done = true; } }, t("pack.cancel")) : null),
-      N.edit ? null : note, msg)].filter(Boolean));
+      N.edit ? null : note, msg),
+    early ? null : start].filter(Boolean));
   shown.draw = drawTop;
   drawTop();
   drawSteps();
@@ -968,6 +997,7 @@ async function publish(ctx, { go, say }, to = "") {
   for (const [i, s] of N.steps.entries()) {
     if (s.src !== "survey" || s.sid) continue;
     s.form = formNow(now, s.fid) || s.form;              // as it is now: it may have been edited in another tab
+    if (isEmpty(s)) { say(t("pack.err.blank", { n: i + 1 })); return; }
     try { s.clean = cleanForm(s.form); } catch (e) {
       say(t("pack.err.form", { n: i + 1, why: plain(t("sv.formErr." + (e instanceof FormError ? e.code : "bad_form"))) }));
       return;
@@ -989,7 +1019,7 @@ async function publish(ctx, { go, say }, to = "") {
     }
     const waits = [...N.steps.map(s => [s.sid, s.wait]), [END, N.endWait]].filter(([, w]) => w)
       .map(([before, w]) => ({ before, note: line(w.note, PACK_LIMITS.note), open: w.open }));
-    const pack = { steps: N.steps.map(s => ({ sid: s.sid, title: line(s.title, PACK_LIMITS.stepTitle) })), waits, riape: o.riape };
+    const pack = { steps: N.steps.map(s => ({ sid: s.sid, title: titleOf(s) })), waits, riape: o.riape };
     let p = N.edit;
     if (N.edit) {
       // Opened (or closed) meanwhile on another page: as it is now

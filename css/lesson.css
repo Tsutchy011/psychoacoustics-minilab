@@ -76,6 +76,8 @@
 .pack-paste-row { flex-wrap: nowrap; }
 .pack-paste-row input { flex: 1; min-width: 0; }
 .pack-row .tight-row { gap: 0.4rem; }
+.pack-questions.todo { background: var(--navy); color: var(--on-navy); }          /* the thing to do next */
+@media (hover: hover) { .pack-questions.todo:hover { background: var(--navy-hover); color: var(--on-navy); } }
 .pack-name { width: 100%; }
 .pack-acts { gap: 0.25rem; flex-wrap: nowrap; }
 .pack-icon { width: 2rem; height: 2rem; }

@@ -938,6 +938,9 @@ export function blankItem(type, taken = new Set(), lang = "ja") {
   return q;
 }
 
+/** A new survey: no title, and one question to begin with. */
+export const blankForm = (lang = "ja") => ({ v: FORM_V, title: "", desc: "", quiz: { on: false, show: "teacher" }, items: [blankItem("radio", new Set(), lang)] });
+
 /** A small example form (the editor's "start from an example", and the tests). */
 export function sampleForm(lang = "ja") {
   const ja = lang === "ja";

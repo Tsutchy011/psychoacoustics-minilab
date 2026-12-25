@@ -53,14 +53,14 @@ import { findKept, fixKept, keepHandout, keptForm, readKept } from "../js/kept.j
 import { PACK } from "../js/lesson-pack.js";
 import { itemBar, newRow, pagesOf, rowWhere } from "../js/item-bar.js";
 import { madeWords, nameOf as nameOfRow, readAll, w } from "../js/place.js";
-import { change, findTopic, followTitle, handedOut, keepSurvey, placeAt, readWs, removeSubjectOf, writeWs } from "../js/workspace.js";
+import { WS_KEY, change, findTopic, followTitle, handedOut, keepSurvey, placeAt, planWith, readWs, removeSubjectOf, writeWs } from "../js/workspace.js";
 import { keepMissing } from "../js/kept-list.js";
 import { initThemeButton } from "../js/theme.js";
 import { waitMark } from "../js/wait.js";
 import { SITE_ROOT } from "../config.js";
 import {
   SURVEY, FORM_V, TYPES, BLOCKS, VIS, TEXT_TYPES, CHOICE_TYPES, GRID_TYPES, GRADABLE, ICONS, LIMITS,
-  FormError, cleanForm, formBytes, blankItem, newId, youtubeId, defaultVis, shapeChange, sendsLive,
+  FormError, cleanForm, formBytes, blankForm, blankItem, newId, youtubeId, defaultVis, shapeChange, sendsLive,
 } from "../js/survey/form.js";
 import { addSurveyWords, addPageWords } from "../js/survey/words.js";
 import { buildKeepFile, buildSetFile, keepFileName, readSurveyFile } from "./keepfile.js";
@@ -298,10 +298,6 @@ function normalize(raw) {
     form.items.push(it);
   }
   return { form, dropped };
-}
-
-function blankForm() {
-  return { v: FORM_V, title: "", desc: "", quiz: { on: false, show: "teacher" }, items: [blankItem("radio", new Set(), lang())] };
 }
 
 // ---------------------------------------------------------------- the draft in this browser
@@ -825,17 +821,27 @@ const tidy = form => { try { return cleanForm(form); } catch { return null; } };
 let next = { sid: "", kind: "go" };
 function nextStep() {
   const o = liveOut();
-  if (!o) return (next = { sid: "", kind: "go" }).kind;
+  if (!o) return (next = { sid: "", kind: packDraft() ? "pack" : "go" }).kind;
   const was = liveForm(), now = tidy(S.form);
   if (!was || !now) return next.sid === o.sid && now ? "apply" : next.sid === o.sid ? next.kind : "apply";       // being written: as it was
   next = { sid: o.sid, kind: JSON.stringify(was) === JSON.stringify(now) ? "same" : shapeChange(was, now) ? "new" : "apply" };
   return next.kind;
 }
-const GO = { go: "go", new: "goNew", same: "apply", apply: "apply" };
+const GO = { go: "go", pack: "goPack", new: "goNew", same: "apply", apply: "apply" };
+let packSeen = { raw: "", id: "", pack: null };
+/** The 授業パック, not handed out yet, that this survey is a step of: { title, href }, or null. */
+function packDraft() {
+  const raw = LS.getItem(WS_KEY) || "", id = S.savedId;    // read again only when something has changed
+  if (packSeen.raw !== raw || packSeen.id !== id) {
+    const p = planWith(readWs(LS), id), row = p && newRow({ kind: PACK, exp: PACK, title: p.title, plan: p.id });
+    packSeen = { raw, id, pack: row && { title: nameOfRow(row), href: pagesOf(row).edit } };
+  }
+  return packSeen.pack;
+}
 /** The one solid button of the page, always in sight in the bar. */
 function renderGo() {
   const kind = nextStep(), b = $("#distGo"), word = kind === "apply" && S.busy ? "applying" : GO[kind];
-  b.dataset.testid = GO[kind] === "apply" ? "out-apply" : "tb-distribute";
+  b.dataset.testid = GO[kind] === "apply" ? "out-apply" : kind === "pack" ? "to-pack" : "tb-distribute";
   b.hidden = S.tab === "d" && GO[kind] !== "apply";      // there it is the button of the page itself
   b.disabled = S.busy;
   b.setAttribute("aria-disabled", String(kind === "same"));
@@ -846,6 +852,7 @@ function goOn() {
   const kind = nextStep();
   if (kind === "apply") applyWords();
   else if (kind === "same") notify(w("band.same"));
+  else if (kind === "pack") location.href = packDraft().href;
   else goDistribute();
 }
 
@@ -855,17 +862,19 @@ function renderOut() {
   renderGo();
   const o = S.out && findSession(S.out.sid) ? S.out : null, box = $("#outNote"), { pack } = (o && findSession(o.sid)) || {};
   const within = pack && !o.copy ? findSession(pack) : null;
-  const state = !stored ? "notKept" : !o ? "draft" : o.copy ? "copy" : nextStep() === "new" ? "shape" : "live";
-  const key = [state, o && o.sid, o && o.at, within && within.title, lang()].join();
+  const inPack = !liveOut() && packDraft();
+  const state = !stored ? "notKept" : inPack ? "step" : !o ? "draft" : o.copy ? "copy" : nextStep() === "new" ? "shape" : "live";
+  const key = [state, o && o.sid, o && o.at, within && within.title, inPack && inPack.href + inPack.title, S.tab === "d", lang()].join();
   box.hidden = state === "draft" && S.tab === "d";       // what handing out does stands there
   if (key === outShown) return;                          // a button that has the focus keeps it
   outShown = key;
   box.className = "band" + ({ live: " live", shape: " warn", notKept: " bad" }[state] || "");
   box.dataset.testid = o ? "out-note" : "draft-note";
   put(box,
-    el("p", {}, state === "notKept" ? [t("sve.saved.noRoom"), " ", w("band.notKept")] : w("band." + state, o ? { date: fmtDate(o.at), code: o.sid } : {}),
+    el("p", {}, state === "notKept" ? [t("sve.saved.noRoom"), " ", w("band.notKept")] : state === "step" ? w(S.tab === "d" ? "band.stepAlone" : "band.step", { title: inPack.title }) : w("band." + state, o ? { date: fmtDate(o.at), code: o.sid } : {}),
       within ? el("span", { id: "editPack" }, " ", w("band.inPack", { title: within.title || plain(w("untitledPack")) })) : null),
-    state === "live" || state === "shape" ? el("button", { type: "button", class: "btn", "data-testid": "edit-copy", title: plain(w("band.copyNote")), onclick: makeCopy }, w("band.copyGo")) : null);
+    state === "live" || state === "shape" ? el("button", { type: "button", class: "btn", "data-testid": "edit-copy", title: plain(w("band.copyNote")), onclick: makeCopy }, w("band.copyGo"))
+      : state === "step" && S.tab === "d" ? el("a", { class: "btn tint", href: inPack.href, "data-testid": "to-pack" }, w("band.goPack")) : null);
 }
 
 /** 変更を反映する: the corrected words go to the students' pages, under the same QR code; the answers stay. */
@@ -936,7 +945,7 @@ const bar = itemBar($("#itemBar"), { ids: { share: "tab-distribute" } });
 /** This survey as a row of 授業・マイ教材 (for a step of a pack: the pack's). */
 function rowNow() {
   const o = liveOut();
-  return (o && rowWhere(r => r.state === "live" && (r.sid === o.sid || (r.kind === PACK && r.steps.some(s => s.sid === o.sid)))))
+  return (o && (rowWhere(r => r.state === "live" && r.kind === PACK && r.steps.some(s => s.sid === o.sid)) || rowWhere(r => r.state === "live" && r.sid === o.sid)))
     || rowWhere(r => (S.savedId ? r.fid === S.savedId : r.key === "d:")) || newRow({ kind: SURVEY, exp: SURVEY, ...S.place });
 }
 const placeNow = () => { const { subject, topic } = rowNow(); return subject || topic ? { subject, topic, at: Date.now() } : null; };
@@ -944,14 +953,15 @@ let barShown = "";
 function drawBar() {
   const row = rowNow(), o = liveOut(), mine = o && findSession(o.sid), pack = o && row.kind === PACK ? row : null, d = S.tab === "d";
   const as = newRow({ kind: S.form.quiz.on ? "quiz" : SURVEY, exp: SURVEY, title: S.form.title.replace(/\s+/g, " ").trim(), state: o ? "live" : "draft", sid: o ? o.sid : "", closed: !!(mine && mine.closed) });
-  const n = (mine && mine.n) || 0, key = JSON.stringify([row.key, row.subject, row.topic, pack && pack.title, as, n, d, lang()]);
+  const inPack = o ? null : packDraft();
+  const n = (mine && mine.n) || 0, key = JSON.stringify([row.key, row.subject, row.topic, pack && pack.title, inPack, as, n, d, lang()]);
   if (key === barShown) return;
   barShown = key;
   const pages = o ? pagesOf(pack || { ...as, key: "s:" + o.sid }) : null, stay = () => setTab("q");
   bar.draw({
     row, as, n, view: d ? "share" : "edit",
     to: { edit: stay, share: o && !d ? pages.share : goDistribute, results: !o ? "" : pack ? `${new URL("share.html", SITE_ROOT)}#open=${o.sid}&pack=${pack.sid}` : pages.results },
-    within: pack ? { title: nameOfRow(pack), href: pages.edit } : null,
+    within: pack ? { title: nameOfRow(pack), href: pages.edit } : inPack,
     moved: at => {
       if (row.key === "d:" || !row.key) {
         // Not among the saved ones: the place goes with the draft. It is stored a little later, so that the move can be undone
@@ -2398,7 +2408,7 @@ function startNew({ at = "" } = {}) {
   const place = at ? placeAt(readAll(), at, madeWords(), false) : placeNow(), title = cleanName(S.form.title) || p("sve.untitled"), blank = isBlank(S.form);
   replaceDraft(kept => {
     Object.assign(S, { days: DAYS.dflt, optTitle: "", optLang: lang(), optLangSet: false });
-    setDraft(blankForm(), { msg: blank ? "" : kept === "kept" ? t("sve.new.kept", { title }) : t("sve.new.done"), place: place && { ...place, at: Date.now() } });
+    setDraft(blankForm(lang()), { msg: blank ? "" : kept === "kept" ? t("sve.new.kept", { title }) : t("sve.new.done"), place: place && { ...place, at: Date.now() } });
     S.first = at === "first" && !place;
   });
 }
@@ -3352,7 +3362,7 @@ function start() {
   initThemeButton($("#themeBtn"));
   fixHomeLinks();
   $("#demoBanner").hidden = !DEMO;
-  if (!readDraft()) { S.form = blankForm(); S.base = JSON.stringify(S.form); S.created = Date.now(); }
+  if (!readDraft()) { S.form = blankForm(lang()); S.base = JSON.stringify(S.form); S.created = Date.now(); }
   hist = createHistory(step());
   wireTyping();
   for (const b of $$("[data-hist]")) b.addEventListener("click", () => travel(b.dataset.hist === "undo" ? -1 : 1));

@@ -83,7 +83,7 @@ export function weekFields({ ws, lib }, subject = "") {
   pick.addEventListener("change", fill);
   fill();
   return {
-    nodes: [subjects.length ? field(w("subjects"), pick) : null, freshBox, field(w("week.name"), name)],
+    nodes: [subjects.length ? field(w("week.subject"), pick) : null, freshBox, field(w("week.name"), name)],
     name,
     value: () => ({ ...(pick.value === "+" ? { newSubject: fresh.value } : { subject: pick.value }), week: name.value }),
   };
