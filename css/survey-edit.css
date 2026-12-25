@@ -54,7 +54,7 @@ html.sve-modal-open { overflow: hidden; }
 /* ---- buttons: 8 px corners; ghost buttons for the secondary actions ---- */
 .sve .btn { border-radius: var(--sve-br); }
 .sve .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
-.sve .btn.ghost:hover { background: var(--navy-soft); border-color: var(--navy-soft-hover); color: var(--navy); }
+@media (hover: hover) { .sve .btn.ghost:hover { background: var(--navy-soft); border-color: var(--navy-soft-hover); color: var(--navy); } }
 .sve .btn.quiet { border-radius: var(--sve-br); }
 /* A down chevron drawn with borders (the ▾ glyph is too small at button size; screen readers skip it) */
 .sve-caret {
@@ -121,8 +121,9 @@ html.sve-modal-open { overflow: hidden; }
 }
 .sve-mi b { font-size: var(--step-0); }
 .sve-mi .hint { line-height: 1.5; }
-.sve-mi:hover, .sve-mi:focus-visible { background: var(--navy-soft); }
-.sve-mi:hover b { color: var(--navy); }
+.sve-mi:focus-visible { background: var(--navy-soft); }
+@media (hover: hover) { .sve-mi:hover { background: var(--navy-soft); } }
+@media (hover: hover) { .sve-mi:hover b { color: var(--navy); } }
 .sve-panel-sep { border-top: 1px solid var(--hair); margin: 0.1rem 0.4rem; }
 .sve-panel-h { margin: 0.2rem 0.4rem 0; font-size: var(--step-0); color: var(--ink); }
 .sve-savebtns { gap: 0.4rem; padding-inline: 0.4rem; }
@@ -161,7 +162,7 @@ html.sve-modal-open { overflow: hidden; }
   appearance: none; min-height: 2.2rem; padding: 0.25rem 1.1rem; border: 0; border-radius: var(--sve-br);
   background: transparent; color: var(--muted); font: inherit; font-size: var(--step-0); font-weight: 700; white-space: nowrap; cursor: pointer;
 }
-.sve-tabs [role="tab"]:hover { color: var(--ink); }
+@media (hover: hover) { .sve-tabs [role="tab"]:hover { color: var(--ink); } }
 .sve-tabs [role="tab"][aria-selected="true"] { background: var(--paper); color: var(--navy); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14); }
 /* Undo and redo: at the left end of the tabs' line; on a phone in the dock, always at hand while writing */
 .sve-hist { display: inline-flex; align-items: center; gap: 0.1rem; }
@@ -172,7 +173,7 @@ html.sve-modal-open { overflow: hidden; }
 /* The state of the check: always a symbol and a word */
 .sve-tabend { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 0.45rem; }
 .sve-pvtop { width: 2.1rem; height: 2.1rem; background: var(--navy-soft); color: var(--navy); }
-.sve-pvtop:hover { background: var(--pill-hover); color: var(--navy); }
+@media (hover: hover) { .sve-pvtop:hover { background: var(--pill-hover); color: var(--navy); } }
 .sve-pvtop svg { width: 1.25rem; height: 1.25rem; stroke-width: 1.7; }
 .sve-chip {
   appearance: none; display: inline-flex; align-items: center; gap: 0.3rem; min-height: 2rem; padding: 0.15rem 0.75rem;
@@ -215,7 +216,7 @@ html.sve-modal-open { overflow: hidden; }
   border: 1px solid var(--sve-card-line); border-radius: var(--sve-br); background: var(--paper); color: var(--ink);
   font: inherit; font-size: var(--step--1); line-height: 1.5; white-space: nowrap; cursor: pointer;
 }
-.sve-sum-chip:hover { border-color: var(--navy); }
+@media (hover: hover) { .sve-sum-chip:hover { border-color: var(--navy); } }
 .sve-sum-k { color: var(--muted); }
 .sve-sum-v { font-weight: 700; }
 .sve-sum-chip.on { background: var(--sve-quiz-bg); border-color: var(--sve-quiz-line); }
@@ -267,8 +268,8 @@ html.sve-modal-open { overflow: hidden; }
   appearance: none; flex: none; display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0;
   border: 0; border-radius: var(--sve-br); background: transparent; color: var(--muted); cursor: pointer;
 }
-.sve-icon:hover { background: var(--pill); color: var(--ink); }
-.sve-icon.del:hover, .sve-icon.rm:hover { background: var(--err-soft); color: var(--err); }
+@media (hover: hover) { .sve-icon:hover { background: var(--pill); color: var(--ink); } }
+@media (hover: hover) { .sve-icon.del:hover, .sve-icon.rm:hover { background: var(--err-soft); color: var(--err); } }
 .sve-icon:disabled { opacity: 0.3; cursor: default; background: transparent; color: var(--muted); }
 .sve-icon svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .sve-opt .sve-icon { width: 2rem; height: 2rem; }
@@ -281,7 +282,7 @@ html.sve-modal-open { overflow: hidden; }
   appearance: none; flex: 1 1 12rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.6rem;
   padding: 0.3rem 0.3rem; border: 0; border-radius: var(--sve-br); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
 }
-.sve-sum:hover { background: color-mix(in srgb, var(--navy-soft) 70%, transparent); }
+@media (hover: hover) { .sve-sum:hover { background: color-mix(in srgb, var(--navy-soft) 70%, transparent); } }
 .sve-sum-type { font-size: var(--step--1); color: var(--muted); white-space: nowrap; }
 .sve-sum-title { flex: 1 1 10rem; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sve-visbadge { white-space: nowrap; }
@@ -316,9 +317,9 @@ html.sve-modal-open { overflow: hidden; }
   appearance: none; min-height: 2rem; padding: 0.2rem 0.75rem; border: 1px dashed var(--line); border-radius: var(--sve-br); cursor: pointer;
   background: transparent; color: var(--navy); font: inherit; font-size: var(--step--1); line-height: 1.3; white-space: nowrap;
 }
-.sve-pill:hover { border-style: solid; border-color: var(--navy); background: var(--navy-soft); }
+@media (hover: hover) { .sve-pill:hover { border-style: solid; border-color: var(--navy); background: var(--navy-soft); } }
 .sve-pill.m-tone { border-style: solid; border-color: var(--sve-tone-line); background: var(--sve-tone-bg); color: var(--sve-tone-ink); font-weight: 700; }
-.sve-pill.m-tone:hover { border-color: var(--sve-tone-ink); }
+@media (hover: hover) { .sve-pill.m-tone:hover { border-color: var(--sve-tone-ink); } }
 .sve-opt-tools .btn.quiet, .sve-gridside .btn.quiet, .sve-acceptedbox .btn.quiet, .sve-media .btn.quiet {
   min-height: 2.25rem; padding-inline: 0.2rem; font-size: var(--step--1);
 }
@@ -354,7 +355,7 @@ html.sve-modal-open { overflow: hidden; }
   font: inherit; font-size: var(--step--1); line-height: 1.3; white-space: nowrap; cursor: pointer;
 }
 .sve-key::before { content: "✓"; visibility: hidden; }
-.sve-key:hover { border-color: var(--sve-quiz-ink); color: var(--ink); }
+@media (hover: hover) { .sve-key:hover { border-color: var(--sve-quiz-ink); color: var(--ink); } }
 .sve-key[aria-pressed="true"] { border-color: var(--sve-quiz-ink); background: var(--sve-quiz-bg); color: var(--sve-quiz-ink); font-weight: 700; }
 .sve-key[aria-pressed="true"]::before { visibility: visible; }
 .sve-opt-tools { gap: 0.2rem 1rem; }
@@ -441,7 +442,7 @@ html.sve-modal-open { overflow: hidden; }
   appearance: none; min-height: 2.5rem; padding: 0.35rem 0.9rem; border-radius: var(--sve-br); cursor: pointer;
   border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; font-size: var(--step--1); line-height: 1.4;
 }
-.sve-seg button:hover { border-color: var(--navy); }
+@media (hover: hover) { .sve-seg button:hover { border-color: var(--navy); } }
 .sve-seg button[aria-pressed="true"] { border-color: var(--navy); background: var(--navy); color: var(--on-navy); font-weight: 700; }
 .sve-seg button[aria-pressed="true"]::before { content: "✓ "; }
 .sve-adv .field > span:first-child { font-size: var(--step-0); }
@@ -502,7 +503,8 @@ html.sve-modal-open { overflow: hidden; }
   appearance: none; min-height: 2.5rem; padding: 0.35rem 0.7rem; border: 0; border-radius: var(--sve-br); cursor: pointer;
   background: transparent; color: var(--ink); font: inherit; font-size: var(--step-0); line-height: 1.35; text-align: left;
 }
-.sve-menu-item:hover, .sve-menu-item:focus-visible { background: var(--navy-soft); color: var(--navy); }
+.sve-menu-item:focus-visible { background: var(--navy-soft); color: var(--navy); }
+@media (hover: hover) { .sve-menu-item:hover { background: var(--navy-soft); color: var(--navy); } }
 /* Shared short messages (js/util.js toast) would sit over the dock; this page uses the dock instead */
 .toast { bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
 
@@ -548,7 +550,7 @@ html.sve-modal-open { overflow: hidden; }
 }
 .sve-preset b { font-size: var(--step-0); line-height: 1.45; }
 .sve-preset .hint { line-height: 1.5; }
-.sve-preset:hover { border-color: var(--navy); background: var(--navy-soft); }
+@media (hover: hover) { .sve-preset:hover { border-color: var(--navy); background: var(--navy-soft); } }
 .sve-preset.main { border-color: color-mix(in srgb, var(--navy) 45%, var(--sve-card-line)); }
 .sve-parts { list-style: none; padding: 0; gap: 0.4rem; }
 .sve-part {
@@ -563,7 +565,7 @@ html.sve-modal-open { overflow: hidden; }
   appearance: none; width: 2.25rem; height: 2.25rem; border: 1px solid var(--line); border-radius: var(--sve-br);
   background: var(--paper); color: var(--ink); font: inherit; font-size: 1.1rem; line-height: 1; cursor: pointer;
 }
-.sve-step:hover { border-color: var(--navy); }
+@media (hover: hover) { .sve-step:hover { border-color: var(--navy); } }
 .sve-step:disabled { opacity: 0.35; cursor: default; }
 .sve-unit { font-size: var(--step--1); color: var(--muted); }
 .sve-part-sec { font-size: var(--step--1); }
@@ -625,7 +627,7 @@ html.sve-modal-open { overflow: hidden; }
 .sve-pasthead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 0.8rem; }
 .sve-pasthead h3:focus { outline: none; }
 .sve-pastq .choice { padding: 0.55rem 0.6rem; }
-.sve-pastq .choice:hover { background: var(--navy-soft); }
+@media (hover: hover) { .sve-pastq .choice:hover { background: var(--navy-soft); } }
 .sve-pastq .choice > span { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; }
 .sve-pastq-t b { margin-right: 0.35rem; color: var(--muted); }
 .sve-pastq-g { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.7rem; }
@@ -845,7 +847,7 @@ html.sve-modal-open { overflow: hidden; }
 @media (hover: hover) and (pointer: fine) {
   .sve-menu-keys { display: block; grid-column: 1 / -1; margin: 0.15rem 0.3rem 0; padding-top: 0.35rem; border-top: 1px solid var(--hair); color: var(--muted); font-size: 0.75rem; }
 }
-.sve-listhead .sve-keyshint:hover { color: var(--navy); }
+@media (hover: hover) { .sve-listhead .sve-keyshint:hover { color: var(--navy); } }
 /* The list */
 .sve-dlg.sve-dlg-keys { width: min(42rem, calc(100vw - 32px)); }
 .sve-keys-intro { margin: 0; }
