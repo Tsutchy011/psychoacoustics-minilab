@@ -111,7 +111,7 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 | `POST /v1/sessions/{sid}/exclude` | teacher | `{key, devices:[…], omit}` | `{changed}` |
 | `POST /v1/sessions/{sid}/delete` | teacher | `{key, what: "results" \| "session"}` | `{deleted}` (results removed) |
 | `POST /v1/sessions/{sid}/publish` | teacher (surveys) | `{key, pub?, opened?}` | `{pub_at, opened}` |
-| `GET /v1/sessions/{sid}/view?since=` | student (surveys) | – | `{same: true, pub_at, open}` or `{pub_at, open, pub}` |
+| `GET /v1/sessions/{sid}/view?since=` | student (surveys) | – | `{same: true, pub_at, open, opened}` or `{pub_at, open, opened, pub}` |
 | `POST /v1/sessions/{sid}/form` | teacher (surveys) | `{key, form}` | `{form}`: the same questions with corrected wording only (else 400 `bad_form`, `why: "shape"`, `at`: the item) |
 | `POST /v1/sessions/{sid}/summarize` | teacher (surveys) | `{key, qid, task: "summary" \| "groups", texts:[…], lang?}` | `{summary}` or `{groups:[{name, items}]}`, with `model`, `count`, `left` |
 | `GET /v1/health` | anyone | – | `{version}` |
@@ -140,17 +140,23 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 - `POST /v1/sessions` with `exp: "survey"` also takes `form`: the questions, checked and tidied by `cleanForm`
   in `js/survey/form.js` (at most 64 KB as JSON). A bad form answers 400 `bad_form` with `why` and `at` (the item id).
   The reply carries the tidied `form`.
-- `GET /v1/sessions/{sid}` adds `form` without quiz answers, and `pub_at`.
+- `GET /v1/sessions/{sid}` adds `form` without quiz answers, `pub_at`, and `opened` (below).
 - `submit`: `value` is the answers as the JSON string that `checkAnswers(form, answers).value` makes
   (at most 8,000 characters). The server checks shapes, lengths, numbers and required questions
   (not the teacher's text patterns), and answers 400 `bad_answers` with `errors` (`{<id>: code}`).
   A quiz with `quiz.show: "submit"` takes one answer per device (a different one: 409 `locked`)
   and returns its answers as `key`.
+- A section with `wait` in the form is one that students wait for. On the way into it their page sends the answers so
+  far: `value` is then what `checkPart(form, answers, <section id>).value` makes, `{">": "<section id>", …}` with only
+  the pages before that section. Whole answers take the place of such a part at once (without the 6 seconds, and also
+  in a quiz that takes one answer); a part that arrives after them changes nothing (`same: true`). A part never gets
+  the `key` of a quiz.
 - `results` adds `opened` and `pub_at`, and `form` (with quiz answers) when `since` is 0.
 - `publish`: the class results students may see, made on the teacher's page by `studentView` in
   `js/survey/aggregate.js` (at most 48,000 characters as JSON; a new one at most every 2 seconds, else 429 `too_fast`).
-  `opened`: the questions the teacher opened (`{<id>: 1}`) and `keys: 1` for quiz answers.
-- `view`: one database row per call; the results come only when they are newer than `since`.
+  `opened`: the questions and the waiting sections the teacher opened (`{<id>: 1}`), and `keys: 1` for quiz answers.
+- `view`: one database row per call; the results come only when they are newer than `since`. `opened` comes with every
+  reply, so the page of a student who waits before a section asks with a very large `since` and gets only that.
 - `summarize`: needs the `[ai]` binding (else 501 `no_ai`). Up to 300 answers of 500 characters,
   12,000 characters in all. 20 a day per survey and 100 a day for the server (429 `ai_limit` with `per`);
   a used-up daily allowance is 429 `ai_quota`; 502 `ai_failed` when no model answered usefully.

@@ -19,6 +19,10 @@
 .sv-secseg button { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-secnote { flex-basis: 100%; margin: 0; }
 
+/* Waiting pages before sections: the rows look like those of a 授業パック (.pack-wait in css/lesson.css) */
+.sv-waits .hint { margin: 0; }
+.sv-wait-n { font-size: var(--step-0); }
+
 /* ---------- one question ---------- */
 .sv-q { gap: 0.85rem; }
 .sv-q-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.5rem 1rem; }

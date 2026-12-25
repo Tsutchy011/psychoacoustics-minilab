@@ -44,7 +44,7 @@ export const AI_FORMAT = Object.freeze({
   quiz: ["show"],
   question: ["type", "title", "description", "required", "visibility", "options", "other", "shuffle", "min", "max",
     "answer", "points", "explain", "minLabel", "maxLabel", "levels", "icon", "rows", "columns", "oncePerColumn",
-    "resultOrder", "resultLabels",
+    "resultOrder", "resultLabels", "wait", "waitNote",
     "includeYear", "includeTime", "duration", "validation", "tones", "gap", "image", "alt", "video", "audio"],
   tone: ["freq", "ms", "db", "label"],
   validation: ["number", "length", "email", "url", "regex", "integer", "message"],
@@ -716,7 +716,7 @@ const TYPE_F = {
   grid: ["rows", "columns", "shuffle", "oncePerColumn", "resultOrder", "resultLabels"],
   checkgrid: ["rows", "columns", "shuffle", "resultOrder", "resultLabels"],
   date: ["includeYear", "includeTime"], time: ["duration"],
-  section: [], text: [], image: ["image", "alt"], video: ["video"],
+  section: ["wait", "waitNote"], text: [], image: ["image", "alt"], video: ["video"],
 };
 const KNOWN_Q = new Set(AI_FORMAT.question);
 
@@ -778,6 +778,11 @@ function convertEntry(q0, i, cx) {
       const alt = line(q.alt, LIMITS.label, at, "alt", cx);
       if (alt) it.alt = alt;
     } else if (type === "video") it.src = videoUrl(q.video, at);
+    else if (type === "section" && bool(q.wait, at, "wait", false)) {
+      it.wait = true;
+      const note = line(q.waitNote, LIMITS.waitNote, at, "waitNote", cx);
+      if (note) it.waitNote = note;
+    }
     return it;
   }
 

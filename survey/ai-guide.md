@@ -70,7 +70,7 @@
 | `"checkgrid"` | チェックボックス（グリッド） | `rows`、`columns`、`shuffle`、`resultOrder`、`resultLabels` |
 | `"date"` | 日付 | `includeYear`、`includeTime` |
 | `"time"` | 時刻 | `duration` |
-| `"section"` | セクション（ここで改ページ） | `title`、`description` のみ |
+| `"section"` | セクション（ここで改ページ） | `title`、`description`、`wait`、`waitNote` |
 | `"text"` | タイトルと説明 | `title`、`description` のみ |
 | `"image"` | 画像 | `image`（https の URL）、`alt`、`title`、`description` |
 | `"video"` | 動画 | `video`（YouTube の URL）、`title`、`description` |
@@ -95,6 +95,8 @@
 | `resultLabels` | grid・checkgrid | 文字列の配列 | なし | 集計での行の名前（1番めから順に、行と同じ数）。集計には、学生が答えた行の名前も（　）で添えます。 |
 | `includeYear`・`includeTime` | date | `true` / `false` | `true`・`false` | 年を含める・時刻を含める。 |
 | `duration` | time | `true` / `false` | `false` | 経過時間（時間：分：秒）の回答にする。 |
+| `wait` | section | `true` / `false` | `false` | このセクションの前に待機画面を入れる。学生は［送信して次へ］を押して待ち（ここまでの回答は、このとき集計画面に届きます）、教員が集計画面で［セクション n を開く］を押すと、学生の画面が自動で進みます。授業でスライドの説明などをはさむとき用。 |
+| `waitNote` | section | 文字列 | なし | 待機画面に表示する、学生へのひとこと（120字まで。`wait` が `true` のときのみ）。 |
 | `validation` | short・paragraph | 下の「回答の検証」 | なし | 回答の条件。 |
 
 `min` と `max` は、checkbox では選べる数、scale では目盛の両端の値です。
@@ -561,6 +563,8 @@ The JSON format for surveys, quizzes and template sets that the survey editor of
 | `resultLabels` | grid, checkgrid | array of strings | none | The names of the rows in the results, from the first place on (as many as the rows). The results add the row the students answered in brackets. |
 | `includeYear`, `includeTime` | date | `true` / `false` | `true`, `false` | Ask for the year; ask for the time too. |
 | `duration` | time | `true` / `false` | `false` | Ask for a duration (hours:minutes:seconds). |
+| `wait` | section | `true` / `false` | `false` | A waiting page before this section. Students press *Send and continue* and wait (their answers so far reach the results page then); when the teacher presses *Open section n* on the results page, their pages go on by themselves. For explaining slides in between. |
+| `waitNote` | section | string | none | A line for students on the waiting page (at most 120 characters; only with `wait`). |
 | `validation` | short, paragraph | see below | none | A check of the answer. |
 | `tones`, `gap` | questions | see below | none | Pure tones synthesized by the page. |
 | `image`, `alt` | questions; the `image` item | https address, string | none | A picture and its alternative text. |
@@ -570,7 +574,7 @@ The JSON format for surveys, quizzes and template sets that the survey editor of
 
 A question carries at most one of `tones`, `image`, `audio` and `video`. `min` and `max` mean the number of choices for checkbox, and the ends for scale.
 
-Types: `"radio"` (choose one), `"dropdown"`, `"checkbox"` (choose any), `"short"` (short answer, at most 300 characters), `"paragraph"` (at most 2000 characters), `"scale"` (linear scale), `"rating"`, `"grid"` (one choice per row), `"checkgrid"` (check boxes per row), `"date"`, `"time"`, and the items that are not questions: `"section"` (a page break), `"text"` (a title and description), `"image"` (field `image`) and `"video"` (field `video`).
+Types: `"radio"` (choose one), `"dropdown"`, `"checkbox"` (choose any), `"short"` (short answer, at most 300 characters), `"paragraph"` (at most 2000 characters), `"scale"` (linear scale), `"rating"`, `"grid"` (one choice per row), `"checkgrid"` (check boxes per row), `"date"`, `"time"`, and the items that are not questions: `"section"` (a page break; also `wait`, `waitNote`), `"text"` (a title and description), `"image"` (field `image`) and `"video"` (field `video`).
 
 ### Answer checks (validation)
 

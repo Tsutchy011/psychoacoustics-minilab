@@ -7,6 +7,7 @@ export default {
   "untitled": "無題のアンケート",
   "noTitle": "無題の質問",
   "footer": "入力中の回答は、この端末のブラウザに保存されます。［回答を送信］を押したときのみ、回答が教員の集計画面に送信されます（氏名は送信されません）。",
+  "footerWait": "入力中の回答は、この端末のブラウザに保存されます。［送信して次へ］または［回答を送信］を押したときのみ、回答が教員の集計画面に送信されます（氏名は送信されません）。",
   "privacy": "データの取り扱い",
 
   // opening the page
@@ -75,6 +76,7 @@ export default {
   "pageOf": "{n} / {total} ページ",
   "back": "戻る",
   "next": "次へ",
+  "nextSend": "送信して次へ",
   "send": "回答を送信",
   "resend": "回答を再送信",
   "err.otherText": "「その他」を選択した場合は、内容を入力してください。",
@@ -84,6 +86,18 @@ export default {
   "err.date": "正しい日付を入力してください（例：2026-12-11）。",
   "err.time": "正しい時刻を入力してください（例：09:30）。",
   "err.duration": "時間・分・秒を数字で入力してください（分と秒は0〜59）。",
+
+  // waiting before a section, until the teacher opens it (more words: locales, lesson.wait.*)
+  "wait.next": "次は「{name}」です。教員が開くと、この画面が自動で切り替わります。",
+  "wait.nextPage": "教員が次のページを開くと、この画面が自動で切り替わります。",
+  "wait.opened": "次のページに進めます。画面を切り替えています…",
+  "wait.sending": "ここまでの回答を送信しています…",
+  "wait.sent": "✓ ここまでの回答を送信しました。",
+  "wait.retry": "⚠ ここまでの回答は、まだ送信できていません。通信が回復すると自動で再送信します。",
+  "wait.back": "前のページに戻る",
+  "wait.over": "回答受付は終了しました",
+  "wait.preview": "プレビューでは、教員が開くのを待たずに先へ進めます（回答は送信されません）。",
+  "wait.previewGo": "次のページに進む",
 
   // sending
   "confirm.quiz": "送信後は回答を変更できません。この内容で送信しますか？",

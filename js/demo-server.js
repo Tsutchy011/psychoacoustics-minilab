@@ -4,7 +4,7 @@
 
 import { COLLECT_IDS, isResult } from "./formats.js";
 import { store, sleep } from "./util.js";
-import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, itemById, LIMITS, shapeChange } from "./survey/form.js";
+import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, checkPart, partOf, parseValue, answerKey, itemById, LIMITS, shapeChange } from "./survey/form.js";
 import { PUB_MAX } from "./survey/aggregate.js";
 import { PACK, PackError, cleanPack, packConfig, setWait } from "./lesson-pack.js";
 
@@ -89,32 +89,35 @@ export async function handle(method, path, body = {}) {
     const s = db.s[m[1].toLowerCase()];
     if (!s) fail("not_found", 404);
     const action = m[2] || "";
-    if (method === "GET" && !action) return isSurvey(s) ? { ...pub(s), form: studentForm(s.form), pub_at: s.pub_at } : pub(s);
+    if (method === "GET" && !action) return isSurvey(s) ? { ...pub(s), form: studentForm(s.form), pub_at: s.pub_at, opened: s.opened } : pub(s);
     if (method === "GET" && action === "view") {
       if (!isSurvey(s)) fail("not_found", 404);
       const since = Number(new URLSearchParams(query).get("since")) || 0;
-      if (s.pub_at <= since) return { ok: true, same: true, pub_at: s.pub_at, open: s.open };
-      return { ok: true, pub_at: s.pub_at, open: s.open, pub: s.pub ? JSON.parse(s.pub) : null };
+      if (s.pub_at <= since) return { ok: true, same: true, pub_at: s.pub_at, open: s.open, opened: s.opened };
+      return { ok: true, pub_at: s.pub_at, open: s.open, opened: s.opened, pub: s.pub ? JSON.parse(s.pub) : null };
     }
     if (method !== "POST") fail("not_found", 404);
 
     if (action === "submit") {
+      const part = isSurvey(s) ? partOf(parseValue(body.value)) : "";
       const once = isSurvey(s) && s.form.quiz && s.form.quiz.on && s.form.quiz.show === "submit";
-      const extra = once ? { key: answerKey(s.form) } : {};
+      const extra = once && !part ? { key: answerKey(s.form) } : {};
       if (!/^[A-Za-z0-9_-]{8,40}$/.test(body.device || "") || typeof body.value !== "string") fail("bad_request", 400);
-      const row = s.subs[body.device];
+      const row = s.subs[body.device], wasPart = !!(isSurvey(s) && row && partOf(parseValue(row.value)));
       if (row && row.value === body.value) return { ok: true, n: row.n, same: true, ...extra };
       if (!s.open) fail("closed", 409);
       if (isSurvey(s)) {
         const answers = body.value.length <= LIMITS.answerChars ? parseValue(body.value) : null;
         if (!answers) fail("bad_request", 400);
-        const c = checkAnswers(s.form, answers);
+        const c = part ? checkPart(s.form, answers, part) : checkAnswers(s.form, answers);
+        if (!c) fail("bad_request", 400);
         if (!c.ok) fail("bad_answers", 400, { errors: c.errors });
         if (c.value !== body.value) fail("bad_answers", 400, { errors: { form: "not_canonical" } });
-        if (row && once) fail("locked", 409);
+        if (row && part && !wasPart) return { ok: true, n: row.n, same: true };
+        if (row && once && !wasPart) fail("locked", 409);
       } else if (!isResult(s.exp, body.value)) fail("bad_request", 400);
       if (row) {
-        if (now - row.updated_at < 6000) fail("too_fast", 429);
+        if (now - row.updated_at < 6000 && !(wasPart && !part)) fail("too_fast", 429);
         Object.assign(row, { value: body.value, n: row.n + 1, updated_at: now });
       } else {
         if (Object.keys(s.subs).length >= 500) fail("full", 507);

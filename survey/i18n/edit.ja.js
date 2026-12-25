@@ -154,6 +154,11 @@ export default {
   "typeChanged": "形式を「{type}」に変更しました",
   "flow.after": "セクション {n} の後",
 
+  // セクションの前の待機画面（ほかに lesson.wait.title、pack.wait.notePh）
+  "wait.on": "セクション {n} の前に待機画面を表示",
+  "wait.noteOf": "セクション {n} の前の待機画面に表示する、学生へのひとこと（任意）",
+  "wait.how": "学生は［送信して次へ］を押して、この画面で待ちます。ここまでの回答は、このとき集計画面に届きます。集計画面で［セクション {n} を開く］を押すと、学生の画面が自動で進みます。",
+
   // 選択肢・行・列
   "opt.n": "選択肢 {n}",
   "opt.add": "＋ 選択肢を追加",
@@ -349,6 +354,8 @@ export default {
   "kf.jumps": "回答に応じた移動：{v}",
   "kf.firstNext": "最初のページの後：{v}",
   "kf.secNext": "このセクションの後：{v}",
+  "kf.wait": "このセクションの前に待機画面を表示",
+  "kf.waitNote": "このセクションの前に待機画面を表示（ひとこと：{v}）",
   "kf.sec": "セクション {n}",
   "kf.secNamed": "セクション {n}（{title}）",
   "kf.sep": "、",

@@ -2,6 +2,8 @@
 //   - one card per question in form order (sections as small headings), counted over the responses that
 //     are not excluded (js/survey/aggregate.js, drawn by js/survey/charts.js). A survey of several pages can
 //     show one section at a time (表示するセクション), so that in class the next questions stay out of sight;
+//   - above them, when students wait before a section (`wait` in js/survey/form.js): how many are waiting there, and
+//     the button that opens it, on which their pages go on by themselves;
 //   - for free-text answers and the "Other" texts of choices, tools that work inside this browser
 //     (js/survey/text-tools.js): the answer list with a search box, the same and the similar answers,
 //     frequent words, the teacher's own categories, answers picked for students; and, only when the
@@ -15,11 +17,14 @@
 import { t, tIn, lang, plain } from "../i18n.js";
 import { el, store, toast, saveBlob } from "../util.js";
 import { api, DEMO, mySessions } from "../api.js";
-import { questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, OTHER_MARK } from "./form.js";
+import {
+  questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, OTHER_MARK,
+} from "./form.js";
 import { aggregate, studentView, studentSees, isTextual, PUB_MAX } from "./aggregate.js";
 import { resultNode, answerText, fmtNum } from "./charts.js";
 import { addSurveyWords, addPageWords } from "./words.js";
 import { normText, groupSame, groupSimilar, keywords, wordsOf, categorize } from "./text-tools.js";
+import { waitMark } from "../wait.js";
 import ja from "./i18n/panel.ja.js";
 import en from "./i18n/panel.en.js";
 
@@ -241,7 +246,7 @@ export function createPanel(root, ctx) {
     hidden: false, built: false, dead: false, forgotten: false,
     st: loadState(sid),        // kept in this browser
     view: new Map(),           // this page only, per question: search, filter, "show all", AI messages
-    cards: new Map(), quiz: null, head: null, list: null, hiddenMsg: null,
+    cards: new Map(), waits: null, quiz: null, head: null, list: null, hiddenMsg: null,
     pages: [],                 // the survey's pages: { node, sec, n (questions), label }
     secPick: null,             // 表示するセクション (null for a survey of one page of questions)
     adopted: null, touched: new Set(),
@@ -393,6 +398,7 @@ export function createPanel(root, ctx) {
     P.rows = rowsOf(P.items);
     P.agg = aggregate(P.form, P.rows);
     drawHead();
+    if (P.waits) P.waits.update();
     if (P.quiz) P.quiz.update();
     for (const c of P.cards.values()) c.update();
     schedulePublish();
@@ -402,6 +408,7 @@ export function createPanel(root, ctx) {
 
   function build() {
     P.cards = new Map();
+    P.waits = null;
     P.quiz = null;
     if (!P.form) {
       root.replaceChildren(el("div", { class: "card" }, el("p", { class: "muted", text: t("svp.loading") })));
@@ -409,6 +416,7 @@ export function createPanel(root, ctx) {
       return;
     }
     P.head = headCard();
+    P.waits = waitsCard();
     P.quiz = hasKeys() ? quizCard() : null;
     P.hiddenMsg = el("div", { class: "chart-hidden", text: t("share.hiddenMsg") });
     P.list = el("div", { class: "sv-qs" });
@@ -437,7 +445,7 @@ export function createPanel(root, ctx) {
     P.list.append(...P.pages.map(pg => pg.node));
     P.secPick = pagePicker();
     if (P.secPick) P.head.node.insertBefore(P.secPick.node, P.head.empty);
-    root.replaceChildren(...keep([P.head.node, P.quiz && P.quiz.node, P.hiddenMsg, P.list]));
+    root.replaceChildren(...keep([P.waits && P.waits.node, P.head.node, P.quiz && P.quiz.node, P.hiddenMsg, P.list]));
     applyHidden();
     applyPage();
     P.built = true;
@@ -488,6 +496,34 @@ export function createPanel(root, ctx) {
     for (const b of sp.buttons) b.setAttribute("aria-pressed", String(b.dataset.page === sel));
     sp.note.hidden = sel === "all";
     sp.note.textContent = sel === "all" ? "" : t("svp.sec.only", { n: sp.offered.length - 1 });
+  }
+
+  /** 待機画面: each section that students wait for, how many are there now, and the button that opens it. */
+  function waitsCard() {
+    const waits = waitsOf(P.form);
+    if (!waits.length) return null;
+    const rows = el("ol", { class: "pack-rows pack-steps-live" });
+    const node = el("section", { class: "card sv-waits", "aria-labelledby": "svWaitsH", "data-testid": "survey-waits" },
+      el("h2", { class: "h-sm", id: "svWaitsH", text: t("svp.wait.head") }),
+      el("p", { class: "hint", text: t("svp.wait.note") }),
+      rows);
+    const row = (w, next) => {
+      const on = !!P.opened[w.id], n = w.page + 1, here = P.rows.filter(r => partOf(r.answers) === w.id).length;
+      return el("li", { class: "pack-wait" + (on ? " open" : ""), "data-testid": `survey-wait-${n}` },
+        waitMark(),
+        el("span", { class: "stack tight pack-row-text" },
+          el("span", { class: "row tight-row" },
+            el("b", { class: "ugc", text: w.title ? t("svp.wait.named", { n, title: w.title }) : t("svp.wait.before", { n }) }),
+            el("span", { class: "chip " + (on ? "ok" : "mute"), text: t(on ? "pack.wait.isOpen" : "pack.wait.isClosed") })),
+          on ? null : el("span", { class: "sv-wait-n num", "data-testid": `survey-wait-count-${n}`, text: t("svp.wait.count", { n: here }) })),
+        el("button", { class: "btn" + (on ? " soft" : w === next ? " primary" : ""), type: "button", disabled: P.openBusy, "data-fk": "w:" + w.id,
+          "data-testid": `survey-wait-open-${n}`, "aria-label": on ? plain(t("svp.wait.closeOf", { n })) : null, onclick: () => openWait(w, !on) },
+        t(on ? "pack.wait.close" : "svp.wait.open", { n })));
+    };
+    function update() {
+      patch(rows, () => { const next = waits.find(w => !P.opened[w.id]); return waits.map(w => row(w, next)); });
+    }
+    return { node, update };
   }
 
   function headCard() {
@@ -1272,25 +1308,39 @@ export function createPanel(root, ctx) {
   // ---- opening results to students
 
   function drawStates() {
+    if (P.waits) P.waits.update();
     for (const c of P.cards.values()) c.drawVis();
     if (P.quiz) P.quiz.states();
     drawPubLine();
   }
 
-  /** Open or close a question ("keys": a quiz's answers and scores). The opened list goes at once; the results follow. */
-  async function setOpened(k, on) {
+  /** Open or close a question ("keys": a quiz's answers and scores). */
+  function setOpened(k, on) {
+    return sendOpened(opened => {
+      const next = { ...opened };
+      if (on) next[k] = 1;
+      else delete next[k];
+      return next;
+    }, t(k === "keys" ? (on ? "svp.quiz.opened" : "svp.quiz.closed") : (on ? "svp.opened" : "svp.closed")));
+  }
+
+  /** Let the students who wait before a section go on, or wait there again. */
+  function openWait(w, on) {
+    return sendOpened(opened => openSection(P.form, opened, w.id, on), t(on ? "svp.wait.opened" : "svp.wait.closed", { n: w.page + 1 }), on ? 5000 : 2600);
+  }
+
+  /** The opened list goes at once; the results follow. change: the list now → the new one. */
+  async function sendOpened(change, done, ms) {
     if (P.openBusy || P.dead) return;
     P.openBusy = true;
     drawStates();
     if (pub.inflight) await pub.inflight;   // an earlier publish carries the old list: let it land first
-    const next = { ...P.opened };
-    if (on) next[k] = 1;
-    else delete next[k];
+    const next = change(P.opened);
     try {
       const r = await api.publish(sid, key, { opened: next });
       P.opened = cleanOpened(isObj(r.opened) ? r.opened : next);
       P.openAt = Date.now();
-      toast(t(k === "keys" ? (on ? "svp.quiz.opened" : "svp.quiz.closed") : (on ? "svp.opened" : "svp.closed")));
+      toast(done, ms);
     } catch (e) {
       toast(ctx.errorText(e));
     }
@@ -1370,9 +1420,10 @@ export function createPanel(root, ctx) {
     let label = "…";
     if (P.form && !a) label = t("svp.person.bad");
     else if (P.form) {
-      const asked = shownQuestions(P.form, a);
+      const asked = shownQuestions(P.form, a), part = partOf(a);
       const parts = [t("svp.person.answered", { n: asked.filter(q => a[q.id] != null).length, total: asked.length })];
-      if (hasKeys()) {
+      if (part) parts.push(partText(part));
+      else if (hasKeys()) {
         const sc = scoreOf(P.form, a);
         if (sc) parts.push(t("svp.person.score", { got: sc.got, max: sc.max }));
       }
@@ -1397,23 +1448,32 @@ export function createPanel(root, ctx) {
     return d;
   }
 
+  /** 途中まで（セクション 2 の前） of answers sent on the way into a section that students wait for. */
+  function partText(id) {
+    const w = waitsOf(P.form).find(x => x.id === id);
+    return t("svp.person.part", { n: w ? w.page + 1 : "?" });
+  }
+
   function saveCsv() {
     if (!P.form) return;
     const items = [...P.items.values()].filter(i => !i.omit).sort((a, b) => a.updated_at - b.updated_at);
     if (!items.length) return;
     const list = questions(P.form);
-    const quiz = hasKeys();
+    const quiz = hasKeys(), waits = waitsOf(P.form).length > 0;
     const cfg = (ctx.config && ctx.config()) || {};
     const lines = [[t("svp.csv.survey"), P.form.title || ""]];
     if (cfg.title) lines.push([t("svp.csv.title"), cfg.title]);
     lines.push([t("csv.n"), items.length], [t("csv.when"), localTime(Date.now())], []);
     const head = [t("csv.no"), t("svp.csv.at"), ...list.map((q, i) => `${plain(t("svp.qno", { n: i + 1 }))} ${q.title || ""}`.trim())];
     if (quiz) head.push(t("svp.csv.score", { max: maxScore() }));
+    if (waits) head.push(t("svp.csv.state"));
     lines.push(head);
     items.forEach((it, k) => {
       const a = parseValue(it.value) || {};
       const row = [k + 1, localTime(it.updated_at), ...list.map(q => answerText(q, a[q.id], t))];
-      if (quiz) { const sc = scoreOf(P.form, a); row.push(sc ? sc.got : ""); }
+      const part = partOf(a);
+      if (quiz) { const sc = part ? null : scoreOf(P.form, a); row.push(sc ? sc.got : ""); }
+      if (waits) row.push(part ? partText(part) : t("svp.csv.whole"));
       lines.push(row);
     });
     const csv = "\ufeff" + lines.map(r => r.map(cell).join(",")).join("\r\n") + "\r\n";
@@ -1440,6 +1500,8 @@ export function createPanel(root, ctx) {
     refresh,
     person,
     destroy,
+    /** How many responses stop at a section that students wait for (the rest of their answers is still to come). */
+    parts: () => (P.form && waitsOf(P.form).length ? [...P.items.values()].filter(i => !i.omit && partOf(parseValue(i.value))).length : 0),
     /** The session was deleted: forget this browser's choices too. */
     forget() { destroy(); P.forgotten = true; store.del(STORE + sid); },
     /** Random answers for the trial version's "add samples" (null until the questions have arrived). */

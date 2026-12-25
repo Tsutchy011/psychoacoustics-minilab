@@ -18,6 +18,19 @@ export default {
   "person.answered": "{n}/{total}問に回答",
   "person.score": "得点 {got}/{max}",
   "person.bad": "読み取れない回答",
+  "person.part": "途中まで（セクション {n} の前）",
+  "partCount": "うち途中まで {n}人",
+
+  // セクションの前の待機画面（ほかに pack.wait.*：授業パックと共通）
+  "wait.head": "待機画面",
+  "wait.note": "学生は待機画面で待ちます。［開く］を押すと、学生の画面が自動で進みます。ここまでの回答は、下の集計に入っています。",
+  "wait.before": "セクション {n}",
+  "wait.named": "セクション {n}「{title}」",
+  "wait.count": "待っている学生：{n}人",
+  "wait.open": "セクション {n} を開く",
+  "wait.closeOf": "セクション {n} の前を待機に戻す",
+  "wait.opened": "セクション {n} を開きました。待っている学生の画面は、20秒ほどで切り替わります。",
+  "wait.closed": "セクション {n} の前を待機に戻しました。",
 
   // Moodle 等に貼る案内文（学生画面の言語で作る）
   "notice.survey": "アンケート",
@@ -145,6 +158,8 @@ export default {
   "csv.title": "表示タイトル",
   "csv.at": "回答日時",
   "csv.score": "得点（満点 {max}）",
+  "csv.state": "回答の状態",
+  "csv.whole": "送信済み",
 
   // 表示するセクション（セクションに分かれたアンケートの結果を、1つずつ表示する）
   "sec.label": "表示するセクション",
@@ -164,6 +179,7 @@ export default {
   "fix.bTitle": "タイトル",
   "fix.desc": "説明",
   "fix.alt": "画像の代替テキスト",
+  "fix.waitNote": "待機画面のひとこと",
   "fix.option": "選択肢 {n}",
   "fix.row": "行 {n}",
   "fix.col": "列 {n}",

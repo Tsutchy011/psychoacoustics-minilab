@@ -229,6 +229,7 @@ ${str(it.desc).trim() ? `<p class="desc">${U(it.desc)}</p>` : ""}${media(it.medi
     if (it.type === "section") {
       // Where the first page leads: at its end, right before the first section (as in the editor)
       if (it === secs[0] && f.next) body.push(info(W("sve.kf.firstNext", { v: jumpText(f.next) })));
+      if (it.wait) body.push(info(str(it.waitNote).trim() ? W("sve.kf.waitNote", { v: str(it.waitNote) }) : W("sve.kf.wait")));
       body.push(`<section class="sec">
 <p class="secno">${W("sve.secNo", { n: secNo.get(it.id), total: pages })}</p>
 ${h(1, "sectitle", str(it.title).trim() ? U(it.title) : `<span class="muted">${W("sve.untitledSec")}</span>`)}

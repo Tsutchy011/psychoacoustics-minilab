@@ -147,6 +147,10 @@ export default {
   "typeChanged": "Changed the type to \"{type}\"",
   "flow.after": "After section {n}",
 
+  "wait.on": "Waiting page before section {n}",
+  "wait.noteOf": "A line for students on the waiting page before section {n} (optional)",
+  "wait.how": "Students press Send and continue and wait on this page. Their answers so far reach the results page then. When you press Open section {n} there, their pages go on by themselves.",
+
   "opt.n": "Option {n}",
   "opt.add": "+ Add option",
   "opt.addOther": "+ Add \"Other\"",
@@ -328,6 +332,8 @@ export default {
   "kf.jumps": "Go to section based on answer: {v}",
   "kf.firstNext": "After the first page: {v}",
   "kf.secNext": "After this section: {v}",
+  "kf.wait": "Waiting page before this section",
+  "kf.waitNote": "Waiting page before this section (line for students: {v})",
   "kf.sec": "Section {n}",
   "kf.secNamed": "Section {n} ({title})",
   "kf.sep": ", ",

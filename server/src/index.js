@@ -8,7 +8,8 @@
 //   teacher  POST /v1/sessions/{sid}/update | exclude | delete
 // Surveys (exp = "survey", js/survey/form.js):
 //   teacher  POST /v1/sessions/{sid}/publish    → the class results students may see (made on the teacher's page)
-//   student  GET  /v1/sessions/{sid}/view       → those results, if newer than ?since=
+//   student  GET  /v1/sessions/{sid}/view       → those results, if newer than ?since=, and what the teacher opened
+//                                                 (sections of the survey that students wait for, as well)
 //   teacher  POST /v1/sessions/{sid}/summarize  → an AI summary of free-text answers (Workers AI, optional)
 //   teacher  POST /v1/sessions/{sid}/form       → the questions with corrected wording (the same questions, choices
 //                                                 and settings: js/survey/form.js shapeChange)
@@ -20,11 +21,13 @@
 // Nothing here logs bodies, keys, values or IP addresses. Uses Web APIs only.
 
 import { COLLECT_IDS, isResult } from "../../js/formats.js";
-import { SURVEY, FormError, cleanForm, studentForm, checkAnswers, parseValue, answerKey, LIMITS, itemById, shapeChange } from "../../js/survey/form.js";
+import {
+  SURVEY, FormError, cleanForm, studentForm, checkAnswers, checkPart, partOf, parseValue, answerKey, LIMITS, itemById, shapeChange,
+} from "../../js/survey/form.js";
 import { PUB_MAX } from "../../js/survey/aggregate.js";
 import { PACK, PackError, cleanPack, packConfig, setWait } from "../../js/lesson-pack.js";
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
 
 const MAX_BODY = 2048;                                  // bytes (most requests)
 const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character)
@@ -408,17 +411,20 @@ async function create(request, env) {
 async function loadSurvey(env, sid) {
   const row = await env.DB.prepare("SELECT form, pub_at, opened FROM surveys WHERE sid = ?").bind(sid).first();
   if (!row) fail(404, "not_found");
-  let form, opened;
+  let form;
   try { form = JSON.parse(row.form); } catch { fail(500, "internal"); }
-  try { opened = JSON.parse(row.opened || "{}"); } catch { opened = {}; }
-  return { form, pub_at: row.pub_at, opened };
+  return { form, pub_at: row.pub_at, opened: readOpened(row.opened) };
+}
+/** What the teacher opened: { <question or section id>: 1, keys: 1 }. */
+function readOpened(text) {
+  try { return JSON.parse(text || "{}"); } catch { return {}; }
 }
 
 async function show(sid, env) {
   const s = await loadSession(env, sid, Date.now());
   if (s.exp !== SURVEY) return ok({ sid: s.sid, ...view(s) });
   const sv = await loadSurvey(env, sid);
-  return ok({ sid: s.sid, ...view(s), form: studentForm(sv.form), pub_at: sv.pub_at });
+  return ok({ sid: s.sid, ...view(s), form: studentForm(sv.form), pub_at: sv.pub_at, opened: sv.opened });
 }
 
 async function submit(sid, body, env) {
@@ -427,12 +433,15 @@ async function submit(sid, body, env) {
   if (typeof device !== "string" || !DEVICE_RE.test(device) || typeof value !== "string") BAD();
   const s = await loadSession(env, sid, now);
   const survey = s.exp === SURVEY ? await loadSurvey(env, sid) : null;
-  // A quiz that shows its answers on sending takes one answer per device.
+  // Answers up to a section that students wait for (js/survey/form.js checkPart), or whole ones
+  const part = survey ? partOf(parseValue(value)) : "";
+  // A quiz that shows its answers on sending takes one whole answer per device.
   const once = !!(survey && survey.form.quiz && survey.form.quiz.on && survey.form.quiz.show === "submit");
-  const extra = once ? { key: answerKey(survey.form) } : {};
+  const extra = once && !part ? { key: answerKey(survey.form) } : {};
 
   const row = await env.DB.prepare("SELECT value, n, updated_at FROM submissions WHERE sid = ? AND device = ?")
     .bind(sid, device).first();
+  const wasPart = !!(survey && row && partOf(parseValue(row.value)));
   // The same value again (e.g. the first reply was lost): already stored, nothing to do.
   if (row && row.value === value) return ok({ n: row.n, same: true, ...extra });
   if (!s.open) fail(409, "closed");
@@ -440,14 +449,19 @@ async function submit(sid, body, env) {
     if (value.length > LIMITS.answerChars) BAD();
     const answers = parseValue(value);
     if (!answers) BAD();
-    const c = checkAnswers(survey.form, answers);   // shapes, lengths, numbers, required (not the teacher's patterns)
+    // shapes, lengths, numbers, required (not the teacher's patterns)
+    const c = part ? checkPart(survey.form, answers, part) : checkAnswers(survey.form, answers);
+    if (!c) BAD();
     if (!c.ok) fail(400, "bad_answers", { errors: c.errors });
     if (c.value !== value) fail(400, "bad_answers", { errors: { form: "not_canonical" } });
-    if (row && once) fail(409, "locked");
+    // Whole answers stay: a part that arrives late does not take their place.
+    if (row && part && !wasPart) return ok({ n: row.n, same: true });
+    if (row && once && !wasPart) fail(409, "locked");
   } else if (!isResult(s.exp, value)) BAD();
 
   if (row) {
-    if (now - row.updated_at < RESEND_GAP_MS) fail(429, "too_fast");
+    // (Whole answers may follow a part at once: the last section can be short.)
+    if (now - row.updated_at < RESEND_GAP_MS && !(wasPart && !part)) fail(429, "too_fast");
     await env.DB.prepare("UPDATE submissions SET value = ?, n = n + 1, updated_at = ? WHERE sid = ? AND device = ?")
       .bind(value, now, sid, device).run();
     return ok({ n: row.n + 1, ...extra });
@@ -619,15 +633,16 @@ async function pubView(sid, sinceRaw, env) {
   const since = /^\d{1,15}$/.test(sinceRaw || "") ? Number(sinceRaw) : 0;
   // One row; the results themselves only when they are newer than what the page has.
   const row = await env.DB
-    .prepare("SELECT s.open AS open, s.expires_at AS expires_at, v.pub_at AS pub_at,"
+    .prepare("SELECT s.open AS open, s.expires_at AS expires_at, v.pub_at AS pub_at, v.opened AS opened,"
       + " CASE WHEN v.pub_at > ? THEN v.pub ELSE NULL END AS pub"
       + " FROM sessions s JOIN surveys v ON v.sid = s.sid WHERE s.sid = ?")
     .bind(since, sid).first();
   if (!row || row.expires_at <= now) fail(404, "not_found");
-  if (row.pub == null) return ok({ same: true, pub_at: row.pub_at, open: !!row.open });
+  const opened = readOpened(row.opened);
+  if (row.pub == null) return ok({ same: true, pub_at: row.pub_at, open: !!row.open, opened });
   let pub = null;
   if (row.pub) { try { pub = JSON.parse(row.pub); } catch { pub = null; } }
-  return ok({ pub_at: row.pub_at, open: !!row.open, pub });
+  return ok({ pub_at: row.pub_at, open: !!row.open, opened, pub });
 }
 
 // ---------------------------------------------------------------- surveys: AI summary (optional)

@@ -21,6 +21,7 @@ import { readLibrary } from "../survey/saved.js";
 import { readSets } from "../survey/sets.js";
 import { PACK, PACK_LIMITS, END, cleanRiape, riapeLink, readPrefill, gformUrl, stepKind, packConfig, line, waitPos, nextWait, readHandout } from "./lesson-pack.js";
 import { lessonUrl, markOf, endName } from "./lesson-bar.js";
+import { waitMark } from "./wait.js";
 import { prefillGuide, typedFor } from "./gform-guide.js";
 import { findKept, keepHandout } from "./kept.js";
 import { keptList, keptDate, daysOf } from "./kept-list.js";
@@ -35,7 +36,6 @@ const ICON = {
   up: svg('<path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9"/>'),
   down: svg('<path d="M10 4.5v11M5.5 11 10 15.5 14.5 11"/>'),
   x: svg('<path d="M6 6l8 8M14 6l-8 8"/>'),
-  pause: svg('<path d="M7.5 5.5v9M12.5 5.5v9"/>'),
 };
 function iconBtn(icon, label, onclick, { disabled = false, testid = null } = {}) {
   const b = el("button", { type: "button", class: "icon-btn pack-icon", "aria-label": label, title: label, disabled, onclick, "data-testid": testid });
@@ -343,13 +343,6 @@ export async function renderPack(root, p, ctx) {
 }
 
 // ---------------------------------------------------------------- making or changing a pack
-
-/** The mark of a waiting page in the lists of steps. */
-function waitMark() {
-  const m = el("span", { class: "pack-wait-mark", "aria-hidden": "true" });
-  m.innerHTML = ICON.pause;
-  return m;
-}
 
 const N = {};
 function freshState() {

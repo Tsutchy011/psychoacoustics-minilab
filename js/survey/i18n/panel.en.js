@@ -19,6 +19,18 @@ export default {
   "person.answered": "{n} of {total} answered",
   "person.score": "Score {got}/{max}",
   "person.bad": "Unreadable response",
+  "person.part": "So far (before section {n})",
+  "partCount": "{n} so far only",
+
+  "wait.head": "Waiting pages",
+  "wait.note": "Students wait on the waiting page. Press Open to let their pages go on by themselves. Their answers so far are already in the results below.",
+  "wait.before": "Section {n}",
+  "wait.named": "Section {n}: {title}",
+  "wait.count": "Students waiting: {n}",
+  "wait.open": "Open section {n}",
+  "wait.closeOf": "Close again before section {n}",
+  "wait.opened": "Section {n} is open. The pages of waiting students go on within about 20 seconds.",
+  "wait.closed": "Students wait before section {n} again.",
 
   "notice.survey": "Survey",
   "notice.quiz": "Quiz",
@@ -138,6 +150,8 @@ export default {
   "csv.title": "Display title",
   "csv.at": "Answered at",
   "csv.score": "Score (out of {max})",
+  "csv.state": "State of the response",
+  "csv.whole": "Sent",
 
   // Sections shown (the results of a survey in sections, one section at a time)
   "sec.label": "Sections shown",
@@ -157,6 +171,7 @@ export default {
   "fix.bTitle": "Title",
   "fix.desc": "Description",
   "fix.alt": "Alternative text of the image",
+  "fix.waitNote": "Line on the waiting page",
   "fix.option": "Choice {n}",
   "fix.row": "Row {n}",
   "fix.col": "Column {n}",

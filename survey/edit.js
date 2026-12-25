@@ -45,6 +45,7 @@ import { api, DEMO, CONFIGURED, NO_ITEMS, SID_RE, normalizeCode, rememberSession
 import { findKept, keepHandout, keptForm, readKept } from "../js/kept.js";
 import { keepMissing } from "../js/kept-list.js";
 import { initThemeButton } from "../js/theme.js";
+import { waitMark } from "../js/wait.js";
 import { SITE_ROOT } from "../config.js";
 import {
   SURVEY, FORM_V, TYPES, BLOCKS, VIS, TEXT_TYPES, CHOICE_TYPES, GRID_TYPES, GRADABLE, ICONS, LIMITS,
@@ -412,10 +413,12 @@ function showPlace(pl, { focus = false, was = null } = {}) {
   if (it) {
     selectItem(it.id);
     box = cardOf(it.id);
-    if (pl.opt) node = box.querySelector(listSel(pl.part, pl.opt) + " .sve-opt-label");
+    const gap = /^wait/.test(pl.part) && box.previousElementSibling;       // a section's waiting page: set above its card
+    if (gap) { box = gap; node = gap.querySelector(pl.part === "waitNote" ? ".sve-wait input" : ".sve-switch input"); }
+    else if (pl.opt) node = box.querySelector(listSel(pl.part, pl.opt) + " .sve-opt-label");
     else if (PART_AT[pl.part]) node = box.querySelector(PART_AT[pl.part]);
     else if (pl.part && was && was.id === it.id) node = box.querySelectorAll(CONTROLS)[was.at] || null;
-    if (!node && pl.part) node = box.querySelector(".sve-type, .sve-sum");
+    if (!node && pl.part && !gap) node = box.querySelector(".sve-type, .sve-sum");
   } else {
     if (S.cur && !findItem(S.cur)) selectItem("");
     node = pl.tab === "s" ? $(SETTING_AT[pl.part] || "#quizOn") : pl.part === "next" ? $(".sve-flow-sel") : $(pl.part === "desc" ? "#fDesc" : "#fTitle");
@@ -819,9 +822,10 @@ function updateSecLabels(sec) {
   for (const o of $$("option[data-sec]")) if (o.dataset.sec === sec.id) o.textContent = secLabel(sec, n);
 }
 
-/** Where a page leads, shown between the pages (as in Google Forms: "After section 1"). */
+/** Between the pages: a waiting page before the next one (on or off, with a line for the students), and where this page
+ *  leads (as in Google Forms: "After section 1"). */
 function flowRow(page, nums) {
-  const last = page === nums.pages - 1;
+  const last = page === nums.pages - 1, to = last ? null : sectionItems()[page], n = page + 2;
   const owner = () => (page === 0 ? S.form : sectionItems()[page - 1]);
   const sel = el("select", { class: "sve-flow-sel" }, jumpOptions(owner().next, last));
   sel.addEventListener("change", () => {
@@ -830,7 +834,36 @@ function flowRow(page, nums) {
     else o.next = sel.value;
     changed();
   });
-  return el("div", { class: "sve-flow" }, el("label", { class: "sve-inline" }, el("span", {}, t("sve.flow.after", { n: page + 1 })), sel));
+  const leads = el("label", { class: "sve-inline" }, el("span", {}, t("sve.flow.after", { n: page + 1 })), sel);
+  if (!to) return el("div", { class: "sve-flow" }, leads);
+  const on = el("input", { type: "checkbox", role: "switch", checked: to.wait === true, "data-testid": `sec-wait-${n}` });
+  on.addEventListener("change", () => {
+    if (on.checked) to.wait = true;
+    else { delete to.wait; delete to.waitNote; }
+    changed();
+    const again = flowRow(page, numbering());
+    row.replaceWith(again);
+    again.querySelector(".sve-switch input").focus();
+  });
+  const row = el("div", { class: "sve-flow" + (to.wait ? " waits" : "") },
+    el("label", { class: "sve-switch" }, on, el("span", {}, t("sve.wait.on", { n }))),
+    leads,
+    to.wait ? waitBox(to, n) : null);
+  return row;
+}
+/** What the students see on the waiting page before section n, and how they get on. */
+function waitBox(sec, n) {
+  const note = el("input", { type: "text", maxlength: LIMITS.waitNote, value: str(sec.waitNote), placeholder: p("pack.wait.notePh"),
+    "aria-label": p("sve.wait.noteOf", { n }), "data-testid": `sec-wait-note-${n}` });
+  note.addEventListener("input", () => {
+    if (note.value) sec.waitNote = note.value;
+    else delete sec.waitNote;
+    changed();
+  });
+  return el("div", { class: "sve-wait" },
+    el("p", { class: "sve-wait-head" }, waitMark(), el("b", {}, t("lesson.wait.title"))),
+    note,
+    el("p", { class: "hint", text: t("sve.wait.how", { n }) }));
 }
 
 function renderBulk() {

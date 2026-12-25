@@ -1,8 +1,9 @@
 // Correcting the wording of a survey that has been handed out (share.html: the survey's results, 文言を直す).
 // Only words change: titles, descriptions, the words of choices, rows, columns and scale ends, alternative texts,
-// tone names, check messages and quiz explanations. Questions, choices, their order and every setting stay as they
-// are (js/survey/form.js shapeChange), so the answers already sent keep their meaning; the server checks the same
-// (POST /v1/sessions/{sid}/form). Students' pages get the new words the next time they load the survey.
+// tone names, the lines of waiting pages, check messages and quiz explanations. Questions, choices, their order and
+// every setting stay as they are (js/survey/form.js shapeChange), so the answers already sent keep their meaning; the
+// server checks the same (POST /v1/sessions/{sid}/form). Students' pages get the new words the next time they load
+// the survey.
 
 import { t, plain } from "../i18n.js";
 import { el } from "../util.js";
@@ -49,6 +50,7 @@ export function wordingEditor(box, { form, save, close, errorText }) {
       field(t("svp.fix.desc"), it, "desc", LIMITS.desc, `fix-${id}-desc`, { area: true }),
     ];
     if (it.type === "image") fields.push(field(t("svp.fix.alt"), it, "alt", LIMITS.label, `fix-${id}-alt`));
+    if (it.wait) fields.push(field(t("svp.fix.waitNote"), it, "waitNote", LIMITS.waitNote, `fix-${id}-wait`));
     if (Array.isArray(it.options)) fields.push(...list("svp.fix.option", it.options, "label", LIMITS.label, `fix-${id}-o`));
     if (Array.isArray(it.rows)) fields.push(...list("svp.fix.row", it.rows, "label", LIMITS.label, `fix-${id}-r`));
     if (Array.isArray(it.cols)) fields.push(...list("svp.fix.col", it.cols, "label", LIMITS.label, `fix-${id}-c`));

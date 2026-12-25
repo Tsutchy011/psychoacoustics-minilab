@@ -17,6 +17,7 @@ import { el, store } from "./util.js";
 import { api, DEMO, SID_RE } from "./api.js";
 import { pageUrl } from "./experiments.js";
 import { breakJa } from "./wrap-ja.js";
+import { keepLooking } from "./wait.js";
 import { SITE_ROOT } from "../config.js";
 import { PACK, packConfig, stepKind, surveySummary, holdAt } from "./lesson-pack.js";
 import { SAMPLE, samplePack, sampleSurvey, sampleValue, sampleDone, sampleRecord, recordSample, resetSample } from "./lesson-sample.js";
@@ -112,39 +113,9 @@ export function markDone(p, sid, text, at = Date.now()) {
 
 // ---------------------------------------------------------------- waiting for the teacher
 
-const MIN = 60_000;
-/** How long until the pack is asked for again: often at first, then less often (a class shares one connection). */
-const gapOf = waited => (waited < 3 * MIN ? 6_000 : waited < 10 * MIN ? 12_000 : 20_000) * (0.85 + 0.3 * Math.random());
-
-/**
- * Read the pack again and again while held() says that this page waits for the teacher: only while the page is on
- * the screen, and at once when the student comes back to it. got(r) receives each answer (as fetchPack gives it).
- * → { ask } to ask now.
- */
-export function watchPack(p, held, got) {
-  let timer = 0, from = Date.now(), busy = false;
-  const plan = () => {
-    clearTimeout(timer);
-    if (!document.hidden && held()) timer = setTimeout(ask, gapOf(Date.now() - from));
-  };
-  const ask = async () => {
-    clearTimeout(timer);
-    if (busy) return;
-    busy = true;
-    try { got(await fetchPack(p, { fresh: true })); } finally { busy = false; }
-    plan();
-  };
-  const back = () => {
-    if (document.hidden || !held()) return;
-    from = Date.now();
-    ask();
-  };
-  document.addEventListener("visibilitychange", back);
-  addEventListener("online", back);
-  addEventListener("pageshow", e => { if (e.persisted) back(); });
-  plan();
-  return { ask, plan };
-}
+/** Read the pack again and again while held() says that this page waits for the teacher (js/wait.js). got(r) receives
+ *  each answer (as fetchPack gives it). → { ask } to ask now. */
+export const watchPack = (p, held, got) => keepLooking(held, async () => got(await fetchPack(p, { fresh: true })));
 
 // ---------------------------------------------------------------- the stepper
 

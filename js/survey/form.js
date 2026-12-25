@@ -13,8 +13,12 @@
 //        show them, each with its own name there ("" keeps the row's label). Students still answer in the order of
 //        rows. For speaker tasks: numbers read out in order, stimuli played in random steps, results shown by step.
 //        Dropped when it does not list every row exactly once (e.g. after rows were added or removed).
+//   section: { id, type, title, desc?, next?, wait?, waitNote? }
+//   wait: students wait before this section (「しばらくお待ちください」) until the teacher opens it on the results page;
+//        waitNote: a line for them there. The answers up to it are sent on the way in, so that the teacher has them.
 // Answers (one student): { <question id>: value }, in the shapes of ANSWER below.
-// The server stores answers as one JSON string (canonical: form order, answered questions only).
+// The server stores answers as one JSON string (canonical: form order, answered questions only). Answers sent on the
+// way into a section with wait begin with { ">": "<section id>" } (partOf, checkPart); the whole answers replace them.
 
 export const SURVEY = "survey";      // the "experiment" id of a survey session
 export const FORM_V = 1;
@@ -48,11 +52,13 @@ export const LIMITS = {
   explain: 1000,
   msg: 200,
   pattern: 200,
+  waitNote: 120,         // the line on the waiting page before a section
 };
 
 const ID_RE = /^[a-z0-9]{1,8}$/;
 const ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789";
 const OTHER = "~";                    // an "Other" answer is "~" + the text
+const PART = ">";                     // answers up to a section that students wait for: { ">": "<section id>", … }
 const URL_MAX = 500;
 
 export class FormError extends Error {
@@ -301,6 +307,11 @@ function cleanItem(raw, quizOn) {
     if (desc) it.desc = desc;
     if (type === "section") {
       if (raw.next === "submit" || (typeof raw.next === "string" && ID_RE.test(raw.next))) it.next = raw.next;
+      if (raw.wait === true) {
+        it.wait = true;
+        const note = cleanLine(raw.waitNote, LIMITS.waitNote);
+        if (note) it.waitNote = note;
+      }
     } else if (type === "image") {
       const src = cleanUrl(raw.src);
       if (!src) bad("bad_media", at);
@@ -440,9 +451,9 @@ export function answerKey(form) {
 // ---------------------------------------------------------------- wording after handing out
 
 /** The words of a form that may change after it is handed out: titles, descriptions, the words of choices, rows,
- *  columns and scale ends, alternative texts, tone names, check messages, quiz explanations. Nothing else does: the
- *  answers already sent stay counted under the same questions and choices. */
-const WORDING = new Set(["title", "desc", "label", "labels", "loLabel", "hiLabel", "alt", "msg", "explain"]);
+ *  columns and scale ends, alternative texts, tone names, check messages, quiz explanations, the lines of waiting
+ *  pages. Nothing else does: the answers already sent stay counted under the same questions and choices. */
+const WORDING = new Set(["title", "desc", "label", "labels", "loLabel", "hiLabel", "alt", "msg", "explain", "waitNote"]);
 
 /** A form without its wording. */
 export function formShape(form) {
@@ -465,11 +476,11 @@ export function shapeChange(a, b) {
   return null;
 }
 
-/** Pages: [{ id, title, desc, next, items }]. The first page holds the items before the first section break. */
+/** Pages: [{ id, title, desc, next, wait, note, items }]. The first page holds the items before the first section break. */
 export function sectionsOf(form) {
-  const list = [{ id: "", title: form.title, desc: form.desc || "", next: form.next || null, items: [] }];
+  const list = [{ id: "", title: form.title, desc: form.desc || "", next: form.next || null, wait: false, note: "", items: [] }];
   for (const it of form.items) {
-    if (it.type === "section") list.push({ id: it.id, title: it.title, desc: it.desc || "", next: it.next || null, items: [] });
+    if (it.type === "section") list.push({ id: it.id, title: it.title, desc: it.desc || "", next: it.next || null, wait: it.wait === true, note: it.waitNote || "", items: [] });
     else list[list.length - 1].items.push(it);
   }
   return list;
@@ -508,6 +519,37 @@ export function shownQuestions(form, answers = {}) {
   const on = new Set(pathOf(form, answers));
   return secs.filter((_, i) => on.has(i)).flatMap(s => s.items.filter(isQuestion));
 }
+
+// ---------------------------------------------------------------- waiting before a section
+
+/** The sections that students wait for, in order: [{ id, title, page (index into sectionsOf), note }]. */
+export const waitsOf = form => sectionsOf(form).map((s, page) => ({ ...s, page })).filter(s => s.wait)
+  .map(({ id, title, page, note }) => ({ id, title, page, note }));
+
+/**
+ * Where a student on this way (pathOf) has to wait before page i: the index of the first section with wait up to there
+ * that the teacher has not opened, or -1. opened: { <section id>: 1 }, as the server keeps it.
+ */
+export function heldAt(form, path, i, opened = {}) {
+  const secs = sectionsOf(form);
+  for (const k of path) {
+    if (secs[k].wait && !own(opened, secs[k].id)) return k;
+    if (k === i) break;
+  }
+  return -1;
+}
+
+/** The opened list after the teacher opens a section (and those before it that students wait for: they come through
+ *  them), or closes that one again. */
+export function openSection(form, opened, id, on) {
+  const waits = waitsOf(form), k = waits.findIndex(w => w.id === id), out = { ...opened };
+  if (!on) delete out[id];
+  else for (const w of waits.slice(0, k + 1)) out[w.id] = 1;
+  return out;
+}
+
+/** The section where these answers stop (sent on the way into it), or "" when they are whole. */
+export const partOf = answers => (isObj(answers) && typeof answers[PART] === "string" ? answers[PART] : "");
 
 // ---------------------------------------------------------------- answers
 
@@ -713,6 +755,22 @@ export function checkAnswers(form, raw, { strict = false, pages = null } = {}) {
   const value = JSON.stringify(clean);
   if (!Object.keys(errors).length && value.length > LIMITS.answerChars) errors.form = "too_long";
   return { ok: !Object.keys(errors).length, errors, answers: clean, value };
+}
+
+/**
+ * The same for the answers up to a section that students wait for: only the pages before it, on the way there.
+ * null when there is no such section (or it does not have wait, or these answers do not lead there).
+ */
+export function checkPart(form, raw, section, { strict = false } = {}) {
+  const secs = sectionsOf(form), at = secs.findIndex(s => s.wait && s.id === section);
+  const path = pathOf(form, checkAnswers(form, raw).answers), k = path.indexOf(at);
+  if (at < 0 || k < 0) return null;
+  const pages = path.slice(0, k), r = checkAnswers(form, raw, { strict, pages });
+  const answers = {};
+  for (const i of pages) for (const q of secs[i].items) if (own(r.answers, q.id)) answers[q.id] = r.answers[q.id];
+  const value = JSON.stringify({ [PART]: section, ...answers });
+  const errors = Object.keys(r.errors).length ? r.errors : value.length > LIMITS.answerChars ? { form: "too_long" } : {};
+  return { ok: !Object.keys(errors).length, errors, answers, value };
 }
 
 /** Read a stored answer string (null when it is not an object). */

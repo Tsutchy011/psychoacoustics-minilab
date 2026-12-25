@@ -216,6 +216,14 @@
 .sva-pageno { color: var(--muted); font-size: var(--step-0); }
 .sva-next { margin-left: auto; min-width: 10rem; }
 @media (max-width: 30rem) { .sva-next { flex: 1 1 100%; margin-left: 0; } }
+/* 「しばらくお待ちください」 before a section (the card itself: .lesson-wait in css/pages.css) */
+.sva-wait h2 { font-size: var(--step-3); }
+.sva-wait p { margin: 0; }
+.sva-wait-part { font-size: var(--step-0); color: var(--muted); }
+.sva-wait-part:empty { display: none; }
+.sva-wait-part.ok { color: var(--ok); font-weight: 700; }
+.sva-wait-part.warn { color: var(--warn); font-weight: 700; }
+.sva-wait-part.err { color: var(--err); font-weight: 700; }
 .sva-confirm {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.75rem 0.9rem;
   border: 1.5px solid var(--navy); border-radius: var(--radius-sm); background: var(--navy-soft);

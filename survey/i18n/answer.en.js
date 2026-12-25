@@ -6,6 +6,7 @@ export default {
   "untitled": "Untitled survey",
   "noTitle": "Untitled question",
   "footer": "Answers you are writing are kept in this browser. Only when you press Send answers are they sent to the teacher's results screen (your name is not sent).",
+  "footerWait": "Answers you are writing are kept in this browser. Only when you press Send and continue or Send answers are they sent to the teacher's results screen (your name is not sent).",
   "privacy": "How data is handled",
 
   "nocode": "No survey was given. Please open the link or QR code from your teacher.",
@@ -70,6 +71,7 @@ export default {
   "pageOf": "Page {n} of {total}",
   "back": "Back",
   "next": "Next",
+  "nextSend": "Send and continue",
   "send": "Send answers",
   "resend": "Send answers again",
   "err.otherText": "You chose Other: please write your answer.",
@@ -79,6 +81,17 @@ export default {
   "err.date": "Enter a valid date (for example 2026-12-11).",
   "err.time": "Enter a valid time (for example 09:30).",
   "err.duration": "Enter hours, minutes and seconds as numbers (minutes and seconds 0–59).",
+
+  "wait.next": "Next: {name}. This page goes on by itself when your teacher opens it.",
+  "wait.nextPage": "This page goes on by itself when your teacher opens the next part.",
+  "wait.opened": "The next page is open. Going there now…",
+  "wait.sending": "Sending your answers so far…",
+  "wait.sent": "✓ Your answers so far have been sent.",
+  "wait.retry": "⚠ Your answers so far have not been sent yet. They will be sent automatically when you are back online.",
+  "wait.back": "Back to the previous page",
+  "wait.over": "No longer accepting answers",
+  "wait.preview": "In the preview you can go on without waiting for the teacher (no answers are sent).",
+  "wait.previewGo": "Go to the next page",
 
   "confirm.quiz": "Your answers cannot be changed after sending. Send them now?",
   "confirm.yes": "Send",

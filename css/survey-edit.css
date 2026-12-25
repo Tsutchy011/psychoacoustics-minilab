@@ -281,10 +281,22 @@ html.sve-modal-open { overflow: hidden; }
 .sve-sum-title { flex: 1 1 10rem; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sve-visbadge { white-space: nowrap; }
 
-/* Where a page leads, between the pages */
-.sve-flow { display: flex; justify-content: flex-end; margin-block: -0.35rem; }
-.sve-flow .sve-inline { color: var(--muted); }
-.sve-flow select { min-height: 2.25rem; font-size: var(--step--1); }
+/* Between the pages: a waiting page before the next one, and where this one leads */
+.sve-flow { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.4rem 1rem; margin-block: -0.35rem; }
+.sve-flow.waits { margin-block: 0; }
+.sve-flow .sve-switch { margin-right: auto; font-weight: 400; }
+.sve-flow.waits .sve-switch { font-weight: 700; }
+.sve-wait {
+  flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem 0.9rem;
+  border: 1px dashed var(--navy); border-radius: var(--sve-br); background: var(--navy-soft);
+}
+.sve-wait p { margin: 0; }
+.sve-wait-head { display: flex; align-items: center; gap: 0.5rem; }
+.pack-wait-mark { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--navy); flex: none; }
+.pack-wait-mark svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: var(--on-navy); stroke-width: 2.4; stroke-linecap: round; }
+.sve-flow .sve-inline { color: var(--muted); flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+.sve-flow .sve-inline > span { flex: none; }
+.sve-flow select { width: 15rem; min-width: 0; flex: 0 1 auto; min-height: 2.25rem; font-size: var(--step--1); text-overflow: ellipsis; }
 
 .sve-body { display: flex; flex-direction: column; gap: 0.55rem; min-width: 0; }
 .sve .sve-title { font-size: var(--step-1); font-weight: 700; }

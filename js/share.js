@@ -470,7 +470,9 @@ function fillLive() {
   $("#bigCount").textContent = n;
   $("#bigCountLabel").textContent = t("share.countLabel", { n });
   const last = Math.max(0, ...[...S.items.values()].map(i => i.updated_at));
-  $("#lastAt").textContent = n ? t("share.lastAt", { time: fmtTime(last) }) + (off ? " · " + t("share.offCount", { n: off }) : "") : t(S.survey ? "svp.waiting" : "share.waiting");
+  const part = S.survey && S.panel ? S.panel.parts() : 0;          // answers up to a section that students wait for
+  $("#lastAt").textContent = n ? [t("share.lastAt", { time: fmtTime(last) }), part ? t("svp.partCount", { n: part }) : "", off ? t("share.offCount", { n: off }) : ""].filter(Boolean).join(" · ")
+    : t(S.survey ? "svp.waiting" : "share.waiting");
   $("#hideChart").textContent = S.hidden ? t("share.showChart") : t("share.hideChart");
   $("#expiry").textContent = t("share.expiry", { date: fmtDate(S.info.expires_at, { year: "numeric", month: "short", day: "numeric" }) });
   $("#peopleBox summary span").textContent = t(S.survey ? "svp.peopleN" : "share.peopleN", { n });
