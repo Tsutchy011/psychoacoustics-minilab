@@ -428,14 +428,14 @@ export function figureOf(form, def, rows, ctx = {}) {
   const grouped = !!group && group.levels.length > 0, kinds = kindsFor(vars, grouped, grouped ? group.levels.length : 1);
   const kind = kinds.includes(def.kind) ? def.kind : kinds[0] || "", R = { kind, kinds, vars, all, group: grouped ? group : null, sources, asked: who.length, of: rows.length, people: 0, test: null };
   if (!kind) return R;
-  return { count: counts, dist: spreads, pair: changes, xy: pairs, corr: matrix }[FAMILY[kind]](R, def, who);
+  return { count: counts, dist: spreads, pair: changes, xy: pairs, corr: matrix }[FAMILY[kind]](R, def, who, form);
 }
 
 const levelsOf = R => (R.group ? R.group.levels : [ALL]);
 const placesOf = (R, r) => (R.group ? R.group.of(r) : [0]);
 const nameOf = (v, def) => def.names[v.id] || v.row || v.title;
 
-function counts(R, def, who) {
+function counts(R, def, who, form) {
   const v = R.vars[0], yes = v.type === "yes", multi = v.type === "multi", levels = levelsOf(R), people = new Set();
   const { list, to } = yes ? { list: R.vars.map((x, i) => ({ id: x.id, key: x.id, label: nameOf(x, def), other: false, c: i, pt: null })), to: null } : shownOptions(v, def);
   const bands = (yes ? [null] : R.vars).flatMap((x, i) => levels.map((g, j) => ({ key: [x && x.id, g.key].filter(Boolean).join("|"), label: x ? nameOf(x, def) : "", g: j, c: R.group ? g.c : i, v: i, level: g, x, n: 0, cells: list.map(() => ({ k: 0, n: 0 })) })));
@@ -472,6 +472,9 @@ function counts(R, def, who) {
   } else if (R.group && !yes) rowsIn = bands;
   const top = def.top || (v.text ? WORDS_TOP : 0);
   if (top && !perRow) order = order.slice(0, top);
+  if (R.vars.length === 1) R.right = rightOf(form, v.id);
+  // Answers, but nothing to show of them: no word that two people wrote, or every option hidden
+  if (!order.length) return { ...R, people: 0, answered: people.size, cats: [], bands: [], multi, yes, middle: null };
   return { ...R, cats: order.map(k => list[k]), bands: rowsIn.map(b => ({ ...b, cells: order.map(k => b.cells[k]) })), multi, yes, test, middle: middleOf(list, order, v) };
 }
 /** Where the two sides of an ordered set of answers meet: { from, to } counted in places; one middle answer or none. */
@@ -539,7 +542,7 @@ const withKind = (kind, t) => (t ? { kind, ...t } : null);
 function matrix(R, def, who) {
   const read = reader(R.vars, who, def, false), xs = R.vars.map((v, i) => ({ id: v.id, key: v.id, label: nameOf(v, def), c: i, v })), at = who.map(r => R.vars.map(v => read(v, r)));
   const r = xs.map((_, i) => xs.map((__, j) => { const got = at.filter(l => l[i] != null && l[j] != null); return i === j ? null : together(got.map(l => l[i]), got.map(l => l[j])); }));
-  return { ...R, xs, r, people: at.filter(l => l.filter(x => x != null).length > 1).length };
+  return { ...R, group: null, xs, r, people: at.filter(l => l.filter(x => x != null).length > 1).length };
 }
 
 // ---------------------------------------------------------------- the items of a figure
@@ -580,16 +583,22 @@ const bigrams = s => { const t = same(s); return new Set(range(Math.max(0, t.len
 const near = (a, b) => { const x = bigrams(a), y = bigrams(b), both1 = [...x].filter(k => y.has(k)).length; return both1 / Math.max(1, x.size + y.size - both1); };
 
 /**
- * Figures that suit this survey: [{ of, by, kind }], at most `most`. They follow from its questions alone, never from how
- * the answers turned out (the ones with the largest difference would not be a fair choice). One of each kind comes
- * first, so that the teacher sees what there is.
+ * Figures that suit this survey: [{ of, by, kind, mark? }], at most `most`. They follow from its questions alone, never
+ * from how the answers turned out (the ones with the largest difference would not be a fair choice). One of each kind
+ * comes first, so that the teacher sees what there is. In a quiz: the points and the share of right answers first, and
+ * the right answer picked out in the figure of a question.
  */
 export function suggestions(form, ctx = {}, most = 10) {
-  const list = ctx.sources ? ctx.sources("") : sourcesOf(form, ctx), out = [], add = (of, by, kind) => out.push({ of, by, kind });
+  const list = ctx.sources ? ctx.sources("") : sourcesOf(form, ctx), out = [], add = (of, by, kind, mark = []) => out.push({ of, by, kind, ...(mark.length ? { mark } : {}) });
   const first = s => s.vars[0], few = s => first(s).opts.filter(o => !o.other).length, usual = s => kindsFor(s.vars)[0];
   const single = list.filter(s => s.vars.length === 1 && !s.what), scales = single.filter(s => first(s).type === "ord" && first(s).hard), nums = single.filter(s => first(s).type === "num");
-  const choices = single.filter(s => !first(s).hard && first(s).type !== "multi"), who = choices.find(s => few(s) > 1 && few(s) < 6), grids = list.filter(s => s.type === "grid");
-  if (list.some(s => s.what === "score")) { add(["$score"], "", "hist"); add(["$right"], "", "bar"); }
+  const choices = single.filter(s => !first(s).hard && first(s).type !== "multi" && !rightOf(form, s.id).length), who = choices.find(s => few(s) > 1 && few(s) < 6), grids = list.filter(s => s.type === "grid");
+  if (list.some(s => s.what === "score")) {
+    add(["$score"], "", "hist");
+    add(["$right"], "", "bar");
+    if (who) add(["$score"], who.id, "box");
+    if (scales[0] || nums[0]) add([(scales[0] || nums[0]).id, "$score"], "", "scatter");
+  }
   // The same question before and after
   const paired = new Set();
   for (const [i, a] of scales.entries()) for (const b of scales.slice(i + 1)) {
@@ -609,7 +618,8 @@ export function suggestions(form, ctx = {}, most = 10) {
     if (other) add([other.id], who.id, "stack");
   }
   for (const s of list) if (s.what === "cats") add([s.id], "", "bar");
-  for (const s of single) if (first(s).type !== "num" && !paired.has(s.id)) add([s.id], "", !first(s).hard && first(s).type !== "multi" && few(s) < 4 ? "donut" : usual(s));
+  for (const s of single) if (rightOf(form, s.id).length) add([s.id], "", "bar", rightOf(form, s.id));
+    else if (first(s).type !== "num" && !paired.has(s.id)) add([s.id], "", !first(s).hard && first(s).type !== "multi" && few(s) < 4 ? "donut" : usual(s));
   for (const s of list) if (s.what === "words") add([s.id], "", "cloud");
   for (const s of nums) add([s.id], "", "hist");
   if (nums.length > 1) add([nums[0].id, nums[1].id], "", "scatter");
@@ -620,6 +630,12 @@ export function suggestions(form, ctx = {}, most = 10) {
   return out.filter(x => { const k = JSON.stringify(x); return seen.has(k) ? false : seen.add(k); })
     .map((x, i) => { const n = times.get(x.kind) || 0; times.set(x.kind, n + 1); return { x, i, n }; })
     .sort((a, b) => a.n - b.n || a.i - b.i).map(e => e.x).slice(0, most);
+}
+
+/** The keys of the right answers to a question of a quiz; [] where none can be pointed out among the answers. */
+export function rightOf(form, id) {
+  const q = form.quiz && form.quiz.on ? questions(form).find(x => x.id === id) : null, a = q && q.key && ["radio", "dropdown", "checkbox"].includes(q.type) ? q.key.answer : null;
+  return a == null ? [] : [].concat(a).map(o => `${id}=${o}`);
 }
 
 /**

@@ -88,6 +88,14 @@ export function whereText(R, def, t) {
   });
 }
 
+/** The key of an answer in names, hide, order and mark. */
+const keyOf = (v, o) => `${v.key}${v.id.endsWith("#") ? "#" : ""}=${o.id}`;
+/** Answers that the teacher left out: whoever gave one of them is not counted (of several ticks, only the tick is missing). */
+function withoutText(R, def, t) {
+  const names = [...new Set(R.vars.filter(v => v.opts && !["multi", "yes"].includes(v.type) && !v.text).flatMap(v => v.opts.filter(o => def.hide.includes(keyOf(v, o))).map(o => plain(o.label))))];
+  return names.length ? [say(t, "without", { a: names.map(a => say(t, "quote", { a })).join(say(t, "and")) })] : [];
+}
+
 /** 1：まったく 〜 7：とてもよく */
 const endsText = (axis, t) => (axis && axis.scale ? (axis.ends && axis.ends.some(Boolean) ? axis.ends.every(Boolean) ? say(t, "ends", { a: axis.scale[0], x: plain(axis.ends[0]), b: axis.scale[1], y: plain(axis.ends[1]) }) : say(t, "endsOne", { a: axis.ends[0] ? axis.scale[0] : axis.scale[1], x: plain(axis.ends.find(Boolean)) }) : say(t, "endsNone", { a: axis.scale[0], b: axis.scale[1] })) : "");
 const axisText = (v, axis, def, t, alone) => (axis.scale ? endsText(axis, t) : alone ? varName(v, def, t) : "");
@@ -105,7 +113,7 @@ export function figWords(R, def, t) {
   const byName = group ? varName(group.v.chosen ? { ...group.v, row: "" } : group.v, def, t) : "";
   const words = {
     title: titleOf(R, def, t),
-    sub: [[group ? groupText(group, def, t) : "", ...whereText(R, def, t).map(s => say(t, "where", { s })), R.kind ? say(t, "respondents", { n: R.people }) : ""].filter(Boolean).join(say(t, "gap"))].filter(Boolean),
+    sub: [[group ? groupText(group, def, t) : "", ...whereText(R, def, t).map(s => say(t, "where", { s })), ...withoutText(R, def, t), R.kind ? say(t, "respondents", { n: R.people }) : ""].filter(Boolean).join(say(t, "gap"))].filter(Boolean),
     note: howText(R, def, t).join(say(t, "sp")), none: noneText(R, def, t),
     legend: group && !def.parts.title && (["box", "violin", "mean"].includes(R.kind) ? R.several : ["bar", "column", "scatter"].includes(R.kind)) ? byName : "",
     cat, level, band, bandFull, place, n, num, mean, unit: say(t, "unit"), noAnswer: say(t, "noAnswer"),
@@ -142,6 +150,8 @@ export function noneText(R, def, t) {
   if (!R.vars.length) return say(t, "none.hidden");
   if (!R.kind) return say(t, "none.kind");
   if (!R.of) return say(t, "none.people");
+  if (R.answered && R.vars[0].text) return say(t, "none.words");
+  if (R.vars.every(v => v.opts && v.opts.length && v.type !== "yes" && v.opts.every(o => def.hide.includes(keyOf(v, o))))) return say(t, "none.hidden");
   return say(t, def.where.length && !R.asked ? "none.where" : "none.answers");
 }
 
@@ -155,6 +165,7 @@ export function howText(R, def, t) {
     if (R.kind === "likert" && def.parts.values) h("likert");
     if (R.kind === "cloud") h("cloud");
     if (R.kind === "heat") h("heat");
+    if (R.right && R.right.length && R.right.length === def.mark.length && R.right.every(k => def.mark.includes(k)) && R.kind !== "heat") h("right");
     if (v.type === "multi") h(v.text ? "words" : "multi");
     if (def.unit !== "n" && def.share && ["bar", "column"].includes(R.kind)) h("share");
   } else if (fam === "dist") {
@@ -187,7 +198,8 @@ function ends(items, value, shown) {
   const at = f => { const v = f(...got.map(p => p.v)); return { v, who: got.filter(p => shown(p.v) === shown(v)).map(p => p.x) }; };
   return { hi: at(Math.max), lo: at(Math.min), flat: shown(Math.max(...got.map(p => p.v))) === shown(Math.min(...got.map(p => p.v))), n: got.length };
 }
-const tidy = s => s.replace(/ (?=でした|です)/g, "\u00a0").replace(/([）」]|区間|ポイント)[ \u00a0](?=でした|です)/g, "$1");
+/** Numbers stay with what follows them; no space beside a bracket. */
+const tidy = s => s.replace(/ (?=でした|です)/g, "\u00a0").replace(/([）」]|区間|ポイント)[ \u00a0](?=でした|です)/g, "$1").replace(/([ぁ-ゟ]) (?=「)/g, "$1");
 
 export function resultText(R, def, t) {
   if (!R.kind || !R.people) return [];
@@ -214,8 +226,12 @@ function countText({ R, def, t, w, s, q, comma }) {
     const list = cats.map((c, k) => ({ c, x: b.cells[k] })).filter(p => !p.c.other), order = [...list].sort((a, z) => z.x.k - a.x.k), top = order.filter(p => p.x.k === order[0].x.k), next = order.filter(p => p.x.k && p.x.k === (order[top.length] || { x: { k: -1 } }).x.k);
     if (pts && meanOf(b) != null && !v.worded) out.push(s("mean", { v: valueText(meanOf(b), "", 2), n: b.n }));
     if (!order.length || !order[0].x.k) return out;
-    if (top.length === list.length && list.length > 1) out.push(s("same", { p: pc(top[0].x) }));
-    else out.push(s(v.text ? "topWord" : v.type === "multi" ? "topMulti" : "top", { n: b.n, list: names(top.map(p => item(p.c, p.x)), t) }) + (next.length && next.length < 4 && v.type !== "ord" ? s("next", { list: names(next.map(p => item(p.c, p.x)), t) }) : ""));
+    const flat = top.length === list.length && list.length > 1, second = !flat && next.length < 4 && v.type !== "ord" ? next : [];
+    if (flat) out.push(s(v.text ? "sameWord" : "same", { p: pc(top[0].x) }));
+    else out.push(s(v.text ? "topWord" : v.type === "multi" ? "topMulti" : "top", { n: b.n, list: names(top.map(p => item(p.c, p.x)), t) }) + (second.length ? s("next", { list: names(second.map(p => item(p.c, p.x)), t) }) : ""));
+    // The right answer of a quiz, with how many chose it unless the sentence before has just said so
+    const right = list.filter(p => R.right && R.right.includes(p.c.key)), told = [...top, ...second];
+    if (right.length) out.push(s("right", { list: names(right.map(p => (told.includes(p) ? q(w.cat(p.c)) : item(p.c, p.x))), t) }));
     if (v.two && R.middle != null) out.push(s("sides", { hi: share(side(b, p => p > R.middle)), lo: share(side(b, p => p < R.middle)), a: q(poleOf(v, 1)), b: q(poleOf(v, -1)) }));
     return out;
   }
@@ -258,7 +274,7 @@ function distText({ R, def, t, w, s, q, comma }) {
   if (!R.several) {
     const got = R.xs.map((x, i) => ({ x, c: R.cells[i][0] })).filter(p => p.c.n);
     if (got.length <= MANY) out.push(s("meanBy", { list: got.map(p => say(t, "folkIs", { a: folkText(p.x, R, t), v: more(p.c) })).join(comma) }));
-    if (got.length === 2) out.push(s("diff", { d: gapText(got[0].c.mean, got[1].c.mean) }));
+    if (got.length === 2) { if (!def.test || !R.test) out.push(s("diff", { d: gapText(got[0].c.mean, got[1].c.mean) })); }        // else the sentence about the test says it
     else { const e = ends(got, p => p.c.mean, w.mean); if (e && !e.flat) out.push(s("meanEnds", { hi: names(e.hi.who.map(p => q(w.level(p.x))), t), v1: w.mean(e.hi.v), lo: names(e.lo.who.map(p => q(w.level(p.x))), t), v2: w.mean(e.lo.v) })); }
     return out;
   }
@@ -274,8 +290,8 @@ function distText({ R, def, t, w, s, q, comma }) {
   return out;
 }
 
-function pairText({ R, t, w, s, comma }) {
-  const last = R.xs.length - 1, d = digitsOf(R.axis, R.folk.flatMap(p => p.v)), unit = R.axis.unit, change = (a, b) => { const x = unit ? b - a : Number(b.toFixed(d)) - Number(a.toFixed(d)); return { v: unit ? valueText(Math.abs(x), "time") : fixed(Math.abs(x), d), way: Math.abs(x) < 1e-9 ? "same" : x > 0 ? "up" : "down" }; };
+function pairText({ R, def, t, w, s, comma }) {
+  const last = R.xs.length - 1, d = digitsOf(R.axis, R.folk.flatMap(p => p.v)), unit = R.axis.unit, change = (a, b) => { const x = unit || (def.test && R.test) ? b - a : Number(b.toFixed(d)) - Number(a.toFixed(d)); return { v: unit ? valueText(Math.abs(x), "time") : fixed(Math.abs(x), d), way: Math.abs(x) < 1e-9 ? "same" : x > 0 ? "up" : "down" }; };
   const out = R.series.map((l, j) => {
     const a = R.cells[0][j], b = R.cells[last][j];
     if (!a.n) return "";
@@ -337,16 +353,19 @@ const round = v => (v == null || !Number.isFinite(v) ? "" : Number(v.toFixed(4))
 /** Lines for a CSV: what it is, the sentences, the numbers, and for figures of values one line per respondent (their number
  *  as in the CSV of all answers). */
 export function csvLines(R, def, t, { title, about = [], text = [] }) {
-  const w = figWords(R, def, t), h = key => say(t, "tbl." + key), fam = FAMILY[R.kind], lines = [[title], ...about.map(a => [].concat(a)), ...text.map(p => [p.replace(/\u00a0/g, " ")]), []];
+  const w = figWords(R, def, t), h = key => say(t, "tbl." + key), fam = FAMILY[R.kind];
+  const units = [...new Set([R.axis, R.x && R.x.axis, R.y && R.y.axis].map(a => a && a.unit).filter(Boolean))];        // times are numbers here: of what?
+  const lines = [[title], ...about.map(a => [].concat(a)), ...text.map(p => [p.replace(/\u00a0/g, " ")]), ...units.map(u => [say(t, "csv." + u)]), []];
+  if (!R.kind || !R.people) return lines;
   if (fam === "count") {
-    lines.push([h("item"), h("answer"), h("n"), h("total"), `${h("p")} (%)`, `${h("ci")} (%)`, ""]);
+    lines.push([h("item"), h("answer"), h("n"), h("total"), `${h("p")} (%)`, `${h("ciLo")} (%)`, `${h("ciHi")} (%)`]);
     for (const b of R.bands) b.cells.forEach((c, k) => lines.push([w.bandFull(b) || titleOf(R, { ...def, title: "" }, t), w.cat(R.cats[k]), c.k, c.n, round(c.p), round(c.lo), round(c.hi)]));
     return lines;
   }
   if (fam === "corr") { const tb = tableOf(R, def, t); return [...lines, tb.head, ...tb.rows.map((r, i) => [r[0], ...R.xs.map((_, j) => (i === j ? 1 : R.r[i][j] ? round(R.r[i][j].r) : ""))])]; }
   if (fam === "xy") {
     const tb = tableOf(R, def, t);
-    lines.push([tb.head[0], "r", `${h("ci")}`, "", h("slope"), h("cut"), h("rho"), h("n")], ...R.series.map((l, i) => { const f = R.fits[i]; return [R.group ? w.level(l) : say(t, "all"), ...(f ? [f.r, f.lo, f.hi, f.b, f.a, f.rho].map(round) : ["", "", "", "", "", ""]), f ? f.n : 0]; }));
+    lines.push([tb.head[0], "r", h("ciLo"), h("ciHi"), h("slope"), h("cut"), h("rho"), h("n")], ...R.series.map((l, i) => { const f = R.fits[i]; return [R.group ? w.level(l) : say(t, "all"), ...(f ? [f.r, f.lo, f.hi, f.b, f.a, f.rho].map(round) : ["", "", "", "", "", ""]), f ? f.n : 0]; }));
     lines.push([], [plain(t("csv.no")), ...(R.group ? [h("group")] : []), varName(R.x.v, def, t), varName(R.y.v, def, t)]);
     for (const p of [...R.pts].sort((a, b) => a.no - b.no)) lines.push([p.no || "", ...(R.group ? [w.level(R.series[p.s])] : []), round(p.x), round(p.y)]);
     return lines;
