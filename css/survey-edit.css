@@ -477,6 +477,7 @@ html.sve-modal-open { overflow: hidden; }
   position: absolute; left: 0; bottom: calc(100% + 0.5rem); z-index: 20; width: min(30rem, calc(100vw - 32px));
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.2rem; padding: 0.45rem;
   border: 1px solid var(--sve-card-line); border-radius: 12px; background: var(--paper); box-shadow: var(--shadow-hover);
+  overflow-y: auto; overscroll-behavior: contain;
 }
 #moreMenu { width: min(16rem, calc(100vw - 32px)); grid-template-columns: minmax(0, 1fr); }
 .sve-menu-item {
@@ -589,6 +590,34 @@ html.sve-modal-open { overflow: hidden; }
 .sve-pickmode .choice { align-items: center; }
 .sve-pickmode .choice input { margin-top: 0; }
 .sve-pickbar { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.7rem 0.85rem; margin-top: 0.2rem; border-radius: 10px; border: 1px solid var(--navy); background: var(--navy-soft); }
+
+/* 過去のアンケートから質問を取り込む (survey/edit-past.js): the surveys as lines, then the questions of one to tick */
+.sve-pastlist { display: flex; flex-direction: column; gap: 1.1rem; }
+.sve-pastgroup { display: flex; flex-direction: column; gap: 0.3rem; }
+.sve-pastgroup > .btn { align-self: flex-start; min-height: 2.2rem; padding-block: 0; }
+.sve-pasts, .sve-pastqs { list-style: none; padding: 0; gap: 0; }
+.sve-pasts li, .sve-pastq { border-top: 1px solid var(--hair); }
+.sve-past { position: relative; padding: 0.6rem 2.2rem 0.6rem 0.6rem; }
+.sve-past::after {
+  content: ""; position: absolute; right: 0.9rem; top: 50%; width: 0.5rem; height: 0.5rem;
+  border: solid var(--muted); border-width: 2px 2px 0 0; transform: translateY(-50%) rotate(45deg);
+}
+.sve-pastfile { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; padding-top: 0.9rem; border-top: 1px solid var(--sve-card-line); }
+.sve-dlg-body .sve-pastback { align-self: flex-start; min-height: 2.2rem; margin: -0.35rem 0 -0.45rem -0.95rem; padding-block: 0; }
+.sve-pasthead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 0.8rem; }
+.sve-pasthead h3:focus { outline: none; }
+.sve-pastq .choice { padding: 0.55rem 0.6rem; }
+.sve-pastq .choice:hover { background: var(--navy-soft); }
+.sve-pastq .choice > span { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; }
+.sve-pastq-t b { margin-right: 0.35rem; color: var(--muted); }
+.sve-pastq-g { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.7rem; }
+.sve-pastq-g .hint { line-height: 1.5; }
+.sve-pastq.sec { background: var(--sve-sec-bg); }
+.sve-pastq.sec .sve-pastq-t { font-weight: 700; }
+.sve-pastq.hit { box-shadow: inset 3px 0 0 var(--navy); }
+.sve-pastwhere { flex: 1 1 auto; }
+/* At the foot of ＋ 質問を追加, under the types */
+.sve-menu-past { grid-column: 1 / -1; margin-top: 0.15rem; border-top: 1px solid var(--hair); border-radius: 0 0 var(--sve-br) var(--sve-br); color: var(--navy); font-weight: 700; }
 
 /* CSV: what stays private, then a table per file */
 .sve-privacy {
@@ -716,7 +745,8 @@ html.sve-modal-open { overflow: hidden; }
   }
   .sve-msg { justify-content: space-between; }
   .sve-msg-text { text-align: left; }
-  .sve-menu { grid-template-columns: minmax(0, 1fr); }
+  /* Two columns as well: all types in view above the dock, also on a small phone */
+  .sve-menu-item { padding-inline: 0.55rem; font-size: var(--step--1); line-height: 1.3; }
   /* The hint beside the add buttons has no room in the line: it sits as a small label on the dock's top
      edge, in its short form ("Q2 の後へ") */
   .sve-where-long { display: none; }

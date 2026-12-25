@@ -8,8 +8,8 @@
 //                   out (period, class name, language of the student page)
 //   プレビュー・配布  the check before handing out, the student page in a new tab, and the button that makes the
 //                   link and QR code
-// Dialogs (survey/edit-*.js): 構成から作る (presets and a builder), テンプレートセット, Google Forms results (CSV,
-// Excel, ZIP), and AI answers. The modules that read those files and AI answers (csv-import.js, xlsx-read.js,
+// Dialogs (survey/edit-*.js): 構成から作る (presets and a builder), 過去のアンケートから質問を取り込む, テンプレートセット,
+// Google Forms results (CSV, Excel, ZIP), and AI answers. The modules that read those files and AI answers (csv-import.js, xlsx-read.js,
 // lenient.js, ai-prompt.js) load when they are needed, so that the editor works without them.
 //
 // Kept in this browser (localStorage):
@@ -43,6 +43,7 @@ import { t, tIn, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i1
 import { $, $$, el, param, store, saveBlob } from "../js/util.js";
 import { api, DEMO, CONFIGURED, NO_ITEMS, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks } from "../js/api.js";
 import { findKept, keepHandout, keptForm, readKept } from "../js/kept.js";
+import { keepMissing } from "../js/kept-list.js";
 import { initThemeButton } from "../js/theme.js";
 import { SITE_ROOT } from "../config.js";
 import {
@@ -54,6 +55,7 @@ import { buildKeepFile, buildSetFile, keepFileName, readSurveyFile } from "./kee
 import { presetForm } from "./presets.js";
 import { initBuild } from "./edit-build.js";
 import { initSets } from "./edit-sets.js";
+import { initPast } from "./edit-past.js";
 import { initCsv } from "./edit-csv.js";
 import { initAi } from "./edit-ai.js";
 import { initAgent, importPayload, importHints } from "./agent.js";
@@ -347,6 +349,11 @@ function changed() {
   scheduleCheck();
 }
 
+/** A question that was added and not written in yet: it gives way to questions that come from elsewhere. */
+const isEmptyQ = it => isQ(it) && !it.title.trim() && !str(it.desc).trim() && !it.media
+  && ["options", "rows", "cols"].every(k => (it[k] || []).every(o => !o.label.trim() || DEFAULT_LABEL.test(o.label)));
+/** Nothing to keep among the items: questions from elsewhere take their place. */
+const isBare = f => isBlank(f) || (f.items.length === 1 && isEmptyQ(f.items[0]));
 /** Nothing worth keeping: no title or description anywhere. */
 const isBlank = f => !f.title.trim() && !str(f.desc).trim()
   && f.items.every(it => !str(it.title).trim() && !str(it.desc).trim() && !it.media && !str(it.src).trim());
@@ -1959,7 +1966,10 @@ function fillMenu(name) {
       el("span", {}, t("sv.type." + type)), CHORD_TYPES.includes(type) ? chips("add:" + type) : null);
     if (CHORD_TYPES.includes(type)) markKeys(b, p("sv.type." + type), "add:" + type);
     return b;
-  }), menuKeys());
+  }));
+  if (name === "type") $(box).append(el("button", { type: "button", class: "sve-menu-item sve-menu-past", "aria-haspopup": "dialog", "data-testid": "add-from-past", onclick: () => { closeMenus(); past.open({ from: $("#addQ") }); } },
+    el("span", {}, t("sve.past.menu"))));
+  $(box).append(menuKeys());
 }
 function openMenu(name) {
   closeMenus();
@@ -1967,6 +1977,8 @@ function openMenu(name) {
   const [btn, box] = MENU[name];
   fillMenu(name);
   $(box).hidden = false;
+  // Between the tabs and the button: on a low screen it scrolls
+  $(box).style.maxHeight = `${Math.max(140, $(btn).getBoundingClientRect().top - Math.max(0, $(".sve-tabbar").getBoundingClientRect().bottom) - 14)}px`;
   $(btn).setAttribute("aria-expanded", "true");
   S.menu = name;
   $(box + " button").focus();
@@ -2111,16 +2123,16 @@ const startPreset = (id, name) => {
 };
 
 /**
- * Questions from elsewhere (a CSV file, an AI answer, a template) after the draft's items. Ids that the draft
- * uses already get new ones (and the jumps among the added items follow them); what does not fit (LIMITS.items)
- * is left out. quiz: turn quiz marking on (the added items have answers). Undo takes it all back.
- * Returns how many items were added.
+ * Questions from elsewhere (a CSV file, an AI answer, a past survey) after the draft's items, or after the selected
+ * one (after). Ids that the draft uses already get new ones (and the jumps among the added items follow them); what
+ * does not fit (LIMITS.items) is left out. quiz: turn quiz marking on (the added items have answers). Undo takes it
+ * all back. Returns how many items were added.
  */
-function appendItems(raw, { quiz = false, msg = "", title = "" } = {}) {
+function appendItems(raw, { quiz = false, msg = "", title = "", after = false } = {}) {
   const { form: tmp } = normalize({ items: Array.isArray(raw) ? raw : [] });
-  // A draft with nothing typed in yet (the empty first question) gives way to what comes in.
-  const blank = isBlank(S.form);
-  const taken = blank ? new Set() : itemIds(), ren = new Map();
+  // A draft with nothing typed in yet gives way to what comes in; under a title, its empty first question does.
+  const blank = isBlank(S.form), bare = isBare(S.form);
+  const taken = bare ? new Set() : itemIds(), ren = new Map();
   for (const it of tmp.items) {
     if (taken.has(it.id)) { const nid = newId(taken); ren.set(it.id, nid); it.id = nid; }
     taken.add(it.id);
@@ -2130,17 +2142,18 @@ function appendItems(raw, { quiz = false, msg = "", title = "" } = {}) {
     if (typeof it.next === "string") it.next = map(it.next);
     if (isObj(it.goto)) for (const k of Object.keys(it.goto)) it.goto[k] = map(it.goto[k]);
   }
-  const room = Math.max(0, LIMITS.items - (blank ? 0 : S.form.items.length));
+  const room = Math.max(0, LIMITS.items - (bare ? 0 : S.form.items.length));
   const add = tmp.items.slice(0, room);
   if (!add.length) { notify(t(tmp.items.length ? "sve.list.full" : "sve.imp.none", { n: LIMITS.items }), { error: true }); return 0; }
   if (S.bulk) for (const it of add) if (isQ(it)) it.vis = S.bulk;
   for (const it of add) if (!isQ(it) && (it.type === "image" || it.type === "video") && !str(it.src).trim()) S.fresh.add(it.id + ":bad_media");
-  if (blank) {
+  const at = after ? idx(S.cur) : -1;
+  if (bare) {
     S.form.items = add;
     S.folded.clear();
-    S.prov.clear();
+    S.prov = new Set([...S.prov].filter(k => k === "form" && !blank));
     if (str(title).trim() && !S.form.title.trim()) S.form.title = [...str(title).replace(/\s+/g, " ").trim()].slice(0, LIMITS.title).join("");
-  } else S.form.items.push(...add);
+  } else S.form.items.splice(at >= 0 ? at + 1 : S.form.items.length, 0, ...add);
   if (quiz) S.form.quiz.on = true;
   pruneJumps();
   S.cur = add[add.length - 1].id;
@@ -2575,7 +2588,8 @@ function wireDrop() {
     e.preventDefault();
     depth = 0;
     show(false);
-    openFile(e.dataTransfer.files && e.dataTransfer.files[0]);
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!past.drop(f)) openFile(f);
   });
 }
 
@@ -2735,9 +2749,14 @@ const ctx = {
   isBlankDraft: () => isBlank(S.form),
   draft: () => S.form,
   draftProv: () => [...S.prov],
-  itemsLeft: () => Math.max(0, LIMITS.items - S.form.items.length),
+  itemsLeft: () => Math.max(0, LIMITS.items - (isBare(S.form) ? 0 : S.form.items.length)),
+  library: () => readLib(),
+  keepMissing: async () => (CONFIGURED ? keepMissing() : 0),
+  /** The item that added questions go after, by name ("" at the end). */
+  afterName: () => { const i = idx(S.cur); return i >= 0 && i < S.form.items.length - 1 ? plain(itemName(S.form.items[i])) : ""; },
 };
 const sets = initSets(ctx);
+const past = initPast(ctx);
 const build = initBuild(ctx, sets);
 const csv = initCsv(ctx, sets);
 const ai = initAi(ctx, sets);
@@ -2987,6 +3006,7 @@ function start() {
   $("#buildBtn").addEventListener("click", fromPanel(() => build.open({ from: $("#buildBtn") })));
   $("#openBtn").addEventListener("click", () => togglePanel("open"));
   $("#fileOpenBtn").addEventListener("click", () => { closePanels(); $("#fileInput").click(); });
+  $("#pastBtn").addEventListener("click", fromPanel(() => past.open({ from: $("#openBtn") })));
   $("#setsBtn").addEventListener("click", fromPanel(() => sets.open({ from: $("#openBtn") })));
   $("#csvBtn").addEventListener("click", fromPanel(() => csv.open({ from: $("#openBtn") })));
   $("#aiBtn").addEventListener("click", fromPanel(() => ai.open({ from: $("#openBtn") })));
@@ -3082,7 +3102,7 @@ function start() {
     $("#sr").textContent = "";  // the last announcement was in the other language
     renderAll();
     markStaticKeys();
-    for (const d of [build, sets, csv, ai, keys]) d.render();
+    for (const d of [build, past, sets, csv, ai, keys]) d.render();
   });
   let rz = 0;
   addEventListener("resize", () => {
