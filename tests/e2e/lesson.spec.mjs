@@ -292,6 +292,31 @@ async function teacherHas(page, ...list) {
     ({ sid: r.sid, key: r.key, exp, title: CONFIG.title, created_at: Date.now(), expires_at: r.expires_at, n: 0, ...more })));
 }
 
+test("steps picked quickly one after the other stay in that order while the server is slow, and a name typed meanwhile stays", async ({ page, baseURL }) => {
+  const a = await handOut(page, baseURL, { exp: "survey", form: SURVEY, config: CONFIG });
+  const b = await handOut(page, baseURL, { exp: "survey", form: { ...SURVEY, title: "第11回 質問" }, config: CONFIG });
+  const ex = await handOut(page, baseURL, { exp: "magnitude", config: CONFIG });
+  await teacherHas(page, [a, "survey"], [b, "survey"], [ex, "magnitude"]);
+  // The surveys' own titles come only when the test lets them through
+  let through;
+  const held = new Promise(done => { through = done; });
+  for (const s of [a, b]) await page.route(`**/v1/sessions/${s.sid}`, async route => { await held; await route.continue(); });
+  await page.goto("share.html#exp=pack");
+  await page.locator("[data-testid=pack-add-mine]").click();
+  for (const s of [a, b, ex]) await page.locator(`[data-testid=pack-pick-${s.sid}]`).click();
+  const name = n => page.locator(`[data-testid=pack-step-${n}-name]`);
+  await expect(name(3)).toHaveAttribute("placeholder", "ラウドネスのマグニチュード推定");
+  await expect(page.locator("[data-testid^=pack-pick-]")).toHaveCount(0);        // each of them once
+  await name(2).fill("質問コーナー");
+  await expect(name(1)).toHaveValue("");
+  // Handed out before the titles are there: the pack waits for them
+  await page.locator("[data-testid=pack-publish]").click();
+  through();
+  await expect(page).toHaveURL(/share\.html#open=[2-9a-z]{7}$/);
+  await expect(page.locator("[data-testid=pack-steps]")).toBeVisible();
+  expect(await plainText(page.locator("[data-testid=pack-steps]"))).toMatch(/第11回 ふりかえり[\s\S]*質問コーナー[\s\S]*ラウドネスのマグニチュード推定/);
+});
+
 test("この授業の流れ: the steps are there to read, and one button goes on", async ({ page, baseURL }) => {
   const { sv, pk } = await lesson(page, baseURL, { mode: "none" });
   await page.goto(`lesson.html?p=${pk.sid}`);

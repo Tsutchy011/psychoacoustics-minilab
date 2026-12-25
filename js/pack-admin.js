@@ -528,6 +528,19 @@ function drawNew(root, ctx) {
     drawPreview();
   };
 
+  /** A survey's own title names its step better than the class title kept in this browser. It is asked for when the step
+      is in its place: a slow answer must not change the order of the steps. */
+  const nameStep = step => {
+    step.naming = api.get(step.sid).then(info => {
+      const own = line((info.form && info.form.title) || "", PACK_LIMITS.stepTitle);
+      if (!own || step.title) return;                    // no title, or one typed meanwhile
+      step.title = own;
+      const box = root.querySelector(`[data-testid="pack-step-${N.steps.indexOf(step) + 1}-name"]`);
+      if (box) box.value = own;
+      drawPreview();
+    }, () => { /* the step keeps the class title */ });
+  };
+
   // ---- the lists to add from
   const pickRow = (label, sub, onAdd, testid) => el("li", { class: "pack-pick-row" },
     el("span", { class: "stack tight" }, el("span", { class: "ugc", text: label }), sub ? el("span", { class: "muted small", text: sub }) : null),
@@ -584,13 +597,10 @@ function drawNew(root, ctx) {
     if (N.picking === "mine") {
       note = t("pack.pick.mineNote");
       items = mySessions().filter(m => m.exp !== PACK && !used.has(m.sid) && (m.exp === SURVEY || (byId(m.exp) && byId(m.exp).collect)))
-        .map(m => pickRow(m.title || plain(t(`exp.${m.exp}.title`)), `${kindWord(m.exp)} · ${t("home.code")} ${m.sid}`, async () => {
+        .map(m => pickRow(m.title || plain(t(`exp.${m.exp}.title`)), `${kindWord(m.exp)} · ${t("home.code")} ${m.sid}`, () => {
           const step = { src: "mine", sid: m.sid, exp: m.exp, title: "", label: m.title || "" };
-          if (m.exp === SURVEY) {
-            // A survey's own title names the step better than the class title kept in this browser.
-            try { const info = await api.get(m.sid); step.title = line((info.form && info.form.title) || "", PACK_LIMITS.stepTitle); } catch { /* keep empty */ }
-          }
           add(step);
+          if (m.exp === SURVEY) nameStep(step);
         }, `pack-pick-${m.sid}`));
       if (!items.length) items = [el("li", { class: "muted", text: t("pack.pick.mineNone") })];
     } else if (N.picking === "exp") {
@@ -774,6 +784,7 @@ async function publish(ctx, { go, say }) {
   go.textContent = t(N.edit ? "pack.saving" : "pack.publishing");
   const config = { title: line(N.title, PACK_LIMITS.title), lang: N.lang, link: { mode: "none" } };
   try {
+    await Promise.all(N.steps.map(s => s.naming));      // titles still on their way
     for (const s of N.steps) {
       if (s.sid) continue;
       // A step handed out now: made once (a second press after a failure does not make it again).
