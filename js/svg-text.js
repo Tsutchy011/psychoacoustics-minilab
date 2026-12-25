@@ -1,6 +1,6 @@
 // Text in SVG pictures that are drawn without a page to measure on (js/charts.js, js/report.js,
-// js/survey/analysis-chart.js): about how wide it is, and where its lines may break (Japanese between phrases only, as
-// on the pages: js/wrap-ja.js).
+// js/survey/analysis-chart.js, js/survey/figure-chart.js): about how wide it is, and where its lines may break (Japanese
+// between phrases only, as on the pages: js/wrap-ja.js; within a phrase, between its words, where a line is too narrow).
 // No DOM code.
 
 import { breakJa, plain, ZW } from "./wrap-ja.js";
@@ -21,6 +21,31 @@ const pieces = s => breakJa(plain(String(s))).replace(/\u2060/g, "").replace(/ /
 }, []);
 export const longest = (s, size) => Math.max(0, ...pieces(s).map(p => widthOf(p.trim(), size)));
 
+// ---- A phrase that is wider than a line: between its words, where that reads best
+const segmenter = typeof Intl === "object" && Intl.Segmenter ? new Intl.Segmenter("ja", { granularity: "word" }) : null;
+const LEANS = /^(?:[ぁ-ゟ]|ます|まし|ませ|ましょ|です|でし|たい|ない|なかっ|れる|られ|せる|させ|から|まで|より|ので|のに|けど|だけ|ほど|など)$/;      // particles and endings, which lean on the word before them
+const HELPS = /^(?:い|いる|いた|くださ|ください|おき|しまっ|しまう)$/;                                  // after て: 理解して｜いましたか
+const EASY = /^(?:やす|にく|づら)[いかくさ]/, EASY_AT = /(?=(?:やす|にく|づら)[いかくさ])/;              // 分かり｜やすい, 取り｜にくい
+const SHUT = /^[\s\p{Pe}\p{Pf}\p{Po}っゃゅょぁぃぅぇぉッャュョァィゥェォー％]/u, OPENS = /[\p{Ps}\p{Pi}]$/u;
+/** How badly a line would break between these two words (Infinity: never). */
+const cost = (a, b) => (SHUT.test(b) || OPENS.test(a) ? Infinity : EASY.test(b) || (/[てで]$/.test(a) && HELPS.test(b)) ? 1 : LEANS.test(b) ? 8 : /^[ぁ-ゟ]+$/.test(b) ? 2 : 0);
+/** The phrase in as few lines of at most `max` px as it takes: the best places, then lines of about the same width. */
+function finer(p, max, size) {
+  const ws = segmenter ? p.split(EASY_AT).flatMap(x => (EASY.test(x) ? [x] : [...segmenter.segment(x)].map(y => y.segment))) : [p], n = ws.length;
+  const best = [{ lines: 0, cost: 0, cuts: [] }];                      // the best way to set the first i words
+  for (let i = 1; i <= n; i++) {
+    for (let j = i - 1; j >= 0; j--) {
+      const w = widthOf(ws.slice(j, i).join("").trim(), size), from = best[j];
+      if (w > max && j < i - 1) break;
+      const c = j ? cost(ws[j - 1], ws[j]) : 0;
+      if (!from || c === Infinity) continue;
+      const x = { lines: from.lines + 1, cost: from.cost + c + ((max - w) / max) ** 2 + (w > max ? 100 : 0), cuts: [...from.cuts, j] };
+      if (!best[i] || x.cost + 3 * x.lines < best[i].cost + 3 * best[i].lines) best[i] = x;
+    }
+  }
+  return best[n] ? best[n].cuts.map((c, k, all) => ws.slice(c, all[k + 1] ?? n).join("")) : [p];
+}
+
 /** A text in lines of at most `max` px; what has no room ends in "…". */
 export function linesOf(s, max, size, most = 3) {
   const cutTo = x => {
@@ -30,7 +55,7 @@ export function linesOf(s, max, size, most = 3) {
     return cs.join("").trimEnd() + "…";
   };
   const out = [];
-  for (const p of pieces(s)) {
+  for (const p of pieces(s).flatMap(x => (widthOf(x.trim(), size) > max ? finer(x, max, size) : [x]))) {
     const last = out[out.length - 1];
     if (last != null && widthOf((last + p).trim(), size) <= max) out[out.length - 1] = last + p;
     else out.push(p);

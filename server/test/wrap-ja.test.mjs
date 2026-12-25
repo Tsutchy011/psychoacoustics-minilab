@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { breakJa, plain } from "../../js/wrap-ja.js";
+import { linesOf, widthOf } from "../../js/svg-text.js";
 
 const marks = s => breakJa(s).replace(/\u200b/g, "|").replace(/\u2060/g, "");
 
@@ -25,4 +26,19 @@ test("the marks come out again, and other languages have none", () => {
   const s = "説明を聞いて、お待ちください（1回だけ）。";
   assert.equal(plain(breakJa(s)), s);
   assert.equal(breakJa("Please wait a moment."), "Please wait a moment.");
+});
+
+test("in a picture, a phrase that is wider than its line breaks between its words; what still has no room ends in …", () => {
+  const lines = (s, max, most = 4) => { const ls = linesOf(s, max, 12, most); for (const l of ls) assert.ok(widthOf(l, 12) <= max, `${l} in ${max}`); return ls; };
+  assert.deepEqual(lines("どちらともいえない", 140), ["どちらともいえない"]);
+  assert.deepEqual(lines("どちらともいえない", 95), ["どちらとも", "いえない"]);
+  assert.deepEqual(lines("まったくそう思わない", 66), ["まったく", "そう", "思わない"]);
+  assert.deepEqual(lines("説明が分かりやすかった", 80), ["説明が分かり", "やすかった"]);
+  assert.deepEqual(lines("その他（自由記述）", 80), ["その他", "（自由記述）"]);
+  assert.deepEqual(lines("変調雑音＋残響", 60), ["変調雑音", "＋残響"]);
+  assert.deepEqual(lines("Modulated noise", 80), ["Modulated", "noise"]);
+  // No line begins with 。or ） or っ, and none ends with （
+  for (const max of [40, 60, 90]) for (const s of ["授業の前、マスキングをどのくらい理解していましたか。", "最も聞き取りにくかった条件（複数）", "「純音」と「雑音」の違いが分かった。"]) for (const l of lines(s, max, 9)) assert.doesNotMatch(l, /^[、。）」っゃゅょー]|[（「]$/, s);
+  const cut = lines("授業の前、マスキングをどのくらい理解していましたか。", 66, 2);
+  assert.ok(cut.length === 2 && cut[1].endsWith("…"));
 });
