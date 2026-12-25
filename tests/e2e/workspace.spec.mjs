@@ -131,6 +131,51 @@ test("weeks: a whole term at once, renamed, moved and deleted; what is in a dele
   await expect(third.or(page.locator(`[data-testid="week-${week}"]`)).locator(".item")).toHaveCount(1);
 });
 
+test("a whole term prepared in advance: the empty weeks to come stand in one line, so that the week in use is at the top", async ({ page }) => {
+  await has(page, { "pc.survey.library": library("第5回 質問"), "pc.workspace": { v: 1, order: "new", topics: [{ id: "wk5", subject: "s", name: "第5回 音の大きさ", at: 1 }], place: { "f:f0": { subject: "s", topic: "wk5", at: 1 } }, plans: [], link: {} } });
+  const ahead = id(page, "weeks-ahead"), cards = page.locator("#my .lec .fold b"), texts = l => l.allTextContents().then(x => x.map(plain));
+  await expect(ahead).toHaveCount(0);
+  await id(page, "week-add").click();
+  await id(page, "week-fill").click();
+  await expect(ahead.locator("button")).toHaveCount(10);
+  expect((await texts(ahead.locator("button"))).slice(0, 2)).toEqual(["＋第6回", "＋第7回"]);
+  expect(await texts(cards)).toEqual(["第5回 音の大きさ", "第4回", "第3回", "第2回", "第1回"]);
+
+  // A button adds to its week, and renames or deletes it
+  const week = n => ahead.locator("button").filter({ hasText: `第${n}回` });
+  await week(8).click();
+  await menu(page, "week-rename").click();
+  await id(page, "name-in").fill("第8回 両耳聴");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => plainText(week(8))).toBe("＋第8回 両耳聴");
+  await week(15).click();
+  await menu(page, "week-remove").click();
+  await expect(ahead.locator("button")).toHaveCount(9);
+  await week(8).click();
+  await page.locator('.menu.open [data-testid$="-survey"]').click();
+  await ready(page);
+  expect(await plainText(page.locator("#itemBar .place"))).toMatch(/第8回 両耳聴/);
+  await id(page, "form-title").fill("予習アンケート");
+  await page.locator(".sve-item .sve-title").first().fill("方向は、何で分かると思いますか。");
+  await page.goto("./");
+  expect((await texts(cards)).slice(0, 4)).toEqual(["第8回 両耳聴", "第7回", "第6回", "第5回 音の大きさ"]);
+  expect(await texts(ahead.locator("button"))).toEqual([9, 10, 11, 12, 13, 14].map(n => `＋第${n}回`));
+
+  // While something is looked for there is only what was found
+  await id(page, "state-draft").click();
+  await expect(ahead).toHaveCount(0);
+  expect(await texts(cards)).toEqual(["第8回 両耳聴", "第5回 音の大きさ"]);
+
+  // On a phone they are one line, pushed sideways; the page itself is never wider than the screen
+  await id(page, "state-all").click();
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(ahead).toBeVisible();
+    expect((await ahead.boundingBox()).height).toBeLessThan(60);
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+  }
+});
+
 test("a survey made for a week: it stays there from the draft to the results, and each of its three pages is one press from the others", async ({ page }) => {
   await has(page, { "pc.survey.library": library("第3回 質問"), "pc.workspace": { v: 1, order: "new", topics: [
     { id: "wk12", subject: "s", name: "第12回 マスキング", at: 1 }, { id: "wk13", subject: "s", name: "第13回 音声の知覚", at: 2 }], place: {}, plans: [], link: {} } });

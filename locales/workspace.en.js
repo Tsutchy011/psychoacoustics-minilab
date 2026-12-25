@@ -61,6 +61,7 @@ export default {
   "week.add": "+ Add a week",
   "week.addHead": "Add a week",
   "week.name": "Name of the week",
+  "week.ahead": "Weeks to come",
   "week.hint": "The next number is filled in. Adding the topic, as in “Week 3 Pitch”, makes it easier to find.",
   "week.fill": "Make weeks 1 to 15 at once",
   "week.filled": ({ n }) => `${s(n, "week", "weeks")} added.`,

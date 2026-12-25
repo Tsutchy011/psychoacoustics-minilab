@@ -17,6 +17,7 @@ import { keepMissing, keptFiles } from "./kept-list.js";
 
 const DAY = 86_400_000, SOON = 7;         // days before the answers are deleted: said clearly from then on
 const FIRST = 12;                         // rows of a week shown at first
+const AHEAD = 4;                          // so many weeks to come, still empty, stand in one line above the week in use
 const AGAIN_MS = 30_000, AT_ONCE = 3;     // how often the number of answers is asked for, and for how many at a time
 const VIEW = "pc.workspace.view";         // sessionStorage: what is open, for coming back from another page
 const MARKS = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳";
@@ -149,6 +150,14 @@ export function workspaceView(root, { examples, tried }) {
     return box;
   }
   const idOf = r => r.sid || r.fid || r.plan || "editor";
+
+  /** Weeks to come, prepared and still empty: a button each, that adds to the week. The week in use stays near the top. */
+  function weeksAhead(subject, list) {
+    return el("div", { class: "ahead", role: "group", "aria-label": plain(w("week.ahead")), "data-testid": "weeks-ahead" }, el("span", { class: "hint", "aria-hidden": "true" }, w("week.ahead")),
+      list.map(({ topic }) => menuButton({ class: "btn pill", "aria-label": plain(w("week.addTo", { name: topic.name })), "data-topic": topic.id, "data-testid": `week-${topic.id}-add` },
+        [el("span", { "aria-hidden": "true" }, "＋"), el("span", { class: "ugc" }, breakJa(topic.name))],
+        () => [...newItems(topic.id, `week-${topic.id}-new`), { line: true }, ...weekMenu(subject, topic).filter(x => x && ["week-rename", "week-remove"].includes(x.testid))])));
+  }
 
   function weekMenu(subject, topic) {
     const mine = topicsOf(d.ws, subject.id), i = mine.findIndex(x => x.id === topic.id), up = d.ws.order === "old" ? -1 : 1;
@@ -293,7 +302,10 @@ export function workspaceView(root, { examples, tried }) {
       const head = g.subject ? el("div", { class: "subj-head" }, el("h2", { class: "ugc" }, breakJa(g.subject.name)),
         menuButton({ class: "icon-btn bare", "aria-label": plain(w("moreOf", { name: g.subject.name })), "data-testid": `subject-${g.subject.id}-more` }, icon("more"), () => subjectMenu(g.subject))) : null;
       const alone = g.topics.length === 1 && groups.length === 1;
+      // The newest week is on top: the ones before the first with materials are still to come
+      const first = filtering || d.ws.order === "old" ? 0 : weeks.findIndex(x => x.rows.length), ahead = first >= AHEAD ? weeks.splice(0, first).reverse() : [];
       out.push(el("section", { class: "subj-part", "data-subject": g.subject ? g.subject.id : "" }, head, named(g.subject),
+        ahead.length ? weeksAhead(g.subject, ahead) : null,
         weeks.map(x => week(g.subject, x, of(x.topic), alone, filtering)),
         weeks.length ? null : el("p", { class: "muted" }, w("week.none"))));
     }

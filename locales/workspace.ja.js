@@ -60,6 +60,7 @@ export default {
   "week.add": "＋ 第○回を追加",
   "week.addHead": "第○回を追加",
   "week.name": "回の名前",
+  "week.ahead": "これからの回",
   "week.hint": "番号は、続きを入れてあります。「第3回 音の高さ」のように内容も書いておくと、探しやすくなります。",
   "week.fill": "第1回〜第15回をまとめて作る",
   "week.filled": "{n}回分を用意しました。",

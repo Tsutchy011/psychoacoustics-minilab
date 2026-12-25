@@ -111,6 +111,9 @@
 .hint-band .btn.pill { background: var(--paper); }
 @media (hover: hover) { .hint-band .btn.pill:hover { background: var(--navy-soft-hover); } }
 .name-it { border-radius: var(--radius); }
+/* weeks to come, still empty: buttons in a line or two (on a phone one line, to be pushed sideways) */
+.ahead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.ahead .hint { margin-right: 0.35rem; }
 
 /* ---- one material: what it is at the left, the same buttons in the same columns at the right ---- */
 .item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1.1rem; padding: 0.75rem 0.75rem 0.8rem 1.1rem; border-top: 1px solid var(--hair); }
@@ -218,6 +221,9 @@
   .ws-side h2 { display: none; }
   .subj { flex: none; width: auto; min-height: 2.4rem; padding: 0.25rem 0.9rem; border-radius: 999px; background: var(--pill); white-space: nowrap; }
   .subj.add { background: none; }
+  .ahead { flex-wrap: nowrap; margin: -5px -16px; padding: 5px 16px; overflow-x: auto; scrollbar-width: none; }
+  .ahead::-webkit-scrollbar { display: none; }
+  .ahead > * { flex: none; white-space: nowrap; }
   .steps3, .start3 { grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
 }
 @media (max-width: 34rem) {
