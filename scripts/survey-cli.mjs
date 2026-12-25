@@ -25,7 +25,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { extractJson, normalizeImport, errorMessage, errorReport } from "../survey/lenient.js";
-import { cleanForm } from "../js/survey/form.js";
+import { cleanForm, sendsLive } from "../js/survey/form.js";
 import { combineSet, formStats, MODES } from "../survey/combine.js";
 import { encodeImport, hintsPrefix, LINK_MAX } from "../survey/agent.js";
 import {
@@ -232,7 +232,7 @@ async function run(ctx, o, file) {
     const payload = await encodeImport(form);
     const urls = sessionUrls({ site, sid: res.sid, key: res.key, importPayload: payload.length <= LINK_MAX ? payload : "", editor });
     const words = settings.lang === "en" ? noticeWords(panelEn, localeEn) : noticeWords(panelJa, localeJa);
-    const shareText = surveyNotice({ words, quiz: !!form.quiz.on, title: form.title, classTitle: settings.classTitle, url: urls.studentUrl, code: res.sid });
+    const shareText = surveyNotice({ words, quiz: !!form.quiz.on, live: sendsLive(form), title: form.title, classTitle: settings.classTitle, url: urls.studentUrl, code: res.sid });
     const expiresAt = new Date(res.expires_at).toISOString();
     Object.assign(out, {
       sid: res.sid, studentUrl: urls.studentUrl, teacherUrl: urls.teacherUrl, importUrl: urls.importUrl || "", expiresAt,

@@ -18,7 +18,7 @@
 //   do vis, media and valid.
 //   Marking is on when it is on in any template; answers are shown when a student sends ("submit") only when every
 //   marked template does so, else when the teacher opens them ("teacher").
-//   notes: [{ code, template, name }] — quiz_mixed, quiz_show_mixed, jumps_dropped, next_dropped
+//   notes: [{ code, template, name }] — quiz_mixed, quiz_show_mixed, send_mixed, jumps_dropped, next_dropped
 //   stats: { questions, items, pages, bytes, maxItems, maxBytes, fits, over: ["items" | "bytes"] }
 //
 //   combineSet(set, { select, mode, title }): templates picked by index (0 = the first; all when select is
@@ -93,6 +93,10 @@ export function combineTemplates(templates, { mode = "section", title = "", name
   };
   if (marked.length && marked.length < list.length) notes.push({ code: "quiz_mixed" });
   if (new Set(marked.map(t => t.form.quiz.show === "submit")).size > 1) notes.push({ code: "quiz_show_mixed" });
+  // How answers arrive matters to surveys only: a quiz is sent whole (sendsLive in js/survey/form.js)
+  const ends = list.filter(t => t.form.send === "end").length;
+  if (ends === list.length) form.send = "end";
+  else if (ends && !marked.length) notes.push({ code: "send_mixed" });
 
   const taken = new Set(RESERVED);
   const heading = (type, text, desc) => {

@@ -172,6 +172,7 @@ test("placeOf: settings of an item and of the survey", () => {
   const setting = change => { const r = go(change); assert.equal(r.tab, "s"); return r.part; };
   assert.equal(setting(b => { b.form.quiz.on = true; }), "quiz");
   assert.equal(setting(b => { b.form.quiz.show = "submit"; }), "show");
+  assert.equal(setting(b => { b.form.send = "end"; }), "send");
   assert.equal(setting(b => { b.bulk = "after"; for (const it of b.form.items) if (it.vis) it.vis = "after"; }), "bulk");
   assert.equal(setting(b => { b.days = 14; }), "days");
   assert.equal(setting(b => { b.cls = "第1回"; }), "cls");

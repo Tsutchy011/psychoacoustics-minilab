@@ -11,7 +11,7 @@
 //   AI_FORMAT                         → the field names of the AI format (ai-prompt.js and ai-guide.md name them all)
 //
 // What normalizeImport accepts (a string is passed through extractJson first):
-//   a) the minimal format for AI: { schemaVersion: 1, title, description, quiz, questions: [{ type, title, … }] }
+//   a) the minimal format for AI: { schemaVersion: 1, title, description, quiz, send, questions: [{ type, title, … }] }
 //      (the specification: survey/ai-guide.md and the prompt in survey/ai-prompt.js). Choices, rows and columns are
 //      plain strings, and quiz answers name them by their text; ids are made here.
 //   b) this site's own form { v, title, items: [{ id, type, … }] }, the data of a saved file or the editor's draft
@@ -40,7 +40,7 @@ export const TONE = Object.freeze({
 
 /** The field names of the AI format. Every one of them is explained in ai-prompt.js and ai-guide.md (a test checks). */
 export const AI_FORMAT = Object.freeze({
-  top: ["schemaVersion", "title", "description", "quiz", "questions"],
+  top: ["schemaVersion", "title", "description", "quiz", "send", "questions"],
   quiz: ["show"],
   question: ["type", "title", "description", "required", "visibility", "options", "other", "shuffle", "min", "max",
     "answer", "points", "explain", "minLabel", "maxLabel", "levels", "icon", "rows", "columns", "oncePerColumn",
@@ -897,6 +897,8 @@ function fromMinimal(src0, cx) {
   const form = { v: FORM_V, title: line(src.title, LIMITS.title, at, "title", cx), quiz, items: [] };
   const desc = block(src.description, LIMITS.desc, at, "description", cx);
   if (desc) form.desc = desc;
+  if (src.send != null && src.send !== "each" && src.send !== "end") fail("bad_value", at, "send", { value: showValue(src.send), allowed: "each | end" });
+  if (src.send === "end") form.send = "end";
   const qcx = { ...cx, quizOn: quiz.on, taken: new Set() };
   form.items = qs.map((q, i) => convertEntry(q, i, qcx));
   if (!form.items.some(it => TYPES.includes(it.type))) fail("empty", at, "questions", { detail: "no_questions" });

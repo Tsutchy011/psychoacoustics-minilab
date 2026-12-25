@@ -207,4 +207,11 @@ pre.notice { margin: 0.4rem 0 0; white-space: pre-wrap; word-break: keep-all; ov
 .doc { gap: 1.4rem; padding-top: 1rem; }
 .doc h2 { font-size: var(--step-2); }
 .tbl.keys td, .tbl.keys th { white-space: normal; text-align: left; vertical-align: top; }
-.tbl.keys td.mono { white-space: nowrap; }
+.tbl.keys td.mono { overflow-wrap: anywhere; min-width: 11rem; }
+@media (max-width: 40rem) {                       /* on a phone all three columns fit, long names wrap */
+  .tbl.keys { table-layout: fixed; }
+  .tbl.keys th:first-child { width: 33%; }
+  .tbl.keys th:nth-child(2) { width: 4.7rem; }
+  .tbl.keys :is(td, th) { padding: 0.45rem 0.5rem; }
+  .tbl.keys td.mono { min-width: 0; }
+}

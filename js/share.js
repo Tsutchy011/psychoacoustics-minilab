@@ -474,6 +474,7 @@ function surveyNotice(cfg, l) {
   return noticeOf({
     words: (k, v) => tIn(l, k, v),
     quiz: !!(S.form && S.form.quiz && S.form.quiz.on),
+    live: !!S.panel && S.panel.live(),
     title: (S.form && S.form.title) || "",
     classTitle: cfg.title || "",
     url: studentLink(S.sid),
@@ -522,7 +523,6 @@ function fillLive() {
   $("#countLabel").textContent = t("share.countLabel", { n });
   $("#bigCount").textContent = n;
   $("#bigCountLabel").textContent = t("share.countLabel", { n });
-  const last = Math.max(0, ...[...S.items.values()].map(i => i.updated_at));
   // Answers that arrive while they are given: how many of them are whole
   const so = S.survey && S.panel ? S.panel.counts() : null;
   for (const sel of ["#countPart", "#bigCountPart"]) {
@@ -530,6 +530,7 @@ function fillLive() {
     $(sel).textContent = so ? t(open ? "svp.count.now" : "svp.count.end", so) : "";
   }
   if (S.survey) { $("#surveyCsv").textContent = t("svp.csv.save"); $("#surveyCsv").disabled = !(n - off); }
+  const last = Math.max(0, ...[...S.items.values()].map(i => i.updated_at));
   $("#lastAt").textContent = n ? [t("share.lastAt", { time: fmtTime(last) }), off ? t("share.offCount", { n: off }) : ""].filter(Boolean).join(" · ")
     : t(!S.survey ? "share.waiting" : S.panel && S.panel.live() ? "svp.waitingLive" : "svp.waiting");
   $("#hideChart").textContent = S.hidden ? t("share.showChart") : t("share.hideChart");
@@ -548,8 +549,8 @@ function stopPolling() {
  *  every 15 s when nothing came for a while and nobody just turned to the page, paused in a hidden tab. */
 async function poll(now = false) {
   stopPolling();
-  if (S.view !== "live" || !S.sid) return;
   if (now) S.looked = Date.now();
+  if (S.view !== "live" || !S.sid) return;
   if (document.hidden) return;
   if (S.polling) return;
   S.polling = true;
@@ -590,8 +591,8 @@ async function poll(now = false) {
     const m = $("#connMsg");
     m.hidden = false;
     m.textContent = t("share.connLost");
-  }
     $("#syncMark").hidden = true;
+  }
   S.polling = false;
   const live = !!S.panel && S.panel.live();
   const quiet = Date.now() - Math.max(S.lastChange, S.looked) > (live ? 180000 : 60000);
@@ -692,8 +693,8 @@ $("#toggleOpen").addEventListener("click", async () => {
 });
 
 $("#hideChart").addEventListener("click", () => { S.hidden = !S.hidden; fillLive(); draw(); });
-
 $("#surveyCsv").addEventListener("click", () => { if (S.panel) S.panel.saveCsv(); });
+
 $("#copyLink").addEventListener("click", () => copyFrom($("#studentUrl")));
 $("#copyNotice").addEventListener("click", () => {
   copyable($("#noticeText"), noticeText());

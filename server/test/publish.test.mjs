@@ -75,6 +75,9 @@ test("the notice: the share page's lines in either language, and never the manag
   const e = surveyNotice({ words: en, quiz: false, title: "Week 4", url, code: "abc2def" }).split("\n");
   assert.deepEqual([e[0], e[3]], ["[Survey] Week 4", "Answer the survey and press Send answers."]);
   assert.ok(e[1].includes(url) && e[2].includes("abc2def"));
+  // Answers that arrive while they are given: the button at the end reads otherwise
+  assert.equal(surveyNotice({ words: ja, live: true, title: "A", url, code: "abc2def" }).split("\n")[3], "アンケートに回答し、最後に［回答を送信（完了）］を押してください。");
+  assert.equal(surveyNotice({ words: en, live: true, title: "A", url, code: "abc2def" }).split("\n")[3], "Answer the survey and press Send answers (finish) at the end.");
 });
 
 test("POST /v1/sessions without a browser: a session, its key, and the key opens the results", async () => {

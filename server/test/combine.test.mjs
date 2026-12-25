@@ -124,6 +124,20 @@ test("marking: on when any template marks; answers at once only when every marke
   assert.deepEqual(combineTemplates([l10, l11]).form.quiz, { on: false, show: "teacher" });
 });
 
+test("how answers arrive: all at once only when every template says so, with a note when they differ", () => {
+  const f = more => form("Q", [radio("q1", "?")], more);
+  const both = combineTemplates([tpl("1", f({ send: "end" })), tpl("2", f({ send: "end" }))]);
+  assert.equal(both.form.send, "end");
+  assert.deepEqual(both.notes, []);
+  const mixed = combineTemplates([tpl("1", f({ send: "end" })), tpl("2", f())]);
+  assert.equal(mixed.form.send, undefined);
+  assert.deepEqual(mixed.notes.map(n => n.code), ["send_mixed"]);
+  assert.equal(combineTemplates([tpl("1", f({ send: "end" }))]).form.send, "end", "one template is taken as it is");
+  // A quiz is always sent whole: nothing to say about it
+  const quiz = combineTemplates([tpl("1", f({ send: "end", quiz: { on: true, show: "submit" } })), tpl("2", f({ quiz: { on: true, show: "submit" } }))]);
+  assert.deepEqual(quiz.notes, []);
+});
+
 test("limits: items over 60 or a form over the size limit (64 KB) do not fit", () => {
   const many = n => form("多い", Array.from({ length: n }, (_, i) => para("p" + i, "質問 " + i)));
   const r = combineTemplates([tpl("a", many(30)), tpl("b", many(30))]);

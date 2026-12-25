@@ -297,6 +297,30 @@ test("all answers so far, or only those of students who finished: the figures, t
   await expect(page.locator("#peopleBox")).toContainText("途中まで");
 });
 
+test("回答の届き方 in the editor: question by question unless the teacher says otherwise; a quiz is always sent whole", async ({ page }) => {
+  await page.addInitScript(form => { if (!localStorage.getItem("pc.survey.draft")) localStorage.setItem("pc.survey.draft", JSON.stringify({ form, at: Date.now() })); }, { v: 1, ...FORM });
+  await page.goto("survey/edit.html");
+  await byId(page, "tab-settings").click();
+  await expect(byId(page, "send-each")).toBeChecked();
+  expect(await plainText(byId(page, "sum-send"))).toContain("1問ごとに届く");
+  await byId(page, "send-end").check();
+  expect(await plainText(byId(page, "sum-send"))).toContain("まとめて届く");
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem("pc.survey.draft")).form.send);
+  await expect.poll(kept).toBe("end");
+  await page.reload();
+  await byId(page, "tab-settings").click();
+  await expect(byId(page, "send-end")).toBeChecked();
+  // A quiz: no choice, and it says why. The choice made is there again when marking is switched off.
+  await byId(page, "quiz-on").check();
+  await expect(byId(page, "send-ways")).toBeHidden();
+  await expect(page.locator("#sendQuiz")).toBeVisible();
+  expect(await plainText(byId(page, "sum-send"))).toContain("まとめて届く");
+  await byId(page, "quiz-on").uncheck();
+  await expect(byId(page, "send-end")).toBeChecked();
+  await byId(page, "send-each").check();
+  await expect.poll(kept).toBe(undefined);
+});
+
 test("the preview says how it goes, and sends nothing", async ({ page }) => {
   const asked = [];
   page.on("request", r => { if (/\/v1\//.test(r.url())) asked.push(r.url()); });

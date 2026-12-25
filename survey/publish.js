@@ -56,8 +56,9 @@ export function sessionUrls({ site = PUBLIC_SITE, sid, key, importPayload = "", 
 }
 
 /** The notice for the class (the share page's 案内文をコピー): what it is, the link and the code, and what to do.
+ *  live: answers arrive while they are given (sendsLive in js/survey/form.js), and the button at the end reads so.
  *  words(key, vars) gives the words of "svp.notice.*" (js/survey/i18n/panel.*.js) and "notice.*" (locales/*.js). */
-export function surveyNotice({ words, quiz = false, title = "", classTitle = "", url = "", code = "" }) {
+export function surveyNotice({ words, quiz = false, live = false, title = "", classTitle = "", url = "", code = "" }) {
   const kind = words(quiz ? "svp.notice.quiz" : "svp.notice.survey");
   const own = title || "", cls = classTitle || "";
   const head = !(own || cls) ? words("svp.notice.headOnly", { kind })
@@ -67,7 +68,7 @@ export function surveyNotice({ words, quiz = false, title = "", classTitle = "",
     head,
     words("notice.url", { url }),
     words("notice.code", { code }),
-    words(quiz ? "svp.notice.sendQuiz" : "svp.notice.send"),
+    words(quiz ? "svp.notice.sendQuiz" : live ? "svp.notice.sendLive" : "svp.notice.send"),
   ].join("\n");
 }
 

@@ -51,6 +51,7 @@ export default {
   "notice.headClass": "【{kind}】{title}（{cls}）",
   "notice.headOnly": "【{kind}】",
   "notice.send": "アンケートに回答し、［回答を送信］を押してください。",
+  "notice.sendLive": "アンケートに回答し、最後に［回答を送信（完了）］を押してください。",
   "notice.sendQuiz": "各問に解答し、［回答を送信］を押してください。",
 
   // 学生画面への反映

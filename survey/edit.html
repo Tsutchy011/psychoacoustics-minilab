@@ -137,6 +137,14 @@
           <label class="choice"><input type="radio" name="quizShow" value="teacher"><span><b data-i18n="sve.quiz.teacher"></b><span class="hint" data-i18n="sve.quiz.teacherNote"></span></span></label>
         </fieldset>
       </section>
+      <section class="card sve-sendcard" aria-labelledby="sendHead">
+        <h2 id="sendHead" class="h-sm" data-i18n="sve.send.head"></h2>
+        <div id="sendBox" class="sve-sendways" role="radiogroup" aria-labelledby="sendHead" data-testid="send-ways">
+          <label class="choice"><input type="radio" name="sendWay" value="each" data-testid="send-each"><span><b data-i18n="sve.send.each"></b><span class="hint" data-i18n="sve.send.eachNote"></span></span></label>
+          <label class="choice"><input type="radio" name="sendWay" value="end" data-testid="send-end"><span><b data-i18n="sve.send.end"></b><span class="hint" data-i18n="sve.send.endNote"></span></span></label>
+        </div>
+        <p id="sendQuiz" class="hint" data-i18n="sve.send.quiz" hidden></p>
+      </section>
       <section class="card sve-bulk" aria-labelledby="bulkHead">
         <h2 id="bulkHead" class="h-sm" data-i18n="sve.bulk.head"></h2>
         <div id="bulkVis" class="sve-seg" role="group" aria-labelledby="bulkHead" data-testid="bulk-vis">

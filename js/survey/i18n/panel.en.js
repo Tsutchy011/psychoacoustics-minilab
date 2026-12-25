@@ -49,6 +49,7 @@ export default {
   "notice.headClass": "[{kind}] {title} ({cls})",
   "notice.headOnly": "[{kind}]",
   "notice.send": "Answer the survey and press Send answers.",
+  "notice.sendLive": "Answer the survey and press Send answers (finish) at the end.",
   "notice.sendQuiz": "Answer the questions and press Send answers.",
 
   "pubAt": "Student screens updated: {time}",
@@ -157,8 +158,8 @@ export default {
   "show.note": "Students never see the written answers themselves, only what is ticked here.",
   "show.wait": "This question is not shown yet. Press Show to students, and what is ticked here appears on student screens.",
 
-  "csv.survey": "Survey",
   "csv.save": "Save results (CSV)",
+  "csv.survey": "Survey",
   "csv.title": "Display title",
   "csv.at": "Answered at",
   "csv.score": "Score (out of {max})",

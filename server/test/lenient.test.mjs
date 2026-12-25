@@ -159,6 +159,17 @@ test("normalizeImport: every type of the minimal format", () => {
   assert.deepEqual(labels(imp(`${FENCE}json\n${JSON.stringify(src)}\n${FENCE}`).form.items[0].options), ["a", "b"]);
 });
 
+test("normalizeImport: how answers arrive (send), and what it cannot be", () => {
+  const qs = [{ type: "radio", title: "Q", options: ["a", "b"] }];
+  assert.equal(imp({ title: "t", questions: qs }).form.send, undefined, "question by question, when nothing is said");
+  assert.equal(imp({ title: "t", send: "each", questions: qs }).form.send, undefined);
+  assert.equal(imp({ title: "t", send: "end", questions: qs }).form.send, "end");
+  assert.throws(() => imp({ title: "t", send: "later", questions: qs }), { code: "bad_value" });
+  // The site's own format keeps it as well
+  const own = imp({ title: "t", send: "end", items: [{ id: "q1", type: "radio", title: "Q", options: [{ id: "o1", label: "a" }] }] });
+  assert.equal(own.form.send, "end");
+});
+
 test("normalizeImport: quiz answers name options, rows and columns by their text", () => {
   const r = imp({
     title: "小テスト", quiz: { show: "submit" },

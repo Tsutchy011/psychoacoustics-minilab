@@ -431,10 +431,11 @@ html.sve-modal-open { overflow: hidden; }
 }
 
 /* ---- the Settings tab ---- */
-.sve-quizcard, .sve-bulk, .sve-adv { gap: 0.6rem; padding: 1rem 1.25rem 1.15rem; }
+.sve-quizcard, .sve-sendcard, .sve-bulk, .sve-adv { gap: 0.6rem; padding: 1rem 1.25rem 1.15rem; }
 .sve-indent, .sve-quizshow { margin-left: 3.05rem; }
-.sve-quizshow { display: flex; flex-direction: column; gap: 0.45rem; }
-.sve-quizshow .choice > span { display: flex; flex-direction: column; }
+.sve-quizshow, .sve-sendways { display: flex; flex-direction: column; gap: 0.45rem; }
+.sve-sendways[hidden] { display: none; }
+:is(.sve-quizshow, .sve-sendways) .choice > span { display: flex; flex-direction: column; }
 .sve-seg { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .sve-seg button {
   appearance: none; min-height: 2.5rem; padding: 0.35rem 0.9rem; border-radius: var(--sve-br); cursor: pointer;

@@ -60,7 +60,7 @@ import { waitMark } from "../js/wait.js";
 import { SITE_ROOT } from "../config.js";
 import {
   SURVEY, FORM_V, TYPES, BLOCKS, VIS, TEXT_TYPES, CHOICE_TYPES, GRID_TYPES, GRADABLE, ICONS, LIMITS,
-  FormError, cleanForm, formBytes, blankItem, newId, youtubeId, defaultVis, shapeChange,
+  FormError, cleanForm, formBytes, blankItem, newId, youtubeId, defaultVis, shapeChange, sendsLive,
 } from "../js/survey/form.js";
 import { addSurveyWords, addPageWords } from "../js/survey/words.js";
 import { buildKeepFile, buildSetFile, keepFileName, readSurveyFile } from "./keepfile.js";
@@ -269,6 +269,7 @@ function normalize(raw) {
     quiz: { on: quiz.on === true, show: quiz.show === "submit" ? "submit" : "teacher" }, items: [],
   };
   if (typeof src.next === "string" && src.next) form.next = src.next;
+  if (src.send === "end") form.send = "end";
   const taken = new Set();
   let dropped = 0;
   for (const r of Array.isArray(src.items) ? src.items : []) {
@@ -427,7 +428,7 @@ function renderHist() {
 }
 
 /** Where a changed setting is, for showing it (survey/history.js placeOf). */
-const SETTING_AT = { quiz: "#quizOn", show: "#quizShowBox input:checked", bulk: '#bulkVis button[aria-pressed="true"], #bulkVis button', days: "#optDays", cls: "#optTitle", lang: '#optLang button[aria-pressed="true"]' };
+const SETTING_AT = { quiz: "#quizOn", show: "#quizShowBox input:checked", send: "#sendBox input:checked", bulk: '#bulkVis button[aria-pressed="true"], #bulkVis button', days: "#optDays", cls: "#optTitle", lang: '#optLang button[aria-pressed="true"]' };
 const PART_AT = {
   title: ".sve-title", desc: ".sve-desc", explain: ".sve-explain", type: ".sve-type", required: "[data-testid=item-required]", vis: "[data-testid=item-vis]",
   src: ".sve-url", media: ".sve-media .sve-url, .sve-media input, .sve-addmedia", valid: ".sve-valid-kind, .sve-valid-toggle input", other: ".sve-opt.other .rm, .sve-add-opt",
@@ -963,6 +964,10 @@ function renderSettings() {
   $("#quizOn").checked = S.form.quiz.on;
   $("#quizShowBox").hidden = !S.form.quiz.on;
   for (const r of $$('input[name="quizShow"]')) r.checked = r.value === S.form.quiz.show;
+  // A quiz is always sent whole, whatever was chosen for a survey
+  $("#sendBox").hidden = S.form.quiz.on;
+  $("#sendQuiz").hidden = !S.form.quiz.on;
+  for (const r of $$('input[name="sendWay"]')) r.checked = r.value === (S.form.send === "end" ? "end" : "each");
   const on = hasSections();
   $("#firstSec").hidden = !on;
   if (on) $("#firstSec").textContent = t("sve.secNo", { n: 1, total: numbering().pages });
@@ -979,6 +984,7 @@ function renderSummary() {
   // Short words on the chips (one line on a PC); the full ones in their names
   const vis = same ? [p("sve.sum.vis." + same), p("sve.visBadge." + same)] : [p("sve.sum.visMixed"), p("sve.bulk.mixedShort")];
   const quiz = S.form.quiz.on ? [p("sve.sum.on"), p(S.form.quiz.show === "submit" ? "sve.sum.quizSubmit" : "sve.sum.quizTeacher")] : [p("sve.sum.off"), p("sve.sum.off")];
+  const send = p(sendsLive(S.form) ? "sve.sum.send.each" : "sve.sum.send.end");
   const days = p("sve.sum.daysV", { n: S.days });
   const go = target => {
     setTab("s");
@@ -992,6 +998,7 @@ function renderSummary() {
   $("#sumChips").replaceChildren(
     chip(S.form.quiz.on ? "on" : "", "sve.sum.quiz", quiz, "#quizOn", "sum-quiz"),
     chip("", "sve.sum.vis", vis, "#bulkVis button", "sum-vis"),
+    chip("", "sve.sum.send", [send, send], S.form.quiz.on ? "#quizOn" : "#sendBox input:checked", "sum-send"),
     chip("", "sve.sum.days", [days, days], "#optDays", "sum-days"));
 }
 
@@ -3395,6 +3402,12 @@ function start() {
     runCheck();
   });
   for (const r of $$('input[name="quizShow"]')) r.addEventListener("change", () => { if (r.checked) { S.form.quiz.show = r.value; changed(); renderSummary(); } });
+  for (const r of $$('input[name="sendWay"]')) r.addEventListener("change", () => {
+    if (!r.checked) return;
+    if (r.value === "end") S.form.send = "end"; else delete S.form.send;
+    changed();
+    renderSummary();
+  });
   for (const b of $$("#bulkVis button")) b.addEventListener("click", () => applyBulk(b.dataset.v));
   // … the details of handing out (kept with the draft)
   const distChanged = () => { commit(); persist(); renderDist(); renderSummary(); };

@@ -36,6 +36,7 @@
 | `title` | 文字列 | "" | アンケートのタイトル（200字まで）。 |
 | `description` | 文字列 | "" | 説明（1500字まで、改行可）。 |
 | `quiz` | `false` / `true` / `{"show": "submit"}` / `{"show": "teacher"}` | `false` | 採点する小テストにする場合は `true`。正答・得点は、教員が集計画面で公開したときに学生に表示されます。`{"show": "submit"}` は送信直後に表示します（`{"show": "teacher"}` は `true` と同じ）。 |
+| `send` | `"each"` / `"end"` | `"each"` | 回答の届き方。`"each"` は、学生が1問答えるたびに教員の集計画面へ届きます。`"end"` は、学生が最後に［回答を送信］を押したときにまとめて届きます。小テストは常にまとめて届くため、指定は不要です。 |
 | `questions` | 配列 | （必須） | 質問と、質問以外の項目を表示順に並べます（合わせて60個まで）。 |
 
 ## 質問に共通の項目
@@ -174,7 +175,7 @@
 | `schemaVersion` | 1 | 常に 1。 |
 | `set` | 文字列 | セットの名前（80字まで）。例：「音響音声学のリアペセット」。 |
 | `templates` | 配列 | テンプレート（40個まで）。 |
-| `name` | 文字列 | 各テンプレートの名前（80字まで）。そのほかは「アンケートの形」と同じ `title`・`description`・`quiz`・`questions` です。 |
+| `name` | 文字列 | 各テンプレートの名前（80字まで）。そのほかは「アンケートの形」と同じ `title`・`description`・`quiz`・`send`・`questions` です。 |
 
 ## 例
 
@@ -458,7 +459,7 @@ node scripts/survey-cli.mjs survey.json --publish --confirm --days 7 --class-tit
 
 CLI を使えない場合は、次の手順で送ります。
 
-1. アンケートを作成ページの形（`js/survey/form.js` の `cleanForm` を通る形：`{ v, title, desc, quiz, items }`、項目ごとに `id`）にします。上の AI 向けの形からの変換は、CLI の `--out` か、`survey/lenient.js` の `normalizeImport` を使ってください。
+1. アンケートを作成ページの形（`js/survey/form.js` の `cleanForm` を通る形：`{ v, title, desc, quiz, send, items }`、項目ごとに `id`）にします。上の AI 向けの形からの変換は、CLI の `--out` か、`survey/lenient.js` の `normalizeImport` を使ってください。
 2. `POST https://psychoacoustics-minilab.tsutchy011.workers.dev/v1/sessions` に、次の JSON を `Content-Type: text/plain;charset=UTF-8` で送ります。`days` は 1〜90 の整数（省略すると 30）、`config.title` は授業名（80 字まで）、`config.lang` は学生ページの言語です。サーバーは `form` を `cleanForm` で検証し、問題があれば 400 と `{ "error": "bad_form", "why", "at" }` を返します。
 
    ```text
@@ -599,6 +600,7 @@ The JSON format for surveys, quizzes and template sets that the survey editor of
 | `title` | string | "" | At most 200 characters. |
 | `description` | string | "" | At most 1500 characters; line breaks allowed. |
 | `quiz` | `false` / `true` / `{"show": "submit"}` / `{"show": "teacher"}` | `false` | `true` makes a marked quiz: students see the right answers and their score when the teacher releases them. `{"show": "submit"}` shows them right after sending (`{"show": "teacher"}` is the same as `true`). |
+| `send` | `"each"` / `"end"` | `"each"` | How answers arrive. `"each"`: each answer reaches the teacher's results screen as students give it. `"end"`: all at once, when students press Send answers. Leave it out for a quiz, which is always sent whole. |
 | `questions` | array | (required) | Questions and other items in the order shown (at most 60 in all). |
 
 ### Fields of a question
@@ -678,7 +680,7 @@ At most 60 questions and items and about 64 KB (UTF-8) for the whole survey; 40 
 { "schemaVersion": 1, "set": "Name of the set", "templates": [ { "name": "Week 1", "title": "…", "questions": [ … ] }, … ] }
 ```
 
-`set` is the name of the set (at most 80 characters); `templates` holds at most 40 templates; each has a `name` (at most 80 characters) and the `title`, `description`, `quiz` and `questions` of a survey.
+`set` is the name of the set (at most 80 characters); `templates` holds at most 40 templates; each has a `name` (at most 80 characters) and the `title`, `description`, `quiz`, `send` and `questions` of a survey.
 
 ### Examples
 
@@ -947,7 +949,7 @@ node scripts/survey-cli.mjs survey.json --publish --confirm --days 7 --class-tit
 
 **Sending to the server yourself.** Without the command line:
 
-1. Make the survey the editor's format (what `cleanForm` in `js/survey/form.js` takes: `{ v, title, desc, quiz, items }`, each item with an `id`). To get it from the AI format above, use the command line's `--out` or `normalizeImport` in `survey/lenient.js`.
+1. Make the survey the editor's format (what `cleanForm` in `js/survey/form.js` takes: `{ v, title, desc, quiz, send, items }`, each item with an `id`). To get it from the AI format above, use the command line's `--out` or `normalizeImport` in `survey/lenient.js`.
 2. Send this JSON as `Content-Type: text/plain;charset=UTF-8` to `POST https://psychoacoustics-minilab.tsutchy011.workers.dev/v1/sessions`. `days` is a whole number from 1 to 90 (30 when left out), `config.title` the class name (up to 80 characters), `config.lang` the student page's language. The server checks `form` with `cleanForm`; on a problem it answers 400 with `{ "error": "bad_form", "why", "at" }`.
 
    ```text

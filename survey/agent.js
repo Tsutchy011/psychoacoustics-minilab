@@ -379,7 +379,7 @@ export function initAgent(host) {
       let shareText = "";
       try {
         const words = await host.noticeWords(settings.lang);
-        shareText = M.publish.surveyNotice({ words, quiz: !!(clean.quiz && clean.quiz.on), title: clean.title, classTitle: settings.classTitle, url: urls.studentUrl, code: r.sid });
+        shareText = M.publish.surveyNotice({ words, quiz: !!(clean.quiz && clean.quiz.on), live: M.form.sendsLive(clean), title: clean.title, classTitle: settings.classTitle, url: urls.studentUrl, code: r.sid });
       } catch { /* the rest is still of use */ }
       const result = {
         ok: true, sid: r.sid, ...urls, expiresAt: new Date(r.expires_at).toISOString(),

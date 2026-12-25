@@ -106,7 +106,8 @@ function partOf(was, it) {
  *   item  an item's id, or "form" for the title block ("" on the settings tab)
  *   part  of an item: "type", "title", "desc", "options" | "rows" | "cols" (opt: which one), "explain", or the name of
  *         what changed ("required", "vis", "media" …), "" for the item as a whole; of the title block: "title", "desc",
- *         "next" (where the first page leads); on the settings tab: "bulk", "quiz", "show", "days", "cls", "lang"
+ *         "next" (where the first page leads); on the settings tab: "bulk", "quiz", "show", "send", "days", "cls",
+ *         "lang"
  *   at    in a text: where the change ends, else null
  */
 export function placeOf(a, b) {
@@ -135,6 +136,7 @@ export function placeOf(a, b) {
   if (str(A.next) !== str(B.next)) return q("form", { part: "next" });
   if (A.quiz.on !== B.quiz.on) return s("quiz");
   if (A.quiz.show !== B.quiz.show) return s("show");
+  if (str(A.send) !== str(B.send)) return s("send");
   for (const key of ["days", "cls", "lang"]) if (a[key] !== b[key]) return s(key);
   return q("form", { part: "title" });
 }
