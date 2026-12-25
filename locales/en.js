@@ -647,7 +647,7 @@ export default {
   "pack.deleted": "The lesson pack was deleted",
   "pack.tabs.label": "Steps of the lesson pack",
   "pack.tabs.home": "All steps",
-  "pack.tabs.note": "A step of the lesson pack “{title}”. Students get the pack's link (Hand out · QR).",
+  "pack.tabs.note": "A step of the lesson pack “{title}”. Students get the pack's link (QR & link).",
   "pack.notice.head": "[Class] {title}",
   "pack.notice.steps": "Steps: {list}",
   "pack.notice.do": "Go through the steps from the top, then hand everything in to the reaction paper at the end. Your name is not sent.",

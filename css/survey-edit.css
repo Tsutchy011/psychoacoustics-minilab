@@ -449,8 +449,9 @@ html.sve-modal-open { overflow: hidden; }
 .sve-adv .field > span:first-child { font-size: var(--step-0); }
 .sve-adv input#optTitle { max-width: 26rem; }
 
-/* ---- the Preview and hand out tab ---- */
-.sve-checkcard, .sve-previewcard, .sve-dist { gap: 0.6rem; padding: 1rem 1.25rem 1.15rem; }
+/* ---- the page 配布・QR before handing out ---- */
+.sve-checkcard, .sve-dist { gap: 0.6rem; padding: 1rem 1.25rem 1.15rem; }
+.sve-pvrow { gap: 0.4rem 0.8rem; }
 .sve-checklist { display: flex; flex-direction: column; gap: 0.45rem; }
 .sve-checks { list-style: none; padding: 0; gap: 0.3rem; }
 .sve-checks li {
@@ -458,13 +459,14 @@ html.sve-modal-open { overflow: hidden; }
   padding: 0.35rem 0.6rem; border-radius: var(--sve-br); background: var(--err-soft); color: var(--err);
 }
 .sve-checknote { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.8rem; }
+.sve-checknote .btn.quiet { padding-inline: 0; }
 .sve-checklist .btn.quiet, .sve-err .btn.quiet { min-height: 2rem; padding-block: 0; font-size: var(--step--1); }
 #checkSize.over { color: var(--err); font-weight: 700; }
 #checkHead:focus { outline: none; }
 #checkHead:focus-visible { outline: 3px solid var(--focus); }
 .sve-preview svg { width: 1.1rem; height: 1.1rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .sve-distnow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; }
-.sve-distnow .btn.quiet { min-height: 2rem; padding-block: 0; font-size: var(--step--1); }
+.sve-distnow .btn.quiet { min-height: 2rem; padding: 0; font-size: var(--step--1); }
 
 /* ---- the dock: a see-through bar that floats at the bottom (adding items; messages with Undo) ---- */
 .sve-dock {

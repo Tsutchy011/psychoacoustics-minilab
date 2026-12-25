@@ -639,7 +639,7 @@ function shown(pr) {
   return !(card && a && card.contains(a) && a.dataset && a.dataset.typing && str(a.dataset.fix).split(" ").includes(pr.code));
 }
 
-/** The state in the tab bar, the marks on the cards, and the list on the Preview and hand out tab.
+/** The state in the tab bar, the marks on the cards, and the list on the page 配布・QR.
  *  A survey with nothing typed in yet is "being written", neither ready nor wrong. */
 function renderCheck() {
   const all = S.problems, vis = all.filter(shown);
@@ -680,14 +680,18 @@ function renderCheckList() {
     })));
   } else if (isBlank(S.form)) rows.push(el("p", { class: "hint" }, t("sve.check.blank")));
   else rows.push(el("p", { class: "ok-text" }, t("sve.check.ok")));
-  // Empty question titles are allowed: a quiet note, once such a box was visited (or handing out was tried).
-  const empty = S.form.items.filter(it => isQ(it) && !it.title.trim() && S.titleSeen.has(it.id));
-  if (empty.length) rows.push(el("p", { class: "hint sve-checknote" }, el("span", {}, t("sve.check.titleNote", { n: empty.length })), go({ at: empty[0].id, code: "" }, plain(itemName(empty[0])))));
+  // Allowed, but seldom meant: a quiet note at this last look
+  const note = (key, list) => {
+    if (list.length && !isBlank(S.form)) rows.push(el("p", { class: "hint sve-checknote" }, el("span", {}, t(key, { n: list.length })), go({ at: list[0].id, code: "" }, plain(itemName(list[0])))));
+  };
+  note("sve.check.titleNote", S.form.items.filter(it => isQ(it) && !it.title.trim()));
+  note("sve.check.oneNote", S.form.items.filter(it => (it.type === "radio" || it.type === "dropdown") && !it.other && it.options.length === 1));
   $("#checkList").replaceChildren(...rows);
   const bytes = formBytes(S.clean || S.form), over = bytes > LIMITS.formBytes;
   const kb = (bytes / 1000).toFixed(1), max = LIMITS.formBytes / 1000;
   $("#checkSize").textContent = t("sve.check.size", { kb, max });
   $("#checkSize").classList.toggle("over", over);
+  $("#checkSize").hidden = bytes < LIMITS.formBytes / 2;            // far from the limit it is of no interest here
   $("#sizeState").textContent = t("sve.sizeNow", { kb, max });
   $("#sizeState").classList.toggle("over", over);
   $("#sizeState").title = p("sve.sizeTip", { max: LIMITS.formBytes / 1000 });
@@ -705,12 +709,12 @@ function goTo(pr) {
   goToItem(pr.at, pr.code);
   renderCheck();
 }
-/** The status button: the next problem each time it is pressed (or the Preview and hand out tab when all is well; the title box while nothing is typed). */
+/** The status button: the next problem each time it is pressed (or 配布・QR when all is well; the title box while nothing is typed). */
 function goNextProblem() {
   const vis = S.problems.filter(shown), list = vis.length ? vis : S.problems;
   if (!list.length) {
     if (isBlank(S.form)) { setTab("q"); $("#fTitle").focus(); }
-    else { setTab("d"); $("#distBtn").focus(); }
+    else goDistribute();
     return;
   }
   goTo(list[S.goNext++ % list.length]);
@@ -753,16 +757,17 @@ function setTab(tab, { focus = false } = {}) {
       b.setAttribute("aria-selected", String(on));
       b.tabIndex = on || (tab === "d" && k === "q") ? 0 : -1;
     }
-    renderGo();
+    $("#top").hidden = tab === "d";                    // all of it is for editing
+    renderOut();
     drawBar();
     closeMenus();
     closePanels();
     renderDock();
-    // Back where this tab was left; a tab seen for the first time starts at its top, just below the bar that
-    // follows the page (on phones only the tabs follow it).
+    // 配布・QR is a page of its own, read from its top. The others: back where this tab was left; a tab seen for the first
+    // time starts at its top, just below the bar that follows the page (on phones only the tabs follow it).
     const bar = matchMedia("(max-width: 40rem)").matches ? $("#tabbar") : $("#top");
     const top = $("#main").getBoundingClientRect().top + scrollY - bar.offsetHeight - 8;
-    const y = S.scroll[tab] != null ? S.scroll[tab] : Math.min(scrollY, Math.max(0, top));
+    const y = tab === "d" ? 0 : S.scroll[tab] != null ? S.scroll[tab] : Math.min(scrollY, Math.max(0, top));
     if (Number.isFinite(y)) scrollTo(0, y);
     if (tab === "q") growAll($("#panelQ"));
   }
@@ -852,7 +857,7 @@ function renderOut() {
   const within = pack && !o.copy ? findSession(pack) : null;
   const state = !stored ? "notKept" : !o ? "draft" : o.copy ? "copy" : nextStep() === "new" ? "shape" : "live";
   const key = [state, o && o.sid, o && o.at, within && within.title, lang()].join();
-  box.hidden = false;
+  box.hidden = state === "draft" && S.tab === "d";       // what handing out does stands there
   if (key === outShown) return;                          // a button that has the focus keeps it
   outShown = key;
   box.className = "band" + ({ live: " live", shape: " warn", notKept: " bad" }[state] || "");
@@ -3027,12 +3032,11 @@ function goDistribute() {
   closePanels();
   closeMenus();
   setTab("d");
-  runCheck();
-  if (S.problems.length) {
-    markAttempt();
-    const go = $("#checkList .btn");
-    (go || $("#checkHead")).focus();
-  } else ($("#distBtn").disabled ? $("#checkHead") : $("#distBtn")).focus();   // no server: the check says so
+  if (isBlank(S.form)) runCheck(); else markAttempt();
+  // Enter goes on from here (no server: the check says so). On a phone the page is read from its top instead
+  const to = S.problems.length ? $("#checkList .btn") || $("#checkHead") : $("#distBtn").disabled ? $("#checkHead") : $("#distBtn");
+  to.focus({ preventScroll: true });
+  if (!matchMedia("(pointer: coarse)").matches) to.scrollIntoView({ block: "nearest" });
 }
 
 function showDistErr(msg, pr = null) {
