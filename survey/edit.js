@@ -29,6 +29,7 @@
 // 開く・取り込む → ファイルを開く (or a file dropped on the page) reads it back, template sets, older JSON files,
 // and AI answers saved as JSON too.
 // #from=<code> copies the questions of a survey that this browser handed out into a new draft.
+// #new (作成・配布 on the top page) opens an empty survey, as 新規作成 does.
 //
 // The form format and every check are in js/survey/form.js (cleanForm). This page only builds forms in that
 // shape. A problem shows once the teacher has typed in the box concerned and left it, or tries to preview or
@@ -41,7 +42,7 @@
 import { t, tIn, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i18n.js";
 import { $, $$, el, param, store, saveBlob } from "../js/util.js";
 import { api, DEMO, CONFIGURED, NO_ITEMS, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks } from "../js/api.js";
-import { findKept, keepHandout, keptForm } from "../js/kept.js";
+import { findKept, keepHandout, keptForm, readKept } from "../js/kept.js";
 import { initThemeButton } from "../js/theme.js";
 import { SITE_ROOT } from "../config.js";
 import {
@@ -1957,6 +1958,27 @@ function updateDraft(form, msg) {
   notify(msg, { undo: snap });
 }
 
+/** Handed out just as it is now: its copy is in this browser (js/kept.js), so putting it away loses nothing. */
+function handedOut(form) {
+  let s = "";
+  try { s = JSON.stringify(cleanForm(form)); } catch { return false; }
+  return readKept().some(e => e.form && JSON.stringify(e.form) === s);
+}
+
+/** 新規作成: an empty survey in place of the draft, with the usual settings for handing out. Changes that are neither
+ *  saved nor handed out are asked about first; Undo brings the draft back, its settings for handing out included. */
+function startNew() {
+  closePanels();
+  closeMenus();
+  const open = () => {
+    const blank = isBlank(S.form), dist = { days: S.days, optTitle: S.optTitle, optLang: S.optLang, optLangSet: S.optLangSet };
+    Object.assign(S, { days: DAYS.dflt, optTitle: "", optLang: lang(), optLangSet: false });
+    setDraft(blankForm(), { msg: blank ? "" : t("sve.new.done") });
+    if (S.undo) Object.assign(S.undo.snap, dist);
+  };
+  if (handedOut(S.form)) open(); else replaceDraft(open);
+}
+
 /** A preset of 構成から作る (survey/presets.js), or a form made there, in place of the draft. */
 function startForm(form, prov, msg) {
   const { form: f } = normalize(form);
@@ -2475,6 +2497,11 @@ function readHash() {
     agent.fromLink(payload, hints);
     return;
   }
+  if (location.hash === "#new") {
+    history.replaceState(null, "", location.pathname + location.search);   // once only: a reload keeps what is being written
+    startNew();
+    return;
+  }
   const from = param("from");
   if (from == null) return;
   // Once only: a reload must not copy it again.
@@ -2831,6 +2858,7 @@ function start() {
   if (!readDraft()) { S.form = blankForm(); S.base = JSON.stringify(S.form); S.created = Date.now(); }
 
   // the toolbar
+  $("#newBtn").addEventListener("click", startNew);
   $("#buildBtn").addEventListener("click", fromPanel(() => build.open({ from: $("#buildBtn") })));
   $("#openBtn").addEventListener("click", () => togglePanel("open"));
   $("#fileOpenBtn").addEventListener("click", () => { closePanels(); $("#fileInput").click(); });

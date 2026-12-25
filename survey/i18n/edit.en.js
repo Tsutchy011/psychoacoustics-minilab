@@ -344,6 +344,9 @@ export default {
   "kf.foot": "Saved from the survey editor of Psychoacoustics Minilab.",
 
   // Toolbar and tabs (second version)
+  "tb.new": "＋ New",
+  "tb.newTip": "Start an empty survey or quiz",
+  "new.done": "Opened an empty survey.",
   "tb.build": "Build from a plan",
   "tb.buildTip": "Make a whole survey from a ready-made one or from a structure you choose",
   "tb.open": "Open or import",
