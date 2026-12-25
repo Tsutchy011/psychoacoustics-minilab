@@ -1,4 +1,4 @@
-// Correcting the wording of a survey after it was handed out (share.html 文言を直す, js/survey/wording.js) in real
+// Correcting the wording of a survey after it was handed out (share.html 編集 → 文言を直す, js/survey/wording.js) in real
 // browsers: the teacher fixes a question and a choice, the answers already sent stay, and students opening the survey
 // afterwards read the new words. The survey is handed out on the local server.   npm run test:e2e
 import { test, expect } from "@playwright/test";
@@ -33,6 +33,8 @@ test("a teacher fixes the wording of a survey handed out; answers stay, and stud
     { sid: sv.sid, key: sv.key, exp: "survey", title: "第11回", created_at: Date.now(), expires_at: sv.expires_at, n: 1 });
   await page.goto(`share.html#open=${sv.sid}`);
   const fix = page.locator("[data-testid=fix-words]");
+  await expect(fix).toBeHidden();                              // under 編集, beside the way to change the questions
+  await page.locator("[data-testid=edit-survey]").click();
   await expect(fix).toBeVisible();
   await fix.click();
   await expect(fix).toHaveAttribute("aria-expanded", "true");

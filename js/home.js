@@ -21,6 +21,7 @@ function render() {
   renderCats();
   renderTopics();
   renderMine();
+  renderForms();
 }
 
 // ---------------------------------------------------------------- the list
@@ -144,11 +145,15 @@ function renderMine() {
   $("#mineList").replaceChildren(...rows.map(s => {
     const when = `${fmtDate(s.created_at)} ${fmtTime(s.created_at)}`;
     const left = Math.max(0, Math.ceil((s.expires_at - Date.now()) / 86400000));
+    const name = s.title || plain(t(`exp.${s.exp}.title`));
+    const edit = s.exp === SURVEY ? `share.html#open=${s.sid}&edit=1` : s.exp === PACK ? `share.html#exp=${PACK}&edit=${s.sid}` : "";
     return el("li", {},
       el("div", { class: "stack tight" },
         el("span", { class: "what", text: (s.title ? s.title + " · " : "") + t(`exp.${s.exp}.title`) }),
         el("span", { class: "when", text: `${when} · ${t("home.code")} ${s.sid} · ${t("home.daysLeft", { n: left })}` })),
-      el("a", { class: "btn soft", href: `share.html#open=${s.sid}`, text: t("home.openMine") }));
+      el("div", { class: "row" },
+        edit ? el("a", { class: "btn tint", href: edit, "aria-label": plain(t("home.editOf", { title: name })), "data-testid": `mine-edit-${s.sid}` }, t("home.edit")) : null,
+        el("a", { class: "btn soft", href: `share.html#open=${s.sid}`, "data-testid": `mine-open-${s.sid}` }, t("home.openMine"))));
   }));
 }
 $("#mineMore").addEventListener("click", () => { allMine = true; renderMine(); });
@@ -167,10 +172,46 @@ async function renderKept(live) {
   }
   try { if (keptReady && (await keptReady).draw()) $("#mine").hidden = false; } catch { keptReady = null; }
 }
-// Keep the list fresh when the teacher comes back to this tab.
-document.addEventListener("visibilitychange", () => { if (!document.hidden) renderMine(); });
+// Keep the lists fresh when the teacher comes back to this tab (or to this page with the browser's Back).
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderMine(); renderForms(); } });
+addEventListener("pageshow", e => { if (e.persisted) { renderMine(); renderForms(); } });
 
 // ---------------------------------------------------------------- surveys
+
+/** 作成中・保存したアンケート: the survey in the editor when it is only there, and those saved in this browser, each with the
+ *  way back to the editor. What the editor keeps is read only in a browser that has written a survey. */
+const FORMS_FIRST = 3;
+let allForms = false, formsReady = null;
+async function renderForms() {
+  const box = $("#forms");
+  if (!["pc.survey.draft", "pc.survey.library", "pc.survey.saved"].some(k => store.get(k))) { box.hidden = true; return; }
+  let R, L, K;
+  try { [R, L, K] = await (formsReady ||= Promise.all([import("../survey/resume.js"), import("../survey/saved.js"), import("./kept.js")])); } catch { formsReady = null; return; }
+  let list = [];
+  try { list = R.toResume({ draft: store.get("pc.survey.draft"), lib: L.readLibrary().lib, kept: K.readKept() }); } catch { /* blocked storage: nothing to list */ }
+  const rows = allForms || list.length <= FORMS_FIRST + 1 ? list : list.slice(0, FORMS_FIRST);
+  $("#formsList").replaceChildren(...rows.map(r => {
+    const title = r.title || plain(t("home.forms.untitled")), draft = r.kind === "draft";
+    const about = [draft ? t("home.forms.draft") : t("home.forms.saved", { date: fmtDate(r.at) }), r.since ? t("home.forms.since." + r.since) : "",
+      draft ? t("home.forms.auto", { time: `${fmtDate(r.at)} ${fmtTime(r.at)}` }) : r.subject, t("kept.questions", { n: r.questions })];
+    return el("li", { "data-testid": draft ? "form-draft" : `form-saved-${r.id}` },
+      el("div", { class: "stack tight" },
+        el("span", { class: "what ugc", text: title }),
+        el("span", { class: "when", text: about.filter(Boolean).map(plain).join(" · ") })),
+      el("a", { class: "btn tint", href: draft ? "survey/edit.html" : `survey/edit.html#saved=${r.id}`,
+        "aria-label": plain(t(draft ? "home.forms.continueOf" : "home.editOf", { title })) }, t(draft ? "home.forms.continue" : "home.edit")));
+  }));
+  $("#formsMore").hidden = rows.length === list.length;
+  $("#formsMore").textContent = t("kept.more", { n: list.length - rows.length });
+  box.hidden = !list.length;
+}
+$("#formsMore").addEventListener("click", async () => {
+  const n = $("#formsList").children.length;
+  allForms = true;
+  await renderForms();
+  const next = $("#formsList").children[n];
+  if (next) next.querySelector("a").focus();
+});
 
 /** The student page of a survey (folders do not open their index.html inside the trial viewer). */
 /** The student page of a 授業パック (js/lesson.js). */

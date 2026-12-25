@@ -114,12 +114,34 @@
         <p id="liveSub" class="muted"></p>
       </div>
       <div class="row live-acts">
-        <!-- surveys only: correct the wording (js/survey/wording.js), or start a new survey from this one
-             (survey/edit.html#from=<code>) -->
-        <button id="fixWords" class="btn soft" type="button" hidden aria-expanded="false" aria-controls="fixCard" data-testid="fix-words"></button>
-        <a id="copyNew" class="btn soft" href="#" hidden></a>
+        <!-- surveys only: the two ways to change what was handed out (below) -->
+        <button id="editBtn" class="btn tint" type="button" hidden aria-expanded="false" aria-controls="editCard" data-testid="edit-survey"></button>
       </div>
     </div>
+
+    <!-- Surveys: 編集 (also from the top page: #open=<code>&edit=1, and &edit=words for the wording at once). Correct the
+         wording in place, or change the questions in a copy (survey/edit.html#from=<code>), each with what it keeps -->
+    <section id="editCard" class="card sv-edit" hidden aria-labelledby="editHead" data-testid="edit-card">
+      <div class="sv-edit-top">
+        <h2 id="editHead" class="h-md" tabindex="-1" data-svp="edit.title"></h2>
+        <button id="editClose" class="btn quiet" type="button" data-testid="edit-close" data-svp="edit.close"></button>
+      </div>
+      <div class="sv-edit-ways">
+        <div class="sv-edit-way">
+          <h3 data-svp="edit.words"></h3>
+          <p data-svp="edit.wordsNote"></p>
+          <button id="fixWords" class="btn tint" type="button" aria-expanded="false" aria-controls="fixCard" data-testid="fix-words" data-svp="fix"></button>
+        </div>
+        <div class="sv-edit-way">
+          <h3 data-svp="edit.copy"></h3>
+          <p data-svp="edit.copyNote"></p>
+          <p id="editPack" class="hint" data-svp="edit.packNote" hidden></p>
+          <a id="copyNew" class="btn tint" href="#" data-testid="edit-copy" data-svp="edit.copyGo"></a>
+        </div>
+      </div>
+    </section>
+    <!-- … and corrected wording, in its place (js/survey/wording.js) -->
+    <section id="fixCard" class="card sv-fix" hidden aria-labelledby="fixHead"></section>
 
     <div class="share-grid">
       <section class="card share-card qr-card" aria-labelledby="qrHead">
@@ -195,9 +217,6 @@
         </div>
       </div>
     </div>
-
-    <!-- Surveys: corrected wording after handing out (js/survey/wording.js) -->
-    <section id="fixCard" class="card sv-fix" hidden aria-labelledby="fixHead"></section>
 
     <!-- Surveys: the results of each question, filled by js/survey/panel.js (in place of the chart card) -->
     <div id="surveyCard" class="stack sv-panel" hidden></div>

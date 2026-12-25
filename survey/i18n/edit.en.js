@@ -57,6 +57,7 @@ export default {
   "saved.noRoom": "This browser has no room left, so the survey was not saved. Delete surveys you no longer need, or use Save to file.",
   "saved.deleted": "Deleted",
   "saved.opened": "Opened \"{title}\"",
+  "saved.gone": "This survey is no longer among those saved in this browser. It may have been deleted.",
   "saved.move": "Move",
   "saved.moveTo": "Move to",
   "saved.moveOk": "Move",
@@ -84,11 +85,18 @@ export default {
   "subj.empty": "Enter a name for the subject.",
 
   "from.loading": "Loading the survey you handed out…",
-  "from.done": "Copied the questions of the survey you handed out into a new draft",
+  "from.done": "Questions copied",
   "from.kept": "The questions of the copy are in a new draft",
   "from.notMine": "This browser does not hold the teacher key for class code {code}. Open this page on the computer that created the survey.",
   "from.gone": "This survey was not found (it has expired or was deleted).",
   "from.noForm": "The questions of this survey could not be loaded.",
+
+  // a draft that was handed out (the note under the toolbar)
+  "out.done": "You handed this survey out ({date}, code {code}). Students do not see changes made here until you hand it out again.",
+  "out.copy": "This is a copy of a survey you handed out (code {code}). When it is ready, choose Hand out to make a new link.",
+  "out.words": "Fix the wording as handed out",
+  "out.results": "Open results",
+  "out.resultsOf": "Open the original's results",
 
   "tabs": "Editor sections",
   "tab.q": "Questions",
@@ -300,7 +308,7 @@ export default {
 
   "dist.head": "Hand out",
   "dist.lead": "Creating the link and QR code takes you to the results screen.",
-  "dist.fixed": "A survey cannot be changed once it is handed out. This draft stays, so you can change it and hand out a new one.",
+  "dist.fixed": "After handing out, you can still fix the wording: choose Edit on the results screen. To add or take out questions, change this draft and hand it out again.",
   "dist.fixFirst": "Please check this before handing out: {msg}",
   "dist.now": ({ n, lang, cls }) => `Open for ${n} ${plural(n, "day", "days")} · student page ${lang} · class name: ${cls}`,
   "dist.class": "Class name (optional)",
@@ -358,7 +366,7 @@ export default {
   // Toolbar and tabs (second version)
   "tb.new": "＋ New",
   "tb.newTip": "Start an empty survey or quiz",
-  "new.done": "Opened an empty survey.",
+  "new.done": "Opened an empty survey",
   "tb.build": "Build from a plan",
   "tb.buildTip": "Make a whole survey from a ready-made one or from a structure you choose",
   "tb.open": "Open or import",
@@ -438,9 +446,11 @@ export default {
   "key.pointsOf": "Points for {what}",
   "key.explainOf": "Explanation for {what}",
   "saved.openOf": "Open \"{title}\"",
+  "saved.actsOf": "More for \"{title}\" (rename, delete and so on)",
   "saved.renameOf": "Rename \"{title}\"",
   "saved.deleteOf": "Delete \"{title}\"",
   "saved.moveOf": "Move \"{title}\" to another subject",
+  "subj.acts": "Add, rename or delete a subject",
   "subj.renameOf": "Rename the subject \"{name}\"",
   "subj.deleteOf": "Delete the subject \"{name}\"",
 

@@ -59,6 +59,12 @@
       <a id="surveyMake" class="btn tint" href="survey/edit.html#new" data-i18n="home.survey.make"></a>
       <a id="surveyTry" class="btn soft" href="survey/?preview=1" data-i18n="home.survey.try"></a>
     </div>
+    <!-- the survey being written and those saved in this browser (survey/resume.js) -->
+    <div id="forms" class="my-forms" data-testid="home-forms" hidden>
+      <h3 id="formsHead" class="h-sm" data-i18n="home.forms"></h3>
+      <ul id="formsList" class="mine" aria-labelledby="formsHead"></ul>
+      <button id="formsMore" class="btn quiet" type="button" hidden></button>
+    </div>
   </section>
 
   <!-- 授業パック: surveys and mini experiments behind one student link (share.html#exp=pack, lesson.html) -->

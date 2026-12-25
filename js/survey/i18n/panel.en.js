@@ -15,7 +15,6 @@ export default {
   "linkNote": "Post it on Moodle or another LMS before class, and students can open the survey from there during class.",
   "bigHow": "Scan with a phone camera to open the survey.",
   "stopped": "Stopped accepting responses. Students can no longer send answers.",
-  "copyNew": "Copy into a new survey",
   "person.answered": "{n} of {total} answered",
   "person.score": "Score {got}/{max}",
   "person.bad": "Unreadable response",
@@ -162,6 +161,15 @@ export default {
   "sec.only": ({ n }) => `Only this section's results are shown (${n} other ${plural(n, "section is", "sections are")} not).`,
 
   // Fix the wording (a survey handed out: js/survey/wording.js)
+  "edit": "Edit",
+  "edit.title": "Edit this survey",
+  "edit.close": "Close",
+  "edit.words": "Fix the wording only",
+  "edit.wordsNote": "For typos and other words. The survey stays as handed out: same link, same QR code, and the answers sent so far.",
+  "edit.copy": "Change questions or settings",
+  "edit.copyNote": "To add, take out or reorder questions, or change the settings. You edit a copy and hand it out with a new link. This survey and its answers stay.",
+  "edit.copyGo": "Edit a copy",
+  "edit.packNote": "The step of the lesson pack does not change by itself. After handing out the copy, use Edit on the lesson pack to put it in.",
   "fix": "Fix the wording",
   "fix.title": "Fix the wording (survey handed out)",
   "fix.note": "Only the words can change: question texts, descriptions, the words of choices and so on. Questions and choices cannot be added, taken out or moved, and their kinds, settings and answers stay the same, so that the answers already sent keep their meaning. The new words are used in the results too. Students see them the next time they open (or reload) the survey.",

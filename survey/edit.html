@@ -43,14 +43,6 @@
       <div class="sve-pop">
         <button id="openBtn" class="btn ghost" type="button" aria-expanded="false" aria-controls="openPanel" data-testid="tb-open"><span data-i18n="sve.tb.open"></span><span class="sve-caret" aria-hidden="true">▾</span></button>
         <div id="openPanel" class="sve-panel" role="group" aria-labelledby="openBtn" data-testid="open-panel" hidden>
-          <div class="sve-mis">
-            <button id="fileOpenBtn" class="sve-mi" type="button" data-testid="open-file"><span class="sve-mi-top"><b data-i18n="sve.file.open"></b><span id="fileOpenKeys" class="sve-kchips" aria-hidden="true"></span></span><span class="hint" data-i18n="sve.file.openNote"></span></button>
-            <button id="pastBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-past"><b data-i18n="sve.past.open"></b><span class="hint" data-i18n="sve.past.openNote"></span></button>
-            <button id="setsBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-sets"><b data-i18n="sve.sets.open"></b><span class="hint" data-i18n="sve.sets.openNote"></span></button>
-            <button id="csvBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-csv"><b data-i18n="sve.csv.open"></b><span class="hint" data-i18n="sve.csv.openNote"></span></button>
-            <button id="aiBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-ai"><b data-i18n="sve.ai.open"></b><span class="hint" data-i18n="sve.ai.openNote"></span></button>
-          </div>
-          <div class="sve-panel-sep" role="presentation"></div>
           <h2 id="savedHead" class="sve-panel-h"></h2>
           <div id="subjBar" class="sve-subj" data-testid="subject-bar"></div>
           <div class="row sve-savebtns">
@@ -59,6 +51,15 @@
           </div>
           <p id="savedEmpty" class="hint"></p>
           <ul id="savedList" class="sve-saved" aria-labelledby="savedHead"></ul>
+          <button id="savedMore" class="btn quiet" type="button" data-testid="saved-more" hidden></button>
+          <div class="sve-panel-sep" role="presentation"></div>
+          <div class="sve-mis">
+            <button id="fileOpenBtn" class="sve-mi" type="button" data-testid="open-file"><span class="sve-mi-top"><b data-i18n="sve.file.open"></b><span id="fileOpenKeys" class="sve-kchips" aria-hidden="true"></span></span><span class="hint" data-i18n="sve.file.openNote"></span></button>
+            <button id="pastBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-past"><b data-i18n="sve.past.open"></b><span class="hint" data-i18n="sve.past.openNote"></span></button>
+            <button id="setsBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-sets"><b data-i18n="sve.sets.open"></b><span class="hint" data-i18n="sve.sets.openNote"></span></button>
+            <button id="csvBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-csv"><b data-i18n="sve.csv.open"></b><span class="hint" data-i18n="sve.csv.openNote"></span></button>
+            <button id="aiBtn" class="sve-mi" type="button" aria-haspopup="dialog" data-testid="open-ai"><b data-i18n="sve.ai.open"></b><span class="hint" data-i18n="sve.ai.openNote"></span></button>
+          </div>
         </div>
       </div>
       <button id="fileSaveBtn" class="btn ghost" type="button" data-testid="tb-save-file" data-i18n="sve.file.save"></button>
@@ -94,6 +95,9 @@
       <button id="askCancel" class="btn" type="button" data-i18n="share.cancel"></button>
     </div>
   </div>
+
+  <!-- This survey was handed out, or is a copy of one that was (survey/edit.js renderOut) -->
+  <aside id="outNote" class="sve-out" data-testid="out-note" hidden></aside>
 
   <main id="main" class="sve-main">
     <!-- Questions: the title block, a line with the settings and the count, then the items -->

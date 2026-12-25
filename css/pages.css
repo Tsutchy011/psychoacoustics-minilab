@@ -213,3 +213,7 @@ pre.notice { margin: 0.4rem 0 0; white-space: pre-wrap; word-break: keep-all; ov
 .survey-entry > .stack { flex: 1 1 26rem; }
 .survey-entry .acts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .survey-entry .acts .btn { min-width: 9rem; }
+/* 作成中・保存したアンケート: a line of its own under the two buttons */
+.my-forms { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; padding-top: 0.7rem; border-top: 1px solid var(--hair); }
+.my-forms > .btn { align-self: flex-start; }
+.mine li > .row { gap: 0.4rem; }

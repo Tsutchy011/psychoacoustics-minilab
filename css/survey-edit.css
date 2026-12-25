@@ -112,9 +112,11 @@ html.sve-modal-open { overflow: hidden; }
 .sve-pop { position: relative; }
 .sve-panel {
   position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 30; width: min(30rem, calc(100vw - 32px));
-  display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem;
+  display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem; overflow: auto; overscroll-behavior: contain;
   border: 1px solid var(--sve-card-line); border-radius: 12px; background: var(--paper); box-shadow: var(--shadow-hover);
 }
+/* Taller than the window: the panel scrolls (survey/edit.js placePanel), its parts keep their height */
+.sve-panel > * { flex: none; }
 .sve-mis { display: flex; flex-direction: column; gap: 0.1rem; }
 .sve-mi {
   appearance: none; display: flex; flex-direction: column; gap: 0.05rem; width: 100%; padding: 0.5rem 0.7rem; border: 0; border-radius: var(--sve-br);
@@ -129,20 +131,23 @@ html.sve-modal-open { overflow: hidden; }
 .sve-savebtns { gap: 0.4rem; padding-inline: 0.4rem; }
 .sve-savebtns .btn { min-height: 2.3rem; padding: 0.2rem 0.8rem; font-size: var(--step--1); }
 .sve-panel > .hint { padding-inline: 0.4rem; }
-.sve-saved { list-style: none; padding: 0 0.4rem; gap: 0; max-height: min(40vh, 20rem); overflow: auto; }
+.sve-saved { list-style: none; padding: 0 0.4rem; gap: 0; }
+.sve-panel > #savedMore { align-self: flex-start; margin-left: 0.4rem; font-size: var(--step--1); }
 .sve-saved li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem 0.8rem; padding: 0.5rem 0; border-bottom: 1px solid var(--hair); }
 .sve-saved li:last-child { border-bottom: 0; }
 .sve-saved .grow { flex: 1 1 12em; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
 .sve-saved .what { font-weight: 700; }
 .sve-saved .when { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; font-size: var(--step--1); color: var(--muted); }
 .sve-saved .row { gap: 0.35rem; }
+.sve-saved .sve-rowacts { flex: 1 1 100%; }
 .sve-saved .btn { min-height: 2.2rem; padding: 0.2rem 0.7rem; font-size: var(--step--1); }
 .sve-saved li > input[type="text"] { flex: 1 1 12em; width: auto; min-height: 2.5rem; }
 .sve-saved .confirm { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
 .sve-moverow select { flex: 1 1 10em; width: auto; min-width: 0; min-height: 2.3rem; }
 /* The subjects (科目): which one the list shows, its count, and add / rename / delete */
-.sve-subj { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; padding-inline: 0.4rem; }
-.sve-subj-pick { display: flex; align-items: center; gap: 0.5rem; flex: 1 1 14rem; min-width: 0; }
+.sve-subj { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.3rem; padding-inline: 0.4rem; }
+.sve-subj-pick { display: flex; align-items: center; gap: 0.5rem; flex: 1 1 12rem; min-width: 0; }
+.sve-subj > .sve-icon { flex: none; }
 .sve-subj-l { font-size: var(--step--1); color: var(--muted); white-space: nowrap; }
 .sve-subj-pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: 2.3rem; }
 .sve-subj-none { margin: 0; flex: 1 1 14rem; }
@@ -188,6 +193,15 @@ html.sve-modal-open { overflow: hidden; }
   border: 1px solid var(--warn); border-radius: 12px; background: var(--warn-soft);
 }
 .sve-ask .btn { min-height: 2.4rem; }
+
+/* This survey was handed out: what changes here does not reach the students, and where to go for that */
+.sve-out {
+  width: 100%; max-width: var(--sve-col); margin-inline: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.65rem 0.95rem;
+  border-radius: 12px; background: var(--navy-soft); font-size: var(--step--1); line-height: 1.6;
+}
+.sve-out > p { flex: 1 1 20rem; margin: 0; }
+.sve-out .row { gap: 0.4rem; }
+.sve-out .btn { min-height: 2.2rem; padding: 0.2rem 0.8rem; font-size: var(--step--1); background: var(--paper); }
 
 /* ---- cards: 13 px corners, a hairline ring, a light shadow ---- */
 .sve .card { border: 0; border-radius: var(--sve-r); box-shadow: 0 0 0 1px var(--sve-card-line), var(--sve-shadow); }
@@ -755,8 +769,10 @@ html.sve-modal-open { overflow: hidden; }
     .sve-notiny, .sve-dock:not(.has-msg) .sve-caret { display: none; }
     .sve-tiny { display: inline; }
   }
+  /* A message has its button beside it, so a long one takes a third line (and the button leaves its key caps out) */
   .sve-msg { justify-content: space-between; }
-  .sve-msg-text { text-align: left; }
+  .sve-msg-text { text-align: left; -webkit-line-clamp: 3; line-clamp: 3; }
+  .sve-dock .sve-undo .sve-kchips { display: none; }
   /* Two columns as well: all types in view above the dock, also on a small phone */
   .sve-menu-item { padding-inline: 0.55rem; font-size: var(--step--1); line-height: 1.3; }
   /* The hint beside the add buttons has no room in the line: it sits as a small label on the dock's top

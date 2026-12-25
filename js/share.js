@@ -9,7 +9,7 @@
 // survey's own results (js/survey/panel.js, loaded only for surveys); #exp=survey opens the editor.
 
 import { t, tIn, lang, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
-import { $, el, param, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
+import { $, $$, el, param, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
 import { api, DEMO, HOME, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, updateSession, forgetSession, fixHomeLinks } from "./api.js";
 import { findKept, keepHandout, fixKept } from "./kept.js";
 import { keptDate, daysOf } from "./kept-list.js";
@@ -65,7 +65,10 @@ async function route() {
   }
   const open = normalizeCode(param("open")), exp = param("exp"), paste = param("paste");
   if (open && SID_RE.test(open) && findSession(open) && findSession(open).exp === PACK) return showPackPage(open);
-  if (open && SID_RE.test(open)) return showLive(open);
+  if (open && SID_RE.test(open)) {
+    await showLive(open);
+    return editFromAddress(open);
+  }
   if (exp === SURVEY) return location.replace(surveyEditor());
   const again = normalizeCode(param("again"));
   if (exp === PACK) return showPackNew(normalizeCode(param("edit")), again);
@@ -350,8 +353,8 @@ const SURVEY_WORDS = [["#linkNote", "share.linkNote", "svp.linkNote"], ["#people
 function surveyLayout(on) {
   $("#resultsCard").hidden = on;
   $("#surveyCard").hidden = !on;
-  $("#copyNew").hidden = !on;
-  $("#fixWords").hidden = !on;
+  $("#editBtn").hidden = !on;
+  closeEdit();
   closeWording();
   if (on) $("#copyNew").href = surveyEditor(S.sid);
   for (const sel of ["#liveTitle", "#liveSub", "#bigTitle"]) $(sel).classList.toggle("ugc", on);   // titles typed by the teacher
@@ -362,6 +365,38 @@ function surveyLayout(on) {
   }
 }
 
+/** 編集: the two ways to change a survey that was handed out, side by side with what each one keeps. */
+function openEdit() {
+  if (!S.survey) return;
+  closeWording();
+  drawEdit();
+  $("#editCard").hidden = false;
+  $("#editBtn").setAttribute("aria-expanded", "true");
+  $("#editHead").focus({ preventScroll: true });
+}
+function closeEdit() {
+  $("#editCard").hidden = true;
+  $("#editBtn").setAttribute("aria-expanded", "false");
+}
+function drawEdit() {
+  for (const n of $$("[data-svp]")) n.textContent = t("svp." + n.dataset.svp);
+  // A step of a 授業パック: a new survey does not take its place there by itself.
+  const mine = findSession(S.sid);
+  $("#editPack").hidden = !(mine && mine.pack) && !SID_RE.test(normalizeCode(param("pack")));
+}
+$("#editBtn").addEventListener("click", () => {
+  if (!$("#fixCard").hidden || $("#editCard").hidden) openEdit(); else closeEdit();
+});
+$("#editClose").addEventListener("click", () => { closeEdit(); $("#editBtn").focus(); });
+/** #open=<code>&edit=1 (編集 on the top page) or &edit=words (from the editor): once, so that a reload shows the results. */
+function editFromAddress(sid) {
+  const how = param("edit");
+  if (how == null || S.sid !== sid || S.view !== "live") return;
+  history.replaceState(null, "", location.pathname + location.search + location.hash.replace(/&edit=[^&]*/, ""));
+  if (!S.survey) return;
+  if (how === "words" && S.form) openWording(); else openEdit();
+}
+
 /** 文言を直す: the survey's words as fields above its results (js/survey/wording.js). */
 function closeWording() {
   const card = $("#fixCard");
@@ -369,12 +404,15 @@ function closeWording() {
   card.replaceChildren();
   $("#fixWords").setAttribute("aria-expanded", "false");
 }
-$("#fixWords").addEventListener("click", async () => {
-  if (!$("#fixCard").hidden) { closeWording(); return; }
-  if (!S.survey || !S.form) return;
+async function openWording() {
+  const sid = S.sid;
+  if (!S.survey) return;
+  if (!S.form) { toast(t("err.network")); return; }          // the questions have not come yet
   let m;
   try { m = await import("./survey/wording.js"); } catch { toast(t("err.network")); return; }
-  const card = $("#fixCard"), sid = S.sid;
+  if (S.sid !== sid || !S.form) return;
+  const card = $("#fixCard");
+  closeEdit();
   card.hidden = false;
   $("#fixWords").setAttribute("aria-expanded", "true");
   m.wordingEditor(card, {
@@ -392,11 +430,12 @@ $("#fixWords").addEventListener("click", async () => {
     close: saved => {
       closeWording();
       if (saved) toast(t("svp.fix.done"));
-      $("#fixWords").focus();
+      $("#editBtn").focus();
     },
   });
-  card.scrollIntoView({ block: "start" });
-});
+  card.scrollIntoView({ block: "nearest" });
+}
+$("#fixWords").addEventListener("click", openWording);
 
 /** Leaving a survey: stop its panel (timers) and give the page back to experiments. */
 function closePanel() {
@@ -450,8 +489,8 @@ function fillLive() {
     const name = surveyName();
     $("#liveTitle").textContent = cfg.title || name;
     $("#liveSub").textContent = cfg.title ? name : S.form && S.form.title ? t("sv.name") : "";
-    $("#copyNew").textContent = t("svp.copyNew");
-    $("#fixWords").textContent = t("svp.fix");
+    $("#editBtn").textContent = t("svp.edit");
+    if (!$("#editCard").hidden) drawEdit();
     document.title = plain(`${t("share.liveEyebrow")} ${S.sid} | ${cfg.title || name}`);
   } else {
     const title = t(`exp.${S.exp}.title`);
