@@ -10,13 +10,14 @@
 //     (js/survey/text-tools.js): the answer list with a search box, the same and the similar answers,
 //     frequent words, the teacher's own categories, answers picked for students; and, only when the
 //     teacher presses the button, an AI summary or grouping (Workers AI on the server);
-//   - 条件別の集計 for an experiment done as a survey: the trials grouped by condition, with means and SD
-//     (js/survey/analysis-card.js); its cards stay under the question they are about;
+//   - 統計の図, a tab beside 設問ごと: figures that the teacher makes from the answers (js/survey/figure-card.js), and
+//     条件別の集計 for an experiment done as a survey, the trials grouped by condition, with means and SD
+//     (js/survey/analysis-card.js). A button under each question leads there;
 //   - what students may see (studentView), sent to the server while this page is open, at most every 3 s;
 //   - a line per response for the response list, the CSV, and sample answers for the trial version.
 // The teacher's choices (categories, picks, summaries, what to show) stay in this browser
-// (localStorage "pc.survey.panel.<code>"), so a reload keeps them. The settings of 条件別の集計 also go into the copy of
-// the handout (js/kept.js), for the next time the same questions are handed out.
+// (localStorage "pc.survey.panel.<code>"), so a reload keeps them. The settings of the figures and of 条件別の集計 also go
+// into the copy of the handout (js/kept.js), for the next time the same questions are handed out.
 // Styles: css/survey.css (shared .sv-* parts) and css/survey-panel.css (.sv-panel …).
 
 import { t, tIn, lang, plain } from "../i18n.js";
@@ -31,7 +32,9 @@ import { addSurveyWords, addPageWords } from "./words.js";
 import { normText, groupSame, groupSimilar, keywords, wordsOf, categorize } from "./text-tools.js";
 import { createAnalyses } from "./analysis-card.js";
 import { earlierDefs } from "./analysis.js";
-import { keptAn, keepAn } from "../kept.js";
+import { createFigures } from "./figure-card.js";
+import { earlierFigs, figForKeeping } from "./figure.js";
+import { keptAn, keepAn, keptFigs, keepFigs } from "../kept.js";
 import { waitMark } from "../wait.js";
 import ja from "./i18n/panel.ja.js";
 import en from "./i18n/panel.en.js";
@@ -257,6 +260,7 @@ export function createPanel(root, ctx) {
     view: new Map(),           // this page only, per question: search, filter, "show all", AI messages
     cards: new Map(), waits: null, quiz: null, head: null, list: null, hiddenMsg: null,
     an: null, anUi: new Map(), // 条件別の集計: its cards, and what is open or typed in them (this page only)
+    figs: null, figUi: new Map(), figBox: null,   // 統計の図: the same, and the tab they are in
     pages: [],                 // the survey's pages: { node, sec, n (questions), label }
     secPick: null,             // 表示するセクション (null for a survey of one page of questions)
     adopted: null, touched: new Set(),
@@ -265,7 +269,7 @@ export function createPanel(root, ctx) {
   };
   const hadState = new Set(Object.keys(P.st.q));
   const pub = { timer: 0, sending: false, inflight: null, again: false, lastTry: 0, json: null, was: null, at: 0, msg: "" };
-  let saveTimer = 0, anKept = "";       // anKept: 条件別の集計 as last put into the copy of this handout
+  let saveTimer = 0, anKept = "", figsKept = "";      // 条件別の集計 and 統計の図 as last put into the copy of this handout
   let readyDone = false;
 
   dropOld();
@@ -307,6 +311,8 @@ export function createPanel(root, ctx) {
     store.set(STORE + sid, P.st);
     const an = Array.isArray(P.st.an) ? JSON.stringify(P.st.an) : "";
     if (an && an !== anKept && keepAn(sid, P.st.an)) anKept = an;
+    const figs = Array.isArray(P.st.figs) && P.form ? JSON.stringify(P.st.figs) : "";
+    if (figs && figs !== figsKept && keepFigs(sid, P.st.figs.map(d => figForKeeping(P.form, d)))) figsKept = figs;
   }
   function saveSoon() {
     clearTimeout(saveTimer);
@@ -421,15 +427,19 @@ export function createPanel(root, ctx) {
     if (P.quiz) P.quiz.update();
     for (const c of P.cards.values()) c.update();
     if (P.an) P.an.update();
+    if (P.figs) P.figs.update();
+    applyTab();
     schedulePublish();
   }
 
   // ---- building the panel
 
   function build() {
+    P.sig = "";
     P.cards = new Map();
     if (P.an) P.an.destroy();
-    P.an = null;
+    if (P.figs) P.figs.destroy();
+    P.an = P.figs = P.figBox = null;
     P.waits = null;
     P.quiz = null;
     if (!P.form) {
@@ -453,10 +463,18 @@ export function createPanel(root, ctx) {
     };
     let page = newPage(null, firstPageLabel());
     let no = 0;
-    P.an = createAnalyses({
-      form: P.form, state: P.st, save: saveSoon, rows: () => P.rows, ui: P.anUi, saveCsv: saveLines, earlier: () => earlierDefs(P.form, sid, keptAn()),
+    const shared = {
+      form: P.form, state: P.st, save: saveSoon, rows: () => P.rows, saveCsv: saveLines, open: () => setTab("figs"),
       about: () => ({ title: ((ctx.config && ctx.config()) || {}).title || "", survey: P.form.title || "", day: stamp().slice(0, 8) }),
+    };
+    P.an = createAnalyses({ ...shared, ui: P.anUi, earlier: () => earlierDefs(P.form, sid, keptAn()) });
+    const analyses = el("div", { class: "sv-an-all" });
+    P.figs = createFigures({
+      ...shared, ui: P.figUi, anyone: () => P.all.length > 0, earlier: () => earlierFigs(P.form, sid, keptFigs()), others: analyses, counted: drawTabs,
+      cats: id => { const c = P.cards.get(id); return c && c.tools ? c.tools.sorted() : null; }, hide: id => qs(id).hide, sample: () => sampleValue(P.form, studentLang()),
+      offers: () => questions(P.form).map(q => P.an.button(q, "an-offer-")).filter(Boolean),
     });
+    P.figBox = P.figs.node;
     for (const it of P.form.items) {
       if (it.type === "section") {
         page = newPage(it, String(it.title || "").trim() || t("svp.sec.untitled", { n: P.pages.length + 1 }));
@@ -465,7 +483,8 @@ export function createPanel(root, ctx) {
       if (!isQuestion(it)) continue;
       const c = questionCard(it, ++no);
       P.cards.set(it.id, c);
-      page.node.append(c.node, P.an.slot(it.id));
+      page.node.append(c.node);
+      analyses.append(P.an.slot(it.id));
       page.cards.push(c);
       page.n++;
     }
@@ -473,11 +492,40 @@ export function createPanel(root, ctx) {
     P.list.append(...P.pages.map(pg => pg.node));
     P.secPick = pagePicker();
     if (P.secPick) P.head.picks.prepend(P.secPick.node);
-    root.replaceChildren(...keep([P.waits && P.waits.node, P.head.node, P.quiz && P.quiz.node, P.hiddenMsg, P.list]));
+    root.replaceChildren(...keep([P.waits && P.waits.node, P.head.node, P.quiz && P.quiz.node, P.hiddenMsg, P.list, P.figBox]));
+    drawTabs();
     applyHidden();
     applyPage();
     P.built = true;
-    P.sig = "";
+  }
+
+  // ---- 設問ごと | 統計の図
+
+  const tabNow = () => (P.st.tab === "figs" ? "figs" : "each");
+  function setTab(tab) {
+    if (tab === "figs") P.st.tab = tab; else delete P.st.tab;
+    saveSoon();
+    applyTab();
+  }
+  function drawTabs() {
+    const h = P.head;
+    if (!h) return;
+    const n = P.figs ? P.figs.count() + (Array.isArray(P.st.an) ? P.st.an.length : 0) : 0;
+    for (const b of h.tabs) b.setAttribute("aria-pressed", String(b.dataset.tab === tabNow()));
+    h.figN.textContent = n ? String(n) : "";
+  }
+  /** Show what belongs to the tab: the questions one by one with what students see of them, or the figures. */
+  function applyTab() {
+    const h = P.head, figs = tabNow() === "figs";
+    if (!h || !P.figs) return;
+    drawTabs();
+    P.list.hidden = figs || P.hidden;
+    P.figBox.hidden = !figs || P.hidden;
+    if (P.quiz) P.quiz.node.hidden = figs;
+    if (P.secPick) P.secPick.node.hidden = figs;
+    h.pub.hidden = figs;
+    h.empty.hidden = !!(P.agg && P.agg.n) || (figs && !P.all.length);          // the figures say themselves what they show then
+    if (P.sig) P.figs.show(figs && !P.hidden);
   }
 
   /** Where there is room, the cards stand in twos: one that needs the width, or has none beside it, takes the whole line. */
@@ -572,15 +620,15 @@ export function createPanel(root, ctx) {
     const line = el("p", { class: "sv-publine" });
     const note = el("p", { class: "hint", text: t("svp.pubNote") });
     const empty = el("p", { class: "muted" });
-    const counted = countedPicker(), picks = el("div", { class: "sv-picks" }, counted.node);
+    const counted = countedPicker(), picks = el("div", { class: "sv-picks" }, counted.node), pub1 = el("div", { class: "sv-pubrow" }, line, note);
+    const figN = el("span", { class: "n" }), tab = (key, ...kids) => el("button", { type: "button", "data-tab": key, "data-testid": "tab-" + key, onclick: () => setTab(key) }, ...kids);
+    const tabs = [tab("each", t("svp.byQuestion")), tab("figs", t("svf.tab"), figN)];
+    const tabBox = el("div", { class: "sv-tabs", role: "group", "aria-labelledby": "svHeadH" }, tabs);
     const node = el("section", { class: "sv-head", "aria-labelledby": "svHeadH" },
-      el("div", { class: "row between" },
-        el("h2", { class: "h-md", id: "svHeadH", text: t("svp.byQuestion") }),
-        el("div", { class: "row" }, hideBtn)),
-      picks,
-      el("div", { class: "sv-pubrow" }, line, note),
-      empty);
-    return { node, hideBtn, line, note, empty, counted, picks };
+      el("h2", { class: "sr-only", id: "svHeadH", text: t("svp.results") }),
+      el("div", { class: "row between" }, tabBox, el("div", { class: "row" }, hideBtn)),
+      picks, pub1, empty);
+    return { node, hideBtn, line, note, empty, counted, picks, pub: pub1, tabs, figN };
   }
 
   /** 集計に含める回答: all of them, or only the whole ones. Offered while some students are still answering. */
@@ -605,7 +653,6 @@ export function createPanel(root, ctx) {
     const h = P.head;
     if (!h) return;
     const n = P.agg ? P.agg.n : 0, only = !!P.st.whole, left = P.all.filter(r => !isWhole(r.answers)).length;
-    h.empty.hidden = n > 0;
     h.empty.textContent = t(only && left ? "svp.emptyWhole" : "svp.empty");
     h.counted.node.hidden = !left && !only;
     for (const b of h.counted.buttons) b.setAttribute("aria-pressed", String(b.dataset.whole === String(only)));
@@ -620,8 +667,8 @@ export function createPanel(root, ctx) {
     h.hideBtn.textContent = P.hidden ? t("share.showChart") : t("share.hideChart");
     h.hideBtn.setAttribute("aria-pressed", String(P.hidden));
     P.hiddenMsg.hidden = !P.hidden;
-    P.list.hidden = P.hidden;
     if (P.quiz) P.quiz.body.hidden = P.hidden;
+    applyTab();
   }
 
   function drawPubLine() {
@@ -709,8 +756,7 @@ export function createPanel(root, ctx) {
         body.append(otherBox);
       }
     }
-    const average = P.an.button(q);
-    if (average) body.append(average);
+    body.append(el("div", { class: "row sv-q-makes" }, ...keep([P.figs.button(q.id, plain(t("svp.qno", { n: no }))), P.an.button(q)])));
 
     function drawVis() {
       const kids = [el("span", { class: "sv-vis " + q.vis, text: t("sv.visShort." + q.vis) })];
@@ -805,7 +851,12 @@ export function createPanel(root, ctx) {
       showBox,
     ]));
 
-    const touched = () => { P.touched.add(q.id); saveSoon(); };
+    const touched = () => {
+      P.touched.add(q.id);
+      saveSoon();
+      memo.cats = null;
+      if (P.figs) P.figs.update();                           // the figures show the categories and leave out the hidden words
+    };
 
     // worked out from the answers
     const texts = () => (memo.texts ||= list.map(a => a.text));
@@ -841,6 +892,13 @@ export function createPanel(root, ctx) {
       return { counts, none };
     }
     const catLabel = c => (c && c.name.trim()) || plain(t("svp.tt.unnamed"));
+    /** The categories for 統計の図: { list: [{ id, name }], of(row) → an id, or null }; null when there are none. */
+    function sorted() {
+      const st = s();
+      if (!st.cats.length) return null;
+      const at = new Map(cats().map((c, i) => [list[i].dev, c.j]));
+      return { list: st.cats.map(c => ({ id: c.id, name: catLabel(c) })), of: row => (at.get(row.dev) >= 0 ? st.cats[at.get(row.dev)].id : null) };
+    }
     const catName = id => (id === "none" ? plain(t("svp.tt.catNone")) : catLabel(s().cats.find(c => c.id === id)));
     function currentPicks() {
       const now = new Set(list.map(a => a.text));
@@ -1354,7 +1412,7 @@ export function createPanel(root, ctx) {
     }
 
     drawSeg();
-    return { node, other, update, redraw, drawShow, drawAi, shown };
+    return { node, other, update, redraw, drawShow, drawAi, shown, sorted };
   }
 
   function drawAllAi() {
@@ -1566,6 +1624,7 @@ export function createPanel(root, ctx) {
     clearTimeout(pub.timer);
     if (saveTimer) saveNow();
     if (P.an) P.an.destroy();
+    if (P.figs) P.figs.destroy();
     removeEventListener("langchange", onLang);
     removeEventListener("pagehide", onLeave);
   }

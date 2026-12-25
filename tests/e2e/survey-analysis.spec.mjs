@@ -206,6 +206,7 @@ test("handed out again: the settings of the last time are there, with a line tha
   // The same questions with a new code: as next year
   const second = await handOut(page, baseURL, { people: PEOPLE.slice(0, 6) });
   await openResults(page, second, first);
+  await byId(page, "tab-figs").click();
   await expect(byId(page, "an-card-a1")).toBeVisible();
   expect(await plainText(byId(page, "an-kept").locator("span").first())).toMatch(/^\d{4}年\d{1,2}月\d{1,2}日に配布したときの集計の設定を引き継ぎました。問題の順番や条件が今回も同じか、確認してください。$/);
   await expect.poll(async () => (await table(page)).map(r => r[0])).toEqual(["音程のずれ", "大", "中", "小"]);

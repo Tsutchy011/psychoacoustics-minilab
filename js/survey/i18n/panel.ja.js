@@ -31,7 +31,8 @@ export default {
   "counted.whole": "完了のみ",
   "counted.note": "回答を終えていない{n}名を除いて集計しています。",
   "emptyWhole": "完了した回答はまだありません。",
-  "byQuestion": "設問ごとの集計",
+  "results": "アンケートの結果",
+  "byQuestion": "設問ごと",
 
   // セクションの前の待機画面（ほかに pack.wait.*：授業パックと共通）
   "wait.head": "待機画面",
@@ -186,7 +187,6 @@ export default {
   "an.tag": "条件別の集計",
   "an.make": "条件別に集計",
   "an.makeOf": "{qs} を条件別に集計",
-  "an.makeGroup": "グループ別に集計",
   "an.makeAria": "Q{n}：{label}",
   "an.of": "{qs} の{n}問",
   "an.ofOne": "{qs}",

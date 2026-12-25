@@ -185,6 +185,7 @@
 .menu-i .ic { grid-row: 1 / span 2; width: 1.35rem; height: 1.35rem; color: var(--navy); stroke-width: 1.6; }
 .menu-i:not(:has(.ic)) { display: flex; min-height: 2.5rem; padding-block: 0.4rem; }
 .menu-i:not(:has(.ic)) .menu-t { font-weight: 500; }
+.menu-i:not(:has(.ic)):has(small) { flex-direction: column; align-items: flex-start; }
 .menu-i.quiet .menu-t { color: var(--navy); font-size: var(--step--1); }
 .menu-i.danger { color: var(--err); }
 .menu-line { height: 1px; margin: 0.3rem 0.7rem; background: var(--line); }

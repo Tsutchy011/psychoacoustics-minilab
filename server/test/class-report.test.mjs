@@ -133,6 +133,16 @@ test("the day of the results, and names of files", () => {
   assert.ok(fileName(["あ".repeat(200)], "png").length < 70);
 });
 
+test("several charts in one picture, each with its own words under it", () => {
+  const chart = (w, h, s) => `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg"><text x="4" y="20">${s}</text></svg>`;
+  const svg = reportSvg({ title: "ふりかえり", charts: [{ svg: chart(720, 300, "図A"), text: ["平均は 2.70 です。", "上がった人は6人です。"] }, { title: "2つ目", svg: chart(720, 200, "図B"), text: ["<b>50%</b> です。"] }, { svg: chart(720, 200, "図C") }] });
+  wellFormed(svg);
+  const at = s => { const i = svg.indexOf(s); assert.ok(i >= 0, s); return i; };
+  assert.ok(at("図A") < at("平均は 2.70 です。") && at("平均は 2.70 です。") < at("上がった人は6人です。") && at("上がった人は6人です。") < at("図B") && at("図B") < at("&lt;b&gt;50%&lt;/b&gt; です。") && at("です。</text>") < at("図C"));
+  const tall = s => Number(s.match(/^<svg viewBox="0 0 [\d.]+ ([\d.]+)"/)[1]);
+  assert.ok(tall(svg) > tall(reportSvg({ title: "ふりかえり", charts: [{ svg: chart(720, 300, "図A") }, { title: "2つ目", svg: chart(720, 200, "図B") }, { svg: chart(720, 200, "図C") }] })) + 70, "the words take their own room");
+});
+
 test("a picture is only as wide as its table and chart need, and never too wide", () => {
   const svg = reportSvg({ title: "表だけ", table: { head: ["条件", "A"], rows: [["大", { text: "95.8%", note: "SD 9.7" }]] }, summary: ["1行目\n2行目"], heads: { summary: "結果の説明" } });
   assert.match(svg, /^<svg viewBox="0 0 856 /);

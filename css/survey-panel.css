@@ -3,9 +3,30 @@
    One card per question, like the chart card of the experiments; text stays at least 13 px and everything
    wraps, so the results read on a projector and on a phone. */
 
-.sv-panel { gap: 1rem; }
+.sv-panel { gap: 1rem; --bar: 0.75rem; }                                   /* --bar: what stays at the top while the page scrolls */
+@media (min-width: 52rem) { .stick ~ * .sv-panel, .stick ~ .sv-panel { --bar: 5.1rem; } }
 /* What is shown and counted: a strip between the cards */
 .sv-head { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.5rem; }
+/* 設問ごと | 統計の図: two pages of the results; lighter than the pages of the survey itself above them (.ws-views) */
+.sv-head > .row.between { align-items: flex-end; border-bottom: 1px solid var(--line); }
+.sv-head > .row.between > .row { padding-bottom: 0.45rem; }
+.sv-tabs { display: flex; gap: 0 1.7rem; }
+.sv-tabs button {
+  appearance: none; margin: 0 0 -1px; padding: 0.4rem 0.15rem 0.5rem; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted);
+  font: inherit; font-size: var(--step-2); font-weight: 700; line-height: 1.4; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) { .sv-tabs button:hover { color: var(--ink); } }
+.sv-tabs button:is([aria-pressed="true"], :active) { color: var(--navy); }
+.sv-tabs button[aria-pressed="true"] { border-bottom-color: currentColor; }
+.sv-tabs .n { margin-left: 0.4rem; color: var(--accent); font-size: var(--step-1); font-variant-numeric: tabular-nums; }
+.sv-tabs .n:empty { display: none; }
+@media (max-width: 40rem) {
+  .sv-panel { --bar: 0px; }
+  .sv-tabs { gap: 0 1.1rem; }
+  .sv-tabs button { font-size: var(--step-1); }
+  .sv-head > .row.between { flex-wrap: nowrap; gap: 0.6rem; }
+  .sv-head > .row.between .btn { min-height: 2.25rem; padding: 0.25rem 0.7rem; font-size: var(--step--1); white-space: nowrap; }
+}
 .sv-qs { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .sv-pubrow { display: flex; flex-wrap: wrap; gap: 0 0.9rem; }
 .sv-pubrow p { margin: 0; }
@@ -20,7 +41,7 @@
 .sv-page[hidden] { display: none; }
 @media (min-width: 60rem) {
   .sv-page { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sv-page > :is(.wide, .sv-sec, .sv-an-slot) { grid-column: 1 / -1; }
+  .sv-page > :is(.wide, .sv-sec) { grid-column: 1 / -1; }
 }
 .sv-picks { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem 1.8rem; }
 .sv-secpick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; }
@@ -150,7 +171,7 @@
 .sv-an-set[hidden] { display: none; }
 @media (min-width: 64rem) {
   .sv-an.open .sv-an-cols { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
-  .sv-an.open .sv-an-out { position: sticky; top: 0.75rem; }
+  .sv-an.open .sv-an-out { position: sticky; top: var(--bar); }
 }
 @media (max-width: 63.99rem) { .sv-an.open .sv-an-out { border-top: 1px solid var(--hair); padding-top: 1rem; } }
 
@@ -228,6 +249,131 @@
 .people.sv-people li.off .v { text-decoration: none; }
 .people.sv-people li.off .sv-person > summary { text-decoration: line-through; color: var(--muted); }
 .sv-person > summary { cursor: pointer; display: flex; align-items: center; min-height: 2.25rem; }
+/* ---- 統計の図 (js/survey/figure-card.js): the figures a teacher makes from the answers ---- */
+.sv-figtab, .sv-figs, .sv-an-all { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.sv-figtab[hidden], .sv-figs[hidden], .sv-an-all:not(:has(> :not([hidden]))) { display: none; }
+.sv-fig-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem 1.5rem; }
+.sv-fig-lead { flex: 1 1 24rem; max-width: 48rem; margin: 0; color: var(--muted); line-height: 1.7; }
+.sv-fig-lead[hidden] + .row { margin-left: auto; }
+.sv-fig-made { margin: 0; padding: 0.6rem 0.95rem; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--ink); line-height: 1.7; }
+.sv-q-makes { margin-top: auto; padding-top: 0.2rem; }
+:is(.sv-fig, .sv-an) { scroll-margin-top: var(--bar); }
+.sv-fig { gap: 0.8rem; }
+.sv-fig-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.sv-fig-h { display: flex; flex: 1 1 10rem; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.7rem; min-width: 0; font-size: var(--step-1); font-weight: 700; line-height: 1.5; }
+.sv-fig-h:focus { outline: none; }
+.sv-fig-no { color: var(--navy); white-space: nowrap; }
+.sv-fig:not(.untitled) .sv-fig-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sv-fig-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem 1.6rem; align-items: start; }
+.sv-fig-set, .sv-fig-out, .sv-fig-about { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+:is(.sv-fig-set, .sv-fig-about, .sv-fig-save)[hidden] { display: none; }
+@media (min-width: 64rem) {
+  .sv-fig.open .sv-fig-cols { grid-template-columns: minmax(0, 25.5rem) minmax(0, 1fr); }
+  .sv-fig.open .sv-fig-out { position: sticky; top: var(--bar); }
+}
+@media (max-width: 63.99rem) {                                               /* the picture, its settings, then the rest */
+  .sv-fig-out { display: contents; }
+  .sv-fig-pic { order: -1; }
+  .sv-fig-out > :not(.sv-fig-pic) { order: 1; }
+  .sv-fig.open .sv-fig-pic.stay { position: sticky; top: var(--bar); z-index: 5; margin-inline: -0.5rem; padding-inline: 0.5rem; background: var(--chart-bg); border-bottom: 1px solid var(--line); }
+}
+.sv-fig-pic { min-width: 0; overflow-x: auto; }
+.sv-fig-pic svg { display: block; max-width: none; margin-inline: auto; }
+.sv-fig:not(.open) .sv-fig-about, .sv-fig:not(.open) .sv-fig-save { width: 100%; max-width: 860px; margin-inline: auto; }
+[data-tip] { cursor: default; }
+.sv-fig-tip { position: fixed; z-index: 60; display: flex; flex-direction: column; max-width: min(20rem, calc(100vw - 16px)); padding: 0.4rem 0.75rem; border-radius: var(--radius-sm); background: var(--ink); color: var(--paper); font-size: var(--step--1); line-height: 1.5; pointer-events: none; }
+.sv-fig-tip b { font-size: var(--step-0); font-variant-numeric: tabular-nums; }
+
+/* the settings: one part under the other */
+.sv-fig-part { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+.sv-fig-part[hidden] { display: none; }
+.sv-fig-part + .sv-fig-part { border-top: 1px solid var(--hair); padding-top: 0.85rem; }
+.sv-fig-part h4 { display: flex; align-items: center; gap: 0.5rem; font-size: var(--step-0); font-weight: 700; }
+.sv-fig-part h5 { margin: 0.2rem 0 0.3rem; font-size: var(--step--1); font-weight: 700; color: var(--muted); }
+.sv-fig-step { display: inline-grid; flex: none; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--navy-soft); color: var(--navy); font-size: var(--step--1); line-height: 1; }
+.sv-fig-part .hint { margin: 0; }
+.sv-fig-in { display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
+details.sv-fig-part { display: block; }
+details.sv-fig-part > .sv-fig-in { padding: 0.35rem 0 0.5rem; }
+.sv-fig-part + details.sv-fig-part, details.sv-fig-part + details.sv-fig-part { padding-top: 0.35rem; }
+.sv-fig-part .field { max-width: 100%; }
+.sv-fig-part select { max-width: 100%; min-height: 2.5rem; }
+.sv-fig-qs { max-height: 18.5rem; overflow-y: auto; padding: 0.25rem 0; border: 1px solid var(--line); border-radius: var(--radius-sm); overscroll-behavior: contain; }
+.sv-fig-q { padding: 0.32rem 0.8rem; line-height: 1.55; }
+.sv-fig-q input { margin-top: 0.25rem; }
+@media (hover: hover) { .sv-fig-q:hover { background: var(--soft); } }
+.sv-fig-q .sv-qno { margin-right: 0.45rem; }
+.sv-fig-q .tag { margin-left: 0.45rem; vertical-align: 0.05em; line-height: 1.5; }
+.sv-fig-q .tag.sv-fig-by { background: var(--navy-soft); color: var(--navy); font-weight: 700; }
+.sv-fig-rows { padding-left: 1.65rem; }
+.sv-fig-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: 0.5rem; }
+.sv-fig-kinds button {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; min-width: 0; padding: 0.45rem 0.35rem 0.5rem; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--paper); color: var(--ink); font: inherit; font-size: var(--step--1); line-height: 1.35; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) { .sv-fig-kinds button:hover { border-color: var(--navy); } }
+.sv-fig-kinds button:active { background: var(--navy-soft); }
+.sv-fig-kinds button[aria-pressed="true"] { border-color: var(--navy); background: var(--navy-soft); box-shadow: inset 0 0 0 1px var(--navy); font-weight: 700; }
+.sv-fig-kinds small { color: var(--muted); font-size: 0.75rem; font-weight: 400; line-height: 1.2; }
+.sv-fig-thumb { display: block; width: 100%; pointer-events: none; }
+.sv-fig-thumb svg { display: block; width: 100%; height: auto; border-radius: 4px; }
+.sv-fig-byrow { gap: 0.5rem; }
+.sv-fig-byrow select { flex: 1 1 14rem; min-width: 0; }
+.sv-fig-cond { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.sv-fig-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.sv-fig-chips button { padding: 0.2rem 0.8rem; min-height: 2.1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font: inherit; font-size: var(--step--1); text-align: left; line-height: 1.45; cursor: pointer; }
+.sv-fig-chips button[aria-pressed="true"] { border-color: var(--navy); background: var(--navy); color: var(--on-navy); font-weight: 700; }
+input.sv-fig-num { width: 6.5rem; }
+.sv-fig-range { gap: 0.4rem 0.6rem; }
+.sv-fig-items ol { display: flex; flex-direction: column; gap: 0.3rem; max-height: 17rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; overscroll-behavior: contain; }
+.sv-fig-items li { display: flex; align-items: center; gap: 0.4rem; }
+.sv-fig-items li > input[type="checkbox"] { flex: none; width: 1.1rem; height: 1.1rem; margin: 0 0.15rem; accent-color: var(--navy); }
+.sv-fig-items li > input[type="text"] { flex: 1 1 6rem; min-width: 0; min-height: 2.25rem; padding: 0.2rem 0.6rem; font-size: var(--step-0); }
+.sv-fig-items li.off > input[type="text"] { color: var(--muted); text-decoration: line-through; }
+.sv-fig-star, .sv-fig-mv { flex: none; display: inline-grid; place-items: center; width: 2rem; height: 2.25rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font: inherit; font-size: 1rem; line-height: 1; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) { :is(.sv-fig-star, .sv-fig-mv):hover { background: var(--pill); color: var(--ink); } }
+:is(.sv-fig-star, .sv-fig-mv):active { background: var(--pill-hover); }
+.sv-fig-mv:disabled { opacity: 0.3; cursor: default; }
+.sv-fig-mvs { display: inline-flex; flex: none; }
+.sv-fig-star { color: var(--line); }
+.sv-fig-star[aria-pressed="true"] { color: var(--accent); }
+.sv-fig-colors { display: flex; flex-wrap: wrap; gap: 0.2rem; }
+.sv-fig-color { display: inline-grid; place-items: center; width: 2.15rem; height: 2.15rem; padding: 0; border: 2px solid transparent; border-radius: 50%; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sv-fig-color span { width: 1.45rem; height: 1.45rem; border-radius: 50%; }
+.sv-fig-color[aria-pressed="true"] { border-color: var(--navy); }
+@media (pointer: coarse) {
+  .sv-fig-part :is(input[type="text"], select), .sv-fig-items li > input[type="text"] { font-size: 1rem; }       /* iPhones zoom in on smaller text */
+  .sv-fig-star, .sv-fig-mv { width: 2.4rem; height: 2.5rem; }
+  .sv-fig-chips button { min-height: 2.5rem; }
+}
+
+/* おすすめの図 */
+.sv-fig-ideabox { border-top: 0; padding-top: 0; }
+.sv-fig-ideabox .hint { margin: 0; }
+.sv-fig-ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(13.5rem, 100%), 1fr)); gap: 0.8rem; }
+.sv-fig-ideas:empty { display: none; }
+.sv-fig-idea { display: flex; flex-direction: column; gap: 0.55rem; min-width: 0; padding: 0.7rem 0.75rem 0.75rem; border: 1px solid var(--hair); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow); color: var(--ink); font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) { .sv-fig-idea:hover { box-shadow: var(--shadow-hover); } }
+.sv-fig-idea:active { background: var(--navy-soft); }
+.sv-fig-ideat { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; line-height: 1.5; }
+.sv-fig-ideat b { font-size: var(--step-0); }
+.sv-fig-ideat small { color: var(--muted); font-size: var(--step--1); }
+@media (max-width: 560px) {
+  .sv-fig-ideas { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .sv-fig-idea { padding: 0.5rem 0.6rem 0.65rem; }
+  .sv-fig-ideat b { font-size: var(--step--1); }
+}
+
+/* 大きく表示: one figure on the whole window, for the projector */
+.sv-fig-large { width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--chart-bg); color: var(--ink); }
+.sv-fig-large:focus { outline: 0; }
+.sv-fig-large[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.sv-fig-stage { min-height: 0; overflow: hidden; }
+.sv-fig-stage svg { display: block; width: 100%; height: 100%; }
+.sv-fig-bigbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.6rem 1rem max(0.6rem, env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); background: var(--paper); }
+.sv-fig-at { color: var(--muted); font-variant-numeric: tabular-nums; }
+.sv-fig-at:empty { display: none; }
+
 /* summaries laid out as flex lose the browser's triangle: draw one, as details.more does (base.css) */
 .sv-person > summary, .sv-tt-other > summary { list-style: none; gap: 0.4rem; }
 .sv-person > summary::-webkit-details-marker, .sv-tt-other > summary::-webkit-details-marker { display: none; }

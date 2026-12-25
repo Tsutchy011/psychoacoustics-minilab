@@ -1,15 +1,16 @@
 // The cards of 条件別の集計 on the teacher's results page (js/survey/panel.js): a button under a question makes one, and it
-// stays under the last question it uses. A card shows the chart, how to read it, the result in sentences (the teacher can
+// stands with the figures (統計の図), in the order of the questions. A card shows the chart, how to read it, the result in sentences (the teacher can
 // rewrite them), the numbers, and saves them as a picture to share, the chart alone, or a CSV. Its settings are a
 // table with one row per trial: the right answer, and the level of each condition. The levels can also be written or
 // pasted all at once (まとめて入力: text, a table from a spreadsheet, the reply of an AI chat), and the request for such a
 // chat can be copied (AIに頼む). Nothing leaves this browser.
-//   createAnalyses({ form, state, save, rows, ui, about, saveCsv, earlier }) → { button(q), slot(qid), update(), destroy() }
+//   createAnalyses({ form, state, save, rows, ui, about, saveCsv, earlier, open }) → { button(q), slot(qid), update(), destroy() }
 //     state.an: the definitions (js/survey/analysis.js), kept by the panel; ui: a Map with what is open or typed, which
 //     lives as long as the panel (the cards are made anew when the language changes); rows(): [{ answers, at, no }];
 //     about(): { title, survey, day }, the class, the survey and today for the files; saveCsv(lines, name);
 //     earlier(): { defs, at } to start with when this browser has none for this handout yet, or null. state.anFrom is
-//     then the day of the handout they come from, until the teacher has read the line that says so
+//     then the day of the handout they come from, until the teacher has read the line that says so; open(): bring the
+//     cards to the front
 // Styles: .sv-an-* in css/survey-panel.css.
 
 import { t, lang, plain } from "../i18n.js";
@@ -40,7 +41,7 @@ const icon = html => { const s = el("span", { class: "sv-an-i" }); s.innerHTML =
 /** Buttons side by side show all levels at once; long or many ones go into a menu. */
 const asButtons = labels => labels.length <= 6 && labels.reduce((a, s) => a + [...s].length + 2, 0) <= 22;
 
-export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, earlier = () => null }) {
+export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, earlier = () => null, open: front = () => {} }) {
   if (!Array.isArray(state.an)) {
     const last = earlier();
     if (last && last.defs.length) {
@@ -71,16 +72,13 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
 
   // ---------------------------------------------------------------- the button under a question
 
-  function button(q) {
-    const kind = trialKind(q);
-    if (!kind) return null;
+  /** For questions that can be trials: the rows of a table, or several questions of one kind (the first of them has it). */
+  function button(q, test = "an-make-") {
+    if (!trialKind(q)) return null;
     const same = alike(form, q);
-    let label = "";
-    if (q.type === "grid") label = q.rows.length > 1 ? w("make") : "";
-    else if (same.length > 1) label = same[0] === q.id ? w("makeOf", { qs: qsOf(same) }) : "";
-    else if (kind !== "text" || (q.key && q.key.answer != null)) label = groupings(form, [q.id]).length ? w("makeGroup") : "";
+    const label = q.type === "grid" ? (q.rows.length > 1 ? (test === "an-make-" ? w("make") : w("makeOf", { qs: qsOf([q.id]) })) : "") : same.length > 1 && same[0] === q.id ? w("makeOf", { qs: qsOf(same) }) : "";
     if (!label) return null;
-    return el("button", { type: "button", class: "btn pill sv-an-make", "data-testid": "an-make-" + q.id, "aria-label": p("makeAria", { n: numberOf.get(q.id), label }), onclick: () => make(q) }, label);
+    return el("button", { type: "button", class: "btn pill sv-an-make", "data-testid": test + q.id, "aria-label": p("makeAria", { n: numberOf.get(q.id), label }), onclick: () => make(q) }, label);
   }
 
   function make(q) {
@@ -100,6 +98,7 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
     gone = null;
     keep();
     if (was && was !== lastOf(def)) drawSlot(was);
+    front();
     drawSlot(lastOf(def));
     const c = cards.get(def.id);
     if (c) c.show();

@@ -31,7 +31,8 @@ export default {
   "counted.whole": "Finished only",
   "counted.note": ({ n }) => `${n} ${plural(n, "response", "responses")} not finished yet ${plural(n, "is", "are")} left out.`,
   "emptyWhole": "No finished responses yet.",
-  "byQuestion": "Results by question",
+  "results": "Survey results",
+  "byQuestion": "Questions",
 
   "wait.head": "Waiting pages",
   "wait.note": "Students wait on the waiting page. Press Open to let their pages go on by themselves. Their answers so far are already in the results below.",
@@ -177,7 +178,6 @@ export default {
   "an.tag": "By condition",
   "an.make": "Average by condition",
   "an.makeOf": "Average {qs} by condition",
-  "an.makeGroup": "Average by group",
   "an.makeAria": "Q{n}: {label}",
   "an.of": ({ qs, n }) => `${n} ${plural(n, "trial", "trials")} of ${qs}`,
   "an.ofOne": "{qs}",

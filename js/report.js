@@ -1,10 +1,11 @@
 // 結果のまとめ: one picture to share with the class. From top to bottom: what it is, when and how many people; the chart;
 // the numbers as a table; the result in words; how to read the chart. It is made as one SVG string with the colours of
-// saved images, for the experiments (js/class-report.js) and for 条件別の集計 of a survey (js/survey/analysis-card.js);
+// saved images, for the experiments (js/class-report.js), for 条件別の集計 and the figures of a survey
+// (js/survey/analysis-card.js, js/survey/figure-card.js);
 // svgToPng (js/charts.js) turns it into the file.
 //   reportSvg({
 //     eyebrow, title, sub: [line],              eyebrow: a small line over the title
-//     charts: [{ title?, svg }],                SVG strings that begin with <svg viewBox="0 0 w h"
+//     charts: [{ title?, svg, text? }],         SVG strings that begin with <svg viewBox="0 0 w h"; text: [paragraph] under it
 //     table: { head: [text], rows: [[cell]] },  cell: a text, or { text, note } (note: small, after it)
 //     summary: [paragraph], notes: [paragraph], heads: { summary, notes }, foot      heads: the small headings over them
 //   }) → "<svg …>"
@@ -123,6 +124,11 @@ export function reportSvg({ eyebrow = "", title = "", sub = [], charts = [], tab
     if (!n) continue;
     s += n.at(M + (room - n.w) / 2, y);
     y += n.h + GAP;
+    const said = (c.text || []).filter(Boolean);
+    if (!said.length) continue;
+    y -= GAP - 12;
+    for (const p of said) { paragraph(p, { size: 15, lead: 25, fill: pal.ink }); y += 4; }
+    y += GAP;
   }
 
   if (table && table.rows.length) {
