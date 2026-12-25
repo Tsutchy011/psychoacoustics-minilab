@@ -802,7 +802,7 @@ export default {
   "keys.r.chordImage": "画像",
   "keys.r.chordVideo": "動画",
   "keys.r.chordSection": "セクション",
-  "keys.r.optEnter": "次の選択肢を追加",
+  "keys.r.optEnter": "次の選択肢を追加（1番、2番 の後には 3番 が入ります）",
   "keys.r.optBack": "空の選択肢を削除して、前の選択肢へ",
   "keys.r.optPaste": "1行ずつ別の選択肢になる",
   "keys.k.paste": "複数行の貼り付け",

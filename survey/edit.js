@@ -61,6 +61,7 @@ import { initAi } from "./edit-ai.js";
 import { initAgent, importPayload, importHints } from "./agent.js";
 import { initKeys, chips, markKeys, keysLine, menuKeys } from "./edit-keys.js";
 import { createHistory, kindOfInput, placeOf } from "./history.js";
+import { nextLabel, copiedTitle } from "./series.js";
 import { closeDialog, setFocusFallback } from "./dialogs.js";
 import {
   LIB_KEY, OLD_KEY, PER_SUBJECT, SUBJECTS_MAX, readLibrary, writeLibrary, removeOld, memoryStorage, countIn, surveysIn,
@@ -892,8 +893,9 @@ function selectItem(id) {
   renderAddWhere();
 }
 
-/** Draw one card again (after a change inside it) and put the focus back where it belongs. */
-function refreshCard(id, focusSel = "") {
+/** Draw one card again (after a change inside it) and put the focus back where it belongs. select: the whole text of
+ *  that box is a guess, so typing replaces it. */
+function refreshCard(id, focusSel = "", { select = false } = {}) {
   const old = cardOf(id), it = findItem(id);
   if (!old || !it) return;
   const card = itemCard(it, numbering());
@@ -905,7 +907,7 @@ function refreshCard(id, focusSel = "") {
     if (n && !n.disabled) {
       n.focus();
       // Back in a text box: the caret at the end (a new option's default label is selected instead, see optionRow).
-      if (n.tagName === "INPUT" && n.type === "text" && !DEFAULT_LABEL.test(n.value)) n.setSelectionRange(n.value.length, n.value.length);
+      if (n.tagName === "INPUT" && n.type === "text" && !DEFAULT_LABEL.test(n.value)) n.setSelectionRange(select ? 0 : n.value.length, n.value.length);
     }
   }
 }
@@ -1156,7 +1158,7 @@ function otherRow(it, jumps) {
     }, { cls: "rm" })));
 }
 
-/** Enter adds the next option (as in Google Forms); Backspace in an empty one removes it. */
+/** Enter goes on to the next option, a new one if need be (as in Google Forms); Backspace in an empty one removes it. */
 function listKeys(e, it, list, oid, input) {
   if (e.isComposing || e.keyCode === 229) return;       // the IME is still converting: Enter confirms the text
   if (e.key === "Enter") {
@@ -1171,14 +1173,23 @@ function listKeys(e, it, list, oid, input) {
 const listIds = it => new Set([...(it.options || []), ...(it.rows || []), ...(it.cols || [])].map(o => o.id));
 const listSel = (list, oid) => `[data-list="${list}"] [data-opt="${oid}"]`;
 
+/**
+ * An option, row or column after this one (afterId), or at the end. It starts with the label that comes next where those
+ * before it make that clear (1番, 2番 → 3番; survey/series.js), else with 「選択肢 3」; typing replaces either. The one
+ * below is used first while it still has the label it was made with (a grid starts with two rows).
+ */
 function addListItem(it, list, afterId = "") {
   const arr = it[list], max = LIST_MAX[list];
-  if (arr.length >= max) { notify(t("sve.opt.full", { n: max })); return; }
-  const o = { id: newId(listIds(it), 3), label: p(`sve.${LIST_WORD[list]}.n`, { n: arr.length + 1 }) };
   const at = afterId ? arr.findIndex(x => x.id === afterId) + 1 : arr.length;
-  arr.splice(at, 0, o);
-  changed();
-  refreshCard(it.id, listSel(list, o.id) + " .sve-opt-label");
+  const below = afterId && arr[at] && DEFAULT_LABEL.test(arr[at].label) ? arr[at] : null;
+  if (!below && arr.length >= max) { notify(t("sve.opt.full", { n: max })); return; }
+  const o = below || { id: newId(listIds(it), 3), label: p(`sve.${LIST_WORD[list]}.n`, { n: arr.length + 1 }) };
+  const g = nextLabel(arr.slice(0, at).map(x => x.label));
+  const guess = g && g.text.length <= LIMITS.label && !arr.some(x => x.label.trim() === g.text.trim()) ? g : null;
+  if (guess) o.label = guess.text;
+  if (!below) arr.splice(at, 0, o);
+  if (guess || !below) changed();
+  refreshCard(it.id, listSel(list, o.id) + " .sve-opt-label", { select: !!guess && !guess.open });
 }
 
 /** A list pasted into an option (one per line) becomes several options. */
@@ -1759,8 +1770,9 @@ function addItem(type) {
   const it = blankItem(type, itemIds(), lang());
   if (isQ(it) && S.bulk) it.vis = S.bulk;
   if (type === "image" || type === "video") S.fresh.add(it.id + ":bad_media");   // not an error until typed in
-  const i = idx(S.cur);
-  S.form.items.splice(i >= 0 ? i + 1 : S.form.items.length, 0, it);
+  const i = idx(S.cur), at = i >= 0 ? i + 1 : S.form.items.length, guess = titleAfter(it, at);
+  if (guess) it.title = guess.text;
+  S.form.items.splice(at, 0, it);
   S.cur = it.id;
   changed();
   setTab("q");
@@ -1769,8 +1781,19 @@ function addItem(type) {
   card.scrollIntoView({ block: "center", behavior: motion() });
   const first = card.querySelector(type === "image" || type === "video" ? ".sve-url" : ".sve-title");
   if (first) first.focus({ preventScroll: true });
+  if (first && guess) first.setSelectionRange(guess.open ? guess.text.length : 0, guess.text.length);
   say(t("sve.added", { what: plain(itemName(it)) }));
 }
+/** The title of a new question or section, where the titles before it make it clear (survey/series.js): a number in front
+ *  (② …), or a short title like those of the same kind (1番, 2番 → 3番). As with new options, typing replaces it. */
+function titleAfter(it, at) {
+  if (!isQ(it) && it.type !== "section") return null;
+  const before = S.form.items.slice(0, at).filter(x => (isQ(it) ? isQ(x) : x.type === it.type)).slice(-3);
+  const g = nextLabel(before.map(x => x.title), { alone: false });
+  if (!g || g.text.length > LIMITS.title || titled(g.text)) return null;
+  return g.open || (g.text.length <= 12 && before.slice(-2).every(x => x.type === it.type)) ? g : null;
+}
+const titled = s => S.form.items.some(x => x.title.trim() === s.trim());
 
 function removeItem(id) {
   const i = idx(id);
@@ -1796,6 +1819,9 @@ function duplicateItem(id) {
   if (S.form.items.length >= LIMITS.items) { notify(t("sve.list.full", { n: LIMITS.items })); return; }
   const it = clone(S.form.items[i]);
   it.id = newId(itemIds());
+  // 「1番の音は…」 copied asks about 2番の音, unless there is such a question already (survey/series.js)
+  const title = copiedTitle(S.form.items.slice(0, i + 1).filter(x => (isQ(it) ? isQ(x) : x.type === it.type)).map(x => x.title));
+  if (title && title.length <= LIMITS.title && !titled(title)) it.title = title;
   const renew = list => {
     const map = new Map(), seen = new Set();
     for (const o of list || []) { const nid = newId(seen, 3); seen.add(nid); map.set(o.id, nid); o.id = nid; }

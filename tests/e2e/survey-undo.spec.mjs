@@ -54,18 +54,19 @@ test("options, moving, copying and deleting items each come back; what was undon
 
   const before = await titles(page);
   await id(page, "item-copy").first().click();
-  await title.nth(1).fill("2番の音");
+  await expect(title.nth(1)).toHaveValue("2番の音");       // a copy goes on with the number (survey-series.spec.mjs)
+  await title.nth(1).fill("雑音の中の音");
   await id(page, "item-up").nth(1).click();
-  await expect(title.first()).toHaveValue("2番の音");
+  await expect(title.first()).toHaveValue("雑音の中の音");
   await id(page, "item-delete").first().click();
   await expect(title).toHaveCount(1);
 
   await key.undo();
-  await expect(title.first()).toHaveValue("2番の音");      // deleted
+  await expect(title.first()).toHaveValue("雑音の中の音");  // deleted
   await key.undo();
-  await expect(title.nth(1)).toHaveValue("2番の音");       // moved
+  await expect(title.nth(1)).toHaveValue("雑音の中の音");   // moved
   await key.undo();
-  await expect(title.nth(1)).toHaveValue("1番の音");       // renamed
+  await expect(title.nth(1)).toHaveValue("2番の音");       // renamed
   await key.undo();
   expect(await titles(page)).toEqual(before);            // copied
   await key.undo();

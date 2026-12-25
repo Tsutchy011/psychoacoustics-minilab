@@ -781,7 +781,7 @@ export default {
   "keys.r.chordImage": "Image",
   "keys.r.chordVideo": "Video",
   "keys.r.chordSection": "Section",
-  "keys.r.optEnter": "Add the next option",
+  "keys.r.optEnter": "Add the next option (after 1, 2 it starts as 3)",
   "keys.r.optBack": "Delete an empty option and go to the one before",
   "keys.r.optPaste": "Each line becomes an option",
   "keys.k.paste": "Pasting several lines",
