@@ -5,7 +5,6 @@
 const plural = (n, one, many) => (Number(n) === 1 ? one : many);
 
 export default {
-  "title": "Create a survey or quiz",
   "demo": "Trial version. Surveys you hand out, and their answers, stay in this browser.",
 
   "toolbar": "Draft",
@@ -13,9 +12,9 @@ export default {
   "draft.of": "Editing \"{title}\", saved in \"{subject}\" in this browser",
   "draft.ofChanged": "Editing \"{title}\", saved in \"{subject}\" in this browser (changed since)",
   "draft.synced": "The draft was changed in another tab, so this tab now shows that version",
-  "ask.text": "The current draft is not saved. Save it in this browser before opening another one?",
-  "ask.save": "Save, then open",
-  "ask.discard": "Open without saving",
+  "ask.text": "This browser has no room to keep the survey you are writing. If you open another one, what is here now is lost.",
+  "ask.save": "Try to save",
+  "ask.discard": "Open without keeping it",
   "undo": "Undo",
   "undone": "Undone",
   "redo": "Redo",
@@ -78,7 +77,7 @@ export default {
   "subj.renameLabel": "Name of the subject",
   "subj.renameOk": "Rename",
   "subj.delete": "Delete subject",
-  "subj.askDelete": ({ name, n }) => `Delete the subject "${name}" and the ${n} ${plural(n, "survey", "surveys")} saved in it? This cannot be undone.`,
+  "subj.askDelete": ({ name, n }) => `Delete the subject "${name}"? The ${n} ${plural(n, "survey", "surveys")} in it ${plural(n, "is", "are")} not deleted: ${plural(n, "it goes", "they go")} to “Not sorted yet”.`,
   "subj.askDeleteEmpty": "Delete the subject \"{name}\"?",
   "subj.deleted": "Deleted the subject \"{name}\"",
   "subj.full": "Up to {max} subjects.",
@@ -92,17 +91,10 @@ export default {
   "from.noForm": "The questions of this survey could not be loaded.",
 
   // a draft that was handed out (the note under the toolbar)
-  "out.done": "You handed this survey out ({date}, code {code}). Students do not see changes made here until you hand it out again.",
-  "out.copy": "This is a copy of a survey you handed out (code {code}). When it is ready, choose Hand out to make a new link.",
-  "out.words": "Fix the wording as handed out",
-  "out.results": "Open results",
-  "out.resultsOf": "Open the original's results",
 
   "tabs": "Editor sections",
   "tab.q": "Questions",
   "tab.s": "Settings",
-  "tab.d": "Preview & hand out",
-  "tab.dShort": "Hand out",
   "status.ok": "✓ Ready to hand out",
   "status.bad": "⚠ Check ({n})",
   "status.pending": "… Unfinished ({n})",
@@ -307,8 +299,8 @@ export default {
   "bulk.later": "New questions: {vis}",
 
   "dist.head": "Hand out",
-  "dist.lead": "Creating the link and QR code takes you to the results screen.",
-  "dist.fixed": "After handing out, you can still fix the wording: choose Edit on the results screen. To add or take out questions, change this draft and hand it out again.",
+  "dist.lead": "This makes the QR code and the link, and takes you to the page Hand out · QR.",
+  "dist.fixed": "After handing out, you can still correct the words under the same QR code. Adding or removing questions needs a new QR code.",
   "dist.fixFirst": "Please check this before handing out: {msg}",
   "dist.now": ({ n, lang, cls }) => `Open for ${n} ${plural(n, "day", "days")} · student page ${lang} · class name: ${cls}`,
   "dist.class": "Class name (optional)",
@@ -367,10 +359,10 @@ export default {
   "tb.new": "＋ New",
   "tb.newTip": "Start an empty survey or quiz",
   "new.done": "Opened an empty survey",
+  "new.kept": "Opened an empty survey. \"{title}\" is kept as a draft.",
   "tb.build": "Build from a plan",
   "tb.buildTip": "Make a whole survey from a ready-made one or from a structure you choose",
   "tb.open": "Open or import",
-  "tb.distribute": "Hand out",
   "sizeNow": "{kb} / {max} KB",
   "sizeTip": "Size of the survey (up to {max} KB can be handed out)",
   "status.blank": "… Not started",

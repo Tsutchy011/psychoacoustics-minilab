@@ -94,6 +94,7 @@ test("two charts, on a phone: nothing is wider than the screen; a deleted sessio
   await byId(page, "words-done").click();
   const kept = () => page.evaluate(sid => localStorage.getItem("pc.report." + sid), s.sid);
   expect(await kept()).toContain("前後の取りちがえ");
+  await byId(page, "view-share").click();
   await page.locator("#delSession").evaluate(n => { const d = n.closest("details"); if (d) d.open = true; });
   await page.locator("#delSession").click();
   await page.locator("#confirmYes").click();

@@ -1,6 +1,6 @@
 // The copies of what this browser handed out (過去の配布・控え, js/kept.js), as a folded list with ［もう一度配る］: on the
-// top page, and on the page that makes a 授業パック (packs only). All copies can be saved to one file and read from it
-// again (another computer, or a browser that has cleared its storage).
+// page that makes a 授業パック (packs only; 授業・マイ教材 lists all copies among the materials, js/workspace-view.js). All
+// copies can be saved to one file and read from it again (another computer, or a browser that has cleared its storage).
 // keepMissing fills in copies of handouts made before copies were kept, or opened from another computer's teacher URL.
 
 import { t, plain, fmtDate } from "./i18n.js";
@@ -22,29 +22,16 @@ export const keptDate = e => plain(fmtDate(e.at, { year: "numeric", month: "shor
 /** How long a handout was made for (days), from what this browser knows of it. */
 export const daysOf = (s, expiresAt) => Math.min(90, Math.max(1, Math.round((expiresAt - s.created_at) / 86_400_000) || 30));
 
-/**
- * The folded list. only: which copies it shows; words(): { title, lead, again, none } in the page's language now (none:
- * said when there are none; without it an empty list is hidden).
- * → { node, draw }: draw() brings it up to date and returns how many copies it shows.
- */
-export function keptList({ only, words, testid = "kept" }) {
-  let all = false, asking = "", W = words();
+/** The two buttons for the file with all copies: ［控えをファイルに保存］ (only when there are any) and ［ファイルから読み込む］.
+ *  draw: called when copies came in. */
+export function keptFiles(draw, testid = "kept") {
   const file = el("input", { type: "file", accept: ".json,application/json", hidden: true, "data-testid": `${testid}-file` });
-  const title = el("span"), count = el("span", { class: "summary-note" });
-  const lead = el("p", { class: "hint" }), note = el("p", { class: "hint" });
-  const list = el("ul", { class: "mine" });
-  const more = el("button", { class: "btn quiet", type: "button", onclick: () => { all = true; draw(); } });
   const save = el("button", { class: "btn", type: "button", "data-testid": `${testid}-save`, onclick: () => {
     const d = new Date(), day = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
     saveBlob(new Blob([keptFile(readKept())], { type: "application/json" }), `${plain(t("kept.fileName"))}_${day}.json`);
     toast(t("share.saved"));
-  } });
-  const load = el("button", { class: "btn", type: "button", "data-testid": `${testid}-load`, onclick: () => file.click() });
-  const node = el("details", { class: "more", "data-testid": testid },
-    el("summary", {}, title, count),
-    el("div", { class: "stack" }, lead, list, more,
-      el("div", { class: "stack tight kept-file" }, note, el("div", { class: "row" }, save, load), file)));
-
+  } }, t("kept.save"));
+  const load = el("button", { class: "btn", type: "button", "data-testid": `${testid}-load`, onclick: () => file.click() }, t("kept.load"));
   file.addEventListener("change", async () => {
     const f = file.files && file.files[0];
     file.value = "";
@@ -55,6 +42,26 @@ export function keptList({ only, words, testid = "kept" }) {
     toast(n < 0 ? t("kept.noRoom") : n ? t("kept.loaded", { n }) : t("kept.loadedNone"), 5000);
     draw();
   });
+  save.hidden = !readKept().length;
+  return el("div", { class: "row" }, save, load, file);
+}
+
+/**
+ * The folded list. only: which copies it shows; words(): { title, lead, again, none } in the page's language now (none:
+ * said when there are none; without it an empty list is hidden); more: added to the address of ［もう一度配る］.
+ * → { node, draw }: draw() brings it up to date and returns how many copies it shows.
+ */
+export function keptList({ only, words, testid = "kept", more: extra = "" }) {
+  let all = false, asking = "", W = words();
+  const title = el("span"), count = el("span", { class: "summary-note" });
+  const lead = el("p", { class: "hint" }), note = el("p", { class: "hint" });
+  const list = el("ul", { class: "mine" });
+  const more = el("button", { class: "btn quiet", type: "button", onclick: () => { all = true; draw(); } });
+  const files = el("div");
+  const node = el("details", { class: "more", "data-testid": testid },
+    el("summary", {}, title, count),
+    el("div", { class: "stack" }, lead, list, more,
+      el("div", { class: "stack tight kept-file" }, note, files)));
 
   const row = e => {
     const name = keptName(e), about = name ? [kindOf(e)] : [];
@@ -66,7 +73,7 @@ export function keptList({ only, words, testid = "kept" }) {
         el("button", { class: "btn danger solid", type: "button", "data-testid": "kept-remove-yes", onclick: () => { forgetKept(e.sid); asking = ""; draw(); } }, t("kept.remove")),
         el("button", { class: "btn", type: "button", onclick: () => { asking = ""; draw(); } }, t("share.cancel")))
       : el("div", { class: "row" },
-        el("a", { class: "btn tint", href: againUrl(e), "aria-label": plain(t("kept.of", { what: W.again, name: name || kindOf(e) })), "data-testid": `kept-again-${e.sid}` }, W.again),
+        el("a", { class: "btn tint", href: againUrl(e) + extra, "aria-label": plain(t("kept.of", { what: W.again, name: name || kindOf(e) })), "data-testid": `kept-again-${e.sid}` }, W.again),
         el("button", { class: "btn quiet", type: "button", "aria-label": plain(t("kept.of", { what: t("kept.remove"), name: name || kindOf(e) })),
           "data-testid": `kept-remove-${e.sid}`, onclick: () => { asking = e.sid; draw(); } }, t("kept.remove")));
     return el("li", { "data-testid": `kept-${e.sid}` },
@@ -80,13 +87,12 @@ export function keptList({ only, words, testid = "kept" }) {
     count.textContent = mine.length ? t("kept.count", { n: mine.length }) : "";
     lead.textContent = mine.length ? W.lead : W.none || "";
     note.textContent = t("kept.fileNote");
-    save.textContent = t("kept.save");
-    load.textContent = t("kept.load");
+    put(files, keptFiles(draw, testid));
     put(list, rows.map(row));
     list.hidden = !rows.length;
     more.hidden = rows.length === mine.length;
     more.textContent = t("kept.more", { n: mine.length - rows.length });
-    save.hidden = note.hidden = !items.length;
+    note.hidden = !items.length;
     return mine.length;
   }
   return { node, draw };

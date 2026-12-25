@@ -11,34 +11,43 @@
 <link rel="stylesheet" href="../css/base.css">
 <link rel="stylesheet" href="../css/pages.css">
 <link rel="stylesheet" href="../css/survey.css">
+<link rel="stylesheet" href="../css/workspace.css">
 <link rel="stylesheet" href="../css/survey-edit.css">
 <script type="module" src="edit.js"></script>
 </head>
 <body>
-<div class="wrap sve">
-  <header class="bar sve-bar">
-    <div class="sve-crumbs">
-      <a class="crumb" href="../" data-i18n="nav.list"></a>
-      <span class="sve-sep" aria-hidden="true">/</span>
-      <h1 class="sve-h1" data-i18n="sve.title"></h1>
-    </div>
+<div class="wrap wide sve">
+  <header class="ws-head">
+    <a class="brand" href="../">
+      <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke-width="2.6" stroke-linecap="round"><path d="M6 16h0"/><path d="M11 11.5a6.4 6.4 0 0 1 0 9"/><path d="M16 7.5a12 12 0 0 1 0 17"/><path d="M21 3.8a17.4 17.4 0 0 1 0 24.4"/></svg>
+      <span data-i18n="site.name">聴覚心理学ミニ実験</span>
+    </a>
+    <nav class="ws-tabs" data-i18n-attr="aria-label:nav.label">
+      <a href="../#my" aria-current="true" data-testid="tab-my" data-i18n="nav.my">授業・マイ教材</a>
+      <a href="../#catalog" data-testid="tab-catalog" data-i18n="nav.catalog">ミニ実験カタログ</a>
+    </nav>
     <div class="bar-tools">
       <!-- The list of keyboard shortcuts (survey/edit-keys.js); shown where there is a mouse or a trackpad -->
       <button id="keysBtn" class="icon-btn sve-keysbtn" type="button" aria-haspopup="dialog" data-testid="keys-open" data-i18n-attr="aria-label:sve.keys.btn; title:sve.keys.btn"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h1M10.5 10h1M14.5 10h1M8 14h8"/></svg></button>
       <button id="themeBtn" class="icon-btn" type="button"></button>
       <div class="seg" role="group" aria-label="Language / 言語">
         <button type="button" data-lang-btn="ja">日本語</button>
-        <button type="button" data-lang-btn="en">English</button>
+        <button type="button" data-lang-btn="en" aria-label="English"><span class="long">English</span><span class="short">EN</span></button>
       </div>
     </div>
   </header>
 
   <p id="demoBanner" class="banner demo" hidden data-i18n="sve.demo"></p>
 
+  <!-- Where the survey stands, its name, and its pages 編集｜配布・QR｜集計 (js/item-bar.js); below it what the survey is now:
+       a draft, handed out, or a copy (survey/edit.js renderOut) -->
+  <div id="itemBar"></div>
+  <aside id="outNote" class="band" hidden></aside>
+
   <!-- The toolbar and the tabs: one slim bar that follows the page -->
   <div id="top" class="sve-top">
     <div class="sve-toolbar" role="group" data-i18n-attr="aria-label:sve.toolbar">
-      <button id="newBtn" class="btn primary" type="button" data-testid="tb-new" data-i18n="sve.tb.new" data-i18n-attr="title:sve.tb.newTip"></button>
+      <button id="newBtn" class="btn ghost" type="button" data-testid="tb-new" data-i18n="sve.tb.new" data-i18n-attr="title:sve.tb.newTip"></button>
       <button id="buildBtn" class="btn ghost" type="button" aria-haspopup="dialog" data-testid="tb-build" data-i18n="sve.tb.build" data-i18n-attr="title:sve.tb.buildTip"></button>
       <div class="sve-pop">
         <button id="openBtn" class="btn ghost" type="button" aria-expanded="false" aria-controls="openPanel" data-testid="tb-open"><span data-i18n="sve.tb.open"></span><span class="sve-caret" aria-hidden="true">▾</span></button>
@@ -64,7 +73,6 @@
       </div>
       <button id="fileSaveBtn" class="btn ghost" type="button" data-testid="tb-save-file" data-i18n="sve.file.save"></button>
       <span class="sve-state"><span id="draftState" class="num"></span><span id="sizeState" class="num"></span></span>
-      <button id="distGo" class="btn primary" type="button" data-testid="tb-distribute"><span data-i18n="sve.tb.distribute"></span><span id="distGoKeys" class="sve-kchips" aria-hidden="true"></span></button>
       <input id="fileInput" type="file" accept=".html,.htm,.json,text/html,application/json" data-testid="file-input" hidden>
     </div>
     <div id="tabbar" class="sve-tabbar">
@@ -76,17 +84,18 @@
       <div class="sve-tabs" role="tablist" data-i18n-attr="aria-label:sve.tabs">
         <button id="tabQ" role="tab" type="button" aria-selected="true" aria-controls="panelQ" data-tab="q" data-testid="tab-questions" data-i18n="sve.tab.q"></button>
         <button id="tabS" role="tab" type="button" aria-selected="false" aria-controls="panelS" tabindex="-1" data-tab="s" data-testid="tab-settings" data-i18n="sve.tab.s"></button>
-        <button id="tabD" role="tab" type="button" aria-selected="false" aria-controls="panelD" tabindex="-1" data-tab="d" data-testid="tab-distribute"><span class="sve-long" data-i18n="sve.tab.d"></span><span class="sve-short" data-i18n="sve.tab.dShort"></span></button>
       </div>
       <div class="sve-tabend">
         <!-- The preview (the student page, ?preview=1) from wherever the page is: the same as プレビューを開く -->
         <a id="pvTop" class="icon-btn sve-preview sve-pvtop" href="./?preview=1" target="pc-survey-preview" data-testid="preview-top" data-i18n-attr="aria-label:sve.preview"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M1.8 10S4.8 4.6 10 4.6 18.2 10 18.2 10 15.2 15.4 10 15.4 1.8 10 1.8 10z"/><circle cx="10" cy="10" r="2.5"/></svg></a>
         <button id="statusChip" class="sve-chip" type="button" data-testid="status-chip"><span id="statusLong" class="sve-chip-long" aria-live="polite"></span><span id="statusShort" class="sve-chip-short" aria-hidden="true"></span></button>
+        <!-- The one way on: 配布へ進む, 変更を反映する or 新しいQRコードで配布する (survey/edit.js renderGo) -->
+        <button id="distGo" class="btn primary" type="button" data-testid="tb-distribute"><span id="distGoText"></span><span id="distGoKeys" class="sve-kchips" aria-hidden="true"></span></button>
       </div>
     </div>
   </div>
 
-  <!-- Opening something else while the draft has unsaved changes -->
+  <!-- Opening something else when the draft cannot be kept in this browser (survey/edit.js putAway) -->
   <div id="askBox" class="sve-ask" role="group" aria-labelledby="askText" data-testid="ask-save" hidden>
     <p id="askText" data-i18n="sve.ask.text"></p>
     <div class="row">
@@ -95,9 +104,6 @@
       <button id="askCancel" class="btn" type="button" data-i18n="share.cancel"></button>
     </div>
   </div>
-
-  <!-- This survey was handed out, or is a copy of one that was (survey/edit.js renderOut) -->
-  <aside id="outNote" class="sve-out" data-testid="out-note" hidden></aside>
 
   <main id="main" class="sve-main">
     <!-- Questions: the title block, a line with the settings and the count, then the items -->
@@ -162,7 +168,7 @@
     </section>
 
     <!-- Preview and handing out: the check, a look at the student page, then the button -->
-    <section id="panelD" class="sve-panel-d" role="tabpanel" aria-labelledby="tabD" data-testid="panel-distribute" hidden>
+    <section id="panelD" class="sve-panel-d" aria-labelledby="checkHead" data-testid="panel-distribute" hidden>
       <section class="card sve-checkcard" aria-labelledby="checkHead">
         <h2 id="checkHead" class="h-sm" tabindex="-1" data-i18n="sve.check.head"></h2>
         <div id="checkList" class="sve-checklist" data-testid="check-list"></div>

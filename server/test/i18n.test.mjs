@@ -11,8 +11,8 @@ const at = p => new URL(p, root);
 
 /** Every pair of word lists: [ja path, en path] (relative to the repository). */
 function pairs() {
-  const out = [["locales/ja.js", "locales/en.js"]];
-  for (const dir of ["js/survey/i18n/", "survey/i18n/"]) {
+  const out = [];
+  for (const dir of ["locales/", "js/survey/i18n/", "survey/i18n/"]) {
     for (const f of readdirSync(at(dir))) {
       const m = f.match(/^(?:(.+)\.)?ja\.js$/);
       if (m) out.push([dir + f, dir + (m[1] ? m[1] + "." : "") + "en.js"]);
@@ -27,7 +27,8 @@ const names = s => [...new Set([...String(s).matchAll(/\{(\w+)\}/g)].map(m => m[
 
 test("ja and en: the same keys, the same {names}, and English functions that take the Japanese names", async () => {
   const list = pairs();
-  assert.ok(list.length >= 17, "the word lists are found");
+  assert.ok(list.length >= 18, "the word lists are found");
+  for (const p of ["locales/ja.js", "locales/workspace.ja.js"]) assert.ok(list.some(([ja]) => ja === p), p);
   assert.ok(list.some(([ja]) => ja === "survey/i18n/edit.ja.js"));
   for (const [jaPath, enPath] of list) {
     assert.ok(existsSync(at(enPath)), `${enPath} is there`);

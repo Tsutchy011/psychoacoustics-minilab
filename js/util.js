@@ -57,15 +57,17 @@ export function param(name) {
 const mem = new Map();
 export const store = {
   get(key, fallback = null) {
+    if (mem.has(key)) return mem.get(key);                 // the browser did not take the last one
     try {
       const s = localStorage.getItem(key);
       return s == null ? fallback : JSON.parse(s);
     } catch {
-      return mem.has(key) ? mem.get(key) : fallback;
+      return fallback;
     }
   },
+  /** false: the browser did not take it (full, or blocked); it is kept until the page is closed. */
   set(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch { mem.set(key, value); }
+    try { localStorage.setItem(key, JSON.stringify(value)); mem.delete(key); return true; } catch { mem.set(key, value); return false; }
   },
   del(key) {
     try { localStorage.removeItem(key); } catch { /* ignore */ }
@@ -110,17 +112,24 @@ export function selectText(node) {
 }
 
 let toastTimer = 0;
-/** A short message at the bottom of the screen. */
-export function toast(msg, ms = 2600) {
+/** A short message at the bottom of the screen. act: { label, run, testid }, a button beside it (元に戻す); the message
+ *  then waits as long as the pointer or the focus is on it. */
+export function toast(msg, ms = 0, act = null) {
   let t = $(".toast");
   if (!t) {
     t = el("div", { class: "toast", role: "status", "aria-live": "polite" });
     document.body.append(t);
   }
-  t.textContent = msg;
+  const hide = () => { t.hidden = true; };
+  const wait = () => {
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (act && t.matches(":hover, :focus-within") ? wait() : hide()), ms || (act ? 8000 : 2600));
+  };
+  t.classList.toggle("has-act", !!act);
+  if (act) put(t, el("span", {}, msg), el("button", { class: "toast-act", type: "button", "data-testid": act.testid, onclick: () => { hide(); act.run(); } }, act.label));
+  else t.textContent = msg;
   t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+  wait();
 }
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));

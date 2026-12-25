@@ -1,10 +1,13 @@
 // 授業パック for teachers, in share.html (js/share.js loads this module only for packs):
 //   #exp=pack                  make a pack: its name, its steps (handed out already, or handed out with it), the
-//                              reaction paper
-//   #exp=pack&edit=<pack>      change one (its heading alone: on its page)
+//                              reaction paper. What is made is kept by itself as a draft (a plan, js/workspace.js);
+//                              &at=<week>: where it goes; &plan=<id>: one that was begun before
+//   #exp=pack&edit=<pack>      change one that is handed out (its heading alone: on its page)
 //   #exp=pack&again=<pack>     make a new one from the copy of an earlier one (js/kept.js): every step is handed out anew
-//   #open=<pack>               the pack: one student link and QR code, its steps and how many answered, the
-//                              reaction paper, the teacher URL (with every step's key after #: it never reaches a server)
+//                              (&view=qr with these: the last look before it is handed out)
+//   #open=<pack>               集計: its steps, how many answered, and the button that opens the next step
+//   #open=<pack>&view=qr       配布・QR: one student link and QR code, what students see, how long it is kept, the teacher
+//                              URL (with every step's key after #: it never reaches a server)
 //   #open=<step>&pack=<pack>   a step's results (js/share.js), under the pack's tabs (mountTabs)
 // A pack is a session with exp "pack" (js/lesson-pack.js); its steps keep their own codes, keys and results.
 // Between the steps there may be waiting pages (its waits): students see 「しばらくお待ちください」 until the teacher
@@ -12,19 +15,22 @@
 
 import { t, tIn, lang, plain, fmtDate } from "./i18n.js";
 import { el, put, copyable, toast } from "./util.js";
+import { sheet } from "./ui.js";
 import { api, DEMO, HOME, NO_ITEMS, SID_RE, mySessions, rememberSession, findSession, updateSession, forgetSession } from "./api.js";
 import { EXPERIMENTS, byId, loadSpec } from "./experiments.js";
 import { qrSvg } from "./qr.js";
 import { SITE_ROOT } from "../config.js";
 import { SURVEY, cleanForm, FormError } from "./survey/form.js";
-import { readLibrary } from "../survey/saved.js";
 import { readSets } from "../survey/sets.js";
 import { PACK, PACK_LIMITS, END, cleanRiape, riapeLink, readPrefill, gformUrl, stepKind, packConfig, line, waitPos, nextWait, readHandout } from "./lesson-pack.js";
 import { lessonUrl, markOf, endName } from "./lesson-bar.js";
 import { waitMark } from "./wait.js";
 import { prefillGuide, typedFor } from "./gform-guide.js";
-import { findKept, keepHandout } from "./kept.js";
+import { findKept, keepHandout, keptForm } from "./kept.js";
 import { keptList, keptDate, daysOf } from "./kept-list.js";
+import { newRow, pagesOf, rowWhere } from "./item-bar.js";
+import { madeWords, nameOf, readAll, subjectsOf, w as ws, whyNot } from "./place.js";
+import { PLANS_MAX, change, fileSlot, findPlan, findTopic, formNow, handedOut, placeAt, putPlan, removePlan, rowsOf } from "./workspace.js";
 import { addSurveyWords } from "./survey/words.js";
 
 addSurveyWords();            // "sv." words: a survey's name, and why its questions cannot be handed out
@@ -70,6 +76,8 @@ function nameIn(l, step, i) {
   if (stepKind(step) === "exp" && step.exp) return plain(tIn(l, `exp.${step.exp}.title`));
   return plain(tIn(l, "lesson.untitled", { n: i + 1 }));
 }
+/** The same on the teacher's pages: a survey step without a name is called by its own title, when this browser knows it. */
+const nameHere = (s, i) => (!s.title && s.exp === SURVEY && (keptForm(s.sid) || {}).title) || nameIn(lang(), s, i);
 
 /** The notice for Moodle and other course pages, in the pack's language. */
 function noticeOf(p, pack) {
@@ -130,14 +138,13 @@ export async function mountTabs(nav, p, sid, ctx) {
   return true;
 }
 function drawTabs(nav, p, key, sid, pack, ctx) {
-  const l = lang();
   put(nav,
     el("div", { class: "pack-tabs-row", role: "list" },
       el("a", { class: "pack-tab home", role: "listitem", href: "#open=" + p, "data-testid": "pack-tab-home" }, t("pack.tabs.home")),
       pack.steps.map((s, i) => el("a", {
         class: "pack-tab" + (s.sid === sid ? " here" : ""), role: "listitem", href: `#open=${s.sid}&pack=${p}`,
         "aria-current": s.sid === sid ? "page" : null, "data-testid": `pack-tab-${i + 1}`,
-      }, `${markOf(i)} ${nameIn(l, s, i)}`))),
+      }, `${markOf(i)} ${nameHere(s, i)}`))),
     goNode(p, key, pack, ctx, now => drawTabs(nav, p, key, sid, now, ctx)),
     el("p", { class: "hint", text: t("pack.tabs.note", { title: pack.title || plain(t("lesson.untitledPack")) }) }));
   nav.setAttribute("aria-label", plain(t("pack.tabs.label")));
@@ -149,28 +156,50 @@ function drawTabs(nav, p, key, sid, pack, ctx) {
 let shown = null;
 export function onLang() {
   if (!shown) return;
-  if (shown.kind === "pack") renderPack(shown.root, shown.p, shown.ctx);
+  if (shown.kind === "pack") drawPack(shown.root, shown.p, shown.ctx, shown.at);
   else drawNew(shown.root, shown.ctx);           // the form keeps what was typed (N)
 }
 
-export async function renderPack(root, p, ctx) {
-  shown = { kind: "pack", root, p, ctx };
+const EVERY = 10_000;                            // the numbers on the pack's page: asked for again while it is looked at
+
+/** at: "results" (集計) or "share" (配布・QR); end: with the question whether to delete it. */
+export async function renderPack(root, p, ctx, { at = "results", end = false } = {}) {
+  if (!root.hidden && shown && shown.turn && shown.p === p && !end) return shown.turn(at);        // the other page of the same pack
+  return drawPack(root, p, ctx, at, end);
+}
+
+async function drawPack(root, p, ctx, at, end = false) {
+  const here = shown = { kind: "pack", root, p, ctx, at, turn: null };
   const mine = findSession(p);
   if (!mine) { ctx.message(t("share.notMine", { code: p })); ctx.showOnly(""); return; }
+  let most = 0;                                  // answers to the step that most have answered
+  const drawBar = () => {
+    const row = rowWhere(r => r.sid === p && r.state === "live") || newRow({ kind: PACK, exp: PACK, state: "live", sid: p, title: (findSession(p) || {}).title || "" });
+    ctx.bar.draw({ row, view: here.at, to: pagesOf(row), ids: { edit: "pack-change" }, n: most, moved: drawBar });
+    document.title = plain(`${ws(here.at === "share" ? "share" : "bar.results")} ${p} | ${nameOf(row)}`);
+  };
+  here.turn = to => {
+    here.at = root.dataset.at = to;
+    scrollTo(0, 0);
+    drawBar();
+  };
   ctx.showOnly("pack");
   root.replaceChildren(el("p", { class: "status", text: t("lesson.loading") }));
+  here.turn(at);
   let r;
   try { r = await api.results(p, mine.key, NO_ITEMS); } catch (e) {
+    if (shown !== here) return;
     if (e.code === "bad_key" || e.code === "not_found") { forgetSession(p); ctx.message(t("share.gone")); ctx.showOnly(""); return; }
     ctx.message(ctx.errorText(e));
     root.replaceChildren();
     return;
   }
+  if (shown !== here) return;                    // another page was opened meanwhile
   let pack = packConfig(r.config);
   updateSession(p, { title: pack.title, expires_at: r.expires_at });
   for (const s of pack.steps) if (findSession(s.sid)) updateSession(s.sid, { pack: p });
   const url = lessonUrl(p), title = pack.title || plain(t("lesson.untitledPack"));
-  document.title = plain(`${t("pack.eyebrow")} ${p} | ${title}`);
+  drawBar();
 
   const urlNode = el("p", { class: "url", "data-testid": "pack-url", text: url });
   const notice = copyable(el("pre", { class: "notice" }), noticeOf(p, pack));
@@ -181,7 +210,7 @@ export async function renderPack(root, p, ctx) {
     return el("li", { class: "pack-row" },
       el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
       el("span", { class: "stack tight pack-row-text" },
-        el("span", { class: "lesson-step-name ugc", text: nameIn(lang(), s, i) }),
+        el("span", { class: "lesson-step-name ugc", text: nameHere(s, i) }),
         el("span", { class: "muted small pack-row-line" }, el("span", {}, `${kindWord(s.exp)} · ${t("home.code")} ${s.sid}`), count)),
       m ? el("a", { class: "btn tint", href: `#open=${s.sid}&pack=${p}`, "data-testid": `pack-open-${i + 1}` }, t("pack.openResults"))
         : el("span", { class: "hint pack-nokey", text: t("pack.noKey") }));
@@ -210,20 +239,30 @@ export async function renderPack(root, p, ctx) {
   };
   drawRows();
   const keptNote = el("p", { class: "hint", "data-testid": "pack-kept" });
-  const loadCounts = async () => {
-    const forms = new Map();
+  /** How many have answered each step; the first time with the questions of the surveys, for the copy. */
+  const loadCounts = async forms => {
+    let top = 0;
     await Promise.all(pack.steps.map(async s => {
       const m = findSession(s.sid), node = counts.get(s.sid);
       if (!m || !node) return;
       try {
-        const x = await api.results(s.sid, m.key, NO_ITEMS, s.exp === SURVEY);
-        if (x.form) forms.set(s.sid, x.form);
-        node.textContent = `${t("pack.count", { n: x.devices })} · ${t(x.open ? "share.isOpen" : "share.isClosed")}`;
-        updateSession(s.sid, { n: x.devices, expires_at: x.expires_at });
+        const x = await api.results(s.sid, m.key, NO_ITEMS, !!forms && s.exp === SURVEY);
+        if (forms && x.form) forms.set(s.sid, x.form);
+        top = Math.max(top, x.devices);
+        const text = `${t("pack.count", { n: x.devices })} · ${t(x.open ? "share.isOpen" : "share.isClosed")}`;
+        if (node.textContent !== text) node.textContent = text;
+        updateSession(s.sid, { n: x.devices, expires_at: x.expires_at, closed: x.open ? 0 : 1 });
       } catch (e) {
-        node.textContent = e.code === "not_found" ? t("pack.stepGone") : "";
+        if (e.code === "not_found") node.textContent = t("pack.stepGone");
       }
     }));
+    if (shown !== here || root.hidden) return;
+    most = Math.max(most, top);
+    ctx.bar.count(most);
+  };
+  const keepCopy = async () => {
+    const forms = new Map();
+    await loadCounts(forms);
     // The copy for another year, with the questions as they are now
     const ok = keepHandout({ sid: p, exp: PACK, title: pack.title, lang: pack.lang, days: daysOf(mine, r.expires_at), at: mine.created_at,
       pack: { ...pack, steps: pack.steps.map(s => ({ ...s, form: forms.get(s.sid) })) } });
@@ -231,7 +270,13 @@ export async function renderPack(root, p, ctx) {
     keptNote.textContent = !kept ? t("pack.kept.no")
       : without.length ? t("pack.kept.part", { names: without.map(s => { const i = pack.steps.findIndex(x => x.sid === s.sid); return `${markOf(i)} ${nameIn(lang(), s, i)}`; }).join(t("pack.sep")) })
       : t("pack.kept.yes");
+    if (shown === here) drawBar();                                    // with the names of its steps now
   };
+  const again = () => setTimeout(async () => {
+    if (shown !== here || root.hidden) return;                        // another page is open
+    if (!document.hidden) await loadCounts();
+    again();
+  }, EVERY);
   const riapeText = () => {
     const r = pack.riape;
     if (r.mode === "gform") return t(r.entries.length === 1 && r.entries[0].what === "all" ? "pack.riapeGformAll" : "pack.riapeGformSplit");
@@ -246,7 +291,7 @@ export async function renderPack(root, p, ctx) {
         forgetSession(p);
         for (const s of pack.steps) if (findSession(s.sid)) updateSession(s.sid, { pack: "" });
         toast(t("pack.deleted"));
-        location.href = HOME;
+        location.href = HOME + "#my";
       } catch (e) { toast(ctx.errorText(e)); }
     } }, t("pack.delete")),
     el("button", { class: "btn", type: "button", onclick: () => { confirmBox.hidden = true; } }, t("share.cancel")));
@@ -266,7 +311,7 @@ export async function renderPack(root, p, ctx) {
         const u = await api.update(p, mine.key, { config: { title: line(box.value, PACK_LIMITS.title), lang: pack.lang } });
         updateSession(p, { title: u.config.title });
         toast(t("pack.titleSaved"));
-        renderPack(root, p, ctx);
+        drawPack(root, p, ctx, here.at);
       } catch (e) { toast(ctx.errorText(e)); save.disabled = false; }
     } },
       el("label", { class: "field" }, el("span", { text: t("pack.nameLabel") }), box),
@@ -276,70 +321,82 @@ export async function renderPack(root, p, ctx) {
     box.select();
   } }, t(pack.title ? "pack.titleEdit" : "pack.titleAdd"));
 
-  root.replaceChildren(
-    el("div", { class: "live-head" },
+  /** 30 more days: for the pack and for the answers of its steps, as far as their keys are here (never fewer than now). */
+  const extend = async () => {
+    const until = Date.now() + 30 * 86_400_000;
+    try {
+      const u = await api.update(p, mine.key, { days: 30 });
+      updateSession(p, { expires_at: u.expires_at });
+      for (const m of pack.steps.map(s => findSession(s.sid))) {
+        if (!m || m.expires_at >= until) continue;
+        try { updateSession(m.sid, { expires_at: (await api.update(m.sid, m.key, { days: 30 })).expires_at }); } catch (e) { if (e.code !== "not_found") throw e; }
+      }
+      toast(t("share.extended"));
+      drawPack(root, p, ctx, here.at);
+    } catch (e) { toast(ctx.errorText(e)); }
+  };
+  const qr = el("div", { class: "qr", "data-testid": "pack-qr" });
+  qr.innerHTML = qrSvg(url, { label: plain(t("share.qrLabel")) });
+  const about = el("details", { class: "more", open: end, "data-testid": "pack-about" },
+    el("summary", { text: t("pack.about") }),
+    el("div", { class: "stack" },
       el("div", { class: "stack tight" },
-        el("p", { class: "eyebrow" }, t("pack.liveEyebrow"), " · ", t("home.code"), " ", el("span", { class: "code", "data-testid": "pack-code", text: p })),
-        el("div", { class: "row pack-title-row" }, el("h1", { class: "ugc", text: title }), titleBtn),
-        pack.title ? null : el("p", { class: "hint", text: t("pack.titleNone") }),
-        titleBox),
-      el("div", { class: "row" },
-        el("a", { class: "btn soft", href: url, target: "_blank", rel: "noopener" }, t("pack.studentView")),
-        el("a", { class: "btn soft", href: `#exp=pack&edit=${p}`, "data-testid": "pack-change" }, t("pack.change")))),
-    el("div", { class: "share-grid" },
-      el("section", { class: "card share-card qr-card", "aria-labelledby": "packQrHead" },
-        el("h2", { id: "packQrHead", class: "h-sm", text: t("share.qrHead") }),
-        el("div", { class: "qr-row" },
-          (() => { const q = el("div", { class: "qr", "data-testid": "pack-qr" }); q.innerHTML = qrSvg(url, { label: plain(t("share.qrLabel")) }); return q; })(),
-          el("div", { class: "stack tight" },
-            el("p", { class: "hint", text: t("share.scan") }),
-            el("p", { class: "code-line" }, t("home.code"), " ", el("span", { class: "code", text: p })),
-            el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", onclick: () => ctx.openBig(url, title, p, null) }, t("share.big")))))),
-      el("section", { class: "card share-card link-card", "aria-labelledby": "packLinkHead" },
-        el("h2", { id: "packLinkHead", class: "h-sm", text: t("share.linkHead") }),
-        urlNode,
-        el("div", { class: "row" },
-          el("button", { class: "btn primary", type: "button", "data-testid": "pack-copy-link", onclick: () => ctx.copyFrom(urlNode) }, t("share.copyLink")),
-          el("button", { class: "btn", type: "button", onclick: () => ctx.copyFrom(notice) }, t("share.copyNotice"))),
-        el("p", { class: "hint", text: t("pack.linkNote") }),
-        el("details", { class: "more" }, el("summary", { text: t("share.noticeShow") }), notice),
-        el("div", { class: "admin-box" },
-          el("div", { class: "row" }, el("button", { class: "btn", type: "button", "data-testid": "pack-copy-admin", onclick: async () => {
-            adminNode.textContent = packAdminUrl(p, mine.key, pack.steps);
-            adminNode.hidden = false;
-            await ctx.copyFrom(adminNode);
-          } }, t("share.copyAdmin"))),
-          el("p", { class: "hint", text: t("pack.adminNote") }),
-          adminNode))),
-    el("section", { class: "card", "aria-labelledby": "packStepsHead" },
+        el("p", { class: "hint", text: t("pack.adminNote") }),
+        el("div", { class: "row" }, el("button", { class: "btn", type: "button", "data-testid": "pack-copy-admin", onclick: async () => {
+          adminNode.textContent = packAdminUrl(p, mine.key, pack.steps);
+          adminNode.hidden = false;
+          await ctx.copyFrom(adminNode);
+        } }, t("share.copyAdmin"))),
+        adminNode),
+      el("div", { class: "stack tight admin-box" },
+        el("p", { class: "hint", text: t("pack.again.note") }),
+        el("div", { class: "row" }, el("a", { class: "btn", href: `#exp=pack&again=${p}`, "data-testid": "pack-again" }, ws("again"))), keptNote),
+      el("div", { class: "stack tight admin-box" },
+        el("p", { class: "hint", text: t("pack.deleteNote") }),
+        el("div", { class: "row" }, el("button", { class: "btn danger", type: "button", onclick: () => { confirmBox.hidden = false; } }, t("pack.delete"))),
+        confirmBox)));
+
+  root.replaceChildren(
+    // 配布・QR
+    el("section", { class: "card qr-big v-share", "aria-labelledby": "packQrHead" }, qr,
+      el("div", { class: "stack qr-ways" },
+        el("div", { class: "stack tight" },
+          el("h2", { id: "packQrHead", class: "h-sm", text: t("share.qrHead") }),
+          el("p", { class: "code-line" }, t("home.code"), " ", el("span", { class: "code", "data-testid": "pack-code", text: p })),
+          el("p", { class: "hint", text: t("share.scan") }),
+          el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", onclick: () => ctx.openBig(url, title, p, null) }, t("share.big")))),
+        el("div", { class: "stack tight" },
+          el("h2", { class: "h-sm", text: t("share.linkHead") }),
+          urlNode,
+          el("div", { class: "row" },
+            el("button", { class: "btn tint", type: "button", "data-testid": "pack-copy-link", onclick: () => ctx.copyFrom(urlNode) }, t("share.copyLink")),
+            el("button", { class: "btn", type: "button", onclick: () => ctx.copyFrom(notice) }, t("share.copyNotice"))),
+          el("p", { class: "hint", text: t("pack.linkNote") }),
+          el("details", { class: "more" }, el("summary", { text: t("share.noticeShow") }), notice)))),
+    el("section", { class: "card v-share", "aria-labelledby": "packStudentHead" },
+      el("div", { class: "row between" },
+        el("h2", { id: "packStudentHead", class: "h-sm", text: t("pack.studentHead") }),
+        el("a", { class: "btn", href: url, target: "_blank", rel: "noopener" }, t("pack.studentView"))),
+      el("div", { class: "row pack-title-row" }, el("p", {}, t("pack.headingIs"), el("b", { class: "ugc", text: pack.title || plain(t("pack.headingNone")) })), titleBtn),
+      pack.title ? null : el("p", { class: "hint", text: t("pack.titleNone") }),
+      titleBox,
+      el("p", {}, t("pack.riapeIs"), el("span", { "data-testid": "pack-riape", text: riapeText() })),
+      el("p", { class: "muted", text: t("pack.includeIs", { how: plain(t("pack.include." + pack.riape.includeSurvey)) }) })),
+    el("section", { class: "card v-share", "aria-labelledby": "packTermHead" },
+      el("h2", { id: "packTermHead", class: "h-sm", text: t("share.term") }),
+      el("p", { text: t("pack.expiry", { date: fmtDate(r.expires_at, { year: "numeric", month: "short", day: "numeric" }) }) }),
+      el("div", { class: "row" }, el("button", { class: "btn", type: "button", onclick: extend }, t("share.extend"))),
+      about),
+    // 集計
+    el("section", { class: "card v-results", "aria-labelledby": "packStepsHead" },
       el("div", { class: "row between" },
         el("h2", { id: "packStepsHead", class: "h-md", text: t("pack.stepsHead") }),
-        el("button", { class: "btn", type: "button", onclick: loadCounts }, t("pack.refresh"))),
+        el("button", { class: "btn", type: "button", onclick: () => loadCounts() }, t("pack.refresh"))),
       pack.waits ? el("p", { class: "hint", text: t("pack.wait.liveNote") }) : null,
-      rowsBox),
-    el("section", { class: "card", "aria-labelledby": "packRiapeHead" },
-      el("h2", { id: "packRiapeHead", class: "h-sm", text: t("pack.riapeHead") }),
-      el("p", { "data-testid": "pack-riape", text: riapeText() }),
-      el("p", { class: "muted", text: t("pack.includeIs", { how: plain(t("pack.include." + pack.riape.includeSurvey)) }) })),
-    el("details", { class: "more card" },
-      el("summary", { text: t("pack.about") }),
-      el("div", { class: "stack" },
-        el("p", { text: t("share.expiry", { date: fmtDate(r.expires_at, { year: "numeric", month: "short", day: "numeric" }) }) }),
-        el("div", { class: "row" }, el("button", { class: "btn", type: "button", onclick: async () => {
-          try {
-            const u = await api.update(p, mine.key, { days: 30 });
-            updateSession(p, { expires_at: u.expires_at });
-            toast(t("share.extended"));
-            renderPack(root, p, ctx);
-          } catch (e) { toast(ctx.errorText(e)); }
-        } }, t("share.extend"))),
-        el("div", { class: "stack tight" },
-          el("div", { class: "row" }, el("a", { class: "btn", href: `#exp=pack&again=${p}`, "data-testid": "pack-again" }, t("kept.again"))),
-          el("p", { class: "hint", text: t("pack.again.note") }), keptNote),
-        el("div", { class: "row" }, el("button", { class: "btn danger", type: "button", onclick: () => { confirmBox.hidden = false; } }, t("pack.delete"))),
-        el("p", { class: "hint", text: t("pack.deleteNote") }),
-        confirmBox)));
-  loadCounts();
+      rowsBox));
+  if (end) { confirmBox.hidden = false; confirmBox.scrollIntoView({ block: "center" }); }
+  keepCopy();
+  again();
 }
 
 // ---------------------------------------------------------------- making or changing a pack
@@ -348,9 +405,14 @@ const N = {};
 function freshState() {
   Object.assign(N, {
     edit: "", key: "", title: "", lang: lang(), days: 30,
+    view: "edit",           // or "share": the last look before it is handed out
+    plan: "", kept: "",     // the draft it is kept as (js/workspace.js), and what of it was kept last: signature()
+    at: "", place: null,    // the week it is for: as the address says, and once it is known
+    from: "", done: false, failed: "",          // the earlier pack it was filled in from; handed out; why it is not kept
     again: null,            // made from a copy: { title, date, missing: [names of steps that are not in it] }
     base: null,             // the list of copies to start from (js/kept-list.js)
-    steps: [],              // { src: "mine" | "exp" | "survey", sid?, exp, form?, title, label, wait?: { note, open } }
+    steps: [],              // { src: "mine" | "exp" | "survey", sid?, exp, fid?, form?, title, label, wait?: { note, open } }
+                            // fid: the saved survey it is, which may change until the pack is handed out
     endWait: null,          // the waiting page before the end: { note, open }, or null (as a step's wait)
     picking: "",            // the list open under the steps: "" | "mine" | "exp" | "survey" | "paste"
     paste: "", pasteMsg: null,          // what was pasted to add a handout of another browser, and what came of it
@@ -376,7 +438,7 @@ async function sampleOf(exp) {
   return samples.get(exp);
 }
 
-const defaultName = s => (s.exp === SURVEY ? (s.form && s.form.title) || s.label || "" : plain(t(`exp.${s.exp}.title`)));
+const defaultName = s => (s.exp === SURVEY ? ((s.form || (s.sid && keptForm(s.sid)) || {}).title) || s.label || "" : plain(t(`exp.${s.exp}.title`)));
 
 /** The reaction paper as set in the form: { riape } or { error }. */
 function riapeOf() {
@@ -395,19 +457,84 @@ function riapeOf() {
   return { riape: { mode: "none", includeSurvey: r.includeSurvey } };
 }
 
-/** The reaction paper of a pack, into the form. */
+/** The reaction paper of a pack, into the form; of a draft, its link may not be complete yet ({ prefill } or url). */
 function setRiape(rp) {
+  if (!rp) return;
   N.riape.mode = rp.mode;
   N.riape.includeSurvey = rp.includeSurvey;
-  if (rp.mode === "gform") {
+  if (rp.mode === "gform" && rp.form) {
     N.riape.form = rp.form;
     // The link as a teacher makes it, with the words of the guide typed into its fields
     N.riape.entries = rp.entries.map(e => ({ entry: e.entry, value: typedFor(e.what), what: e.what }));
     N.riape.prefill = gformUrl(rp.form, rp.entries.map(e => ({ entry: e.entry, text: typedFor(e.what) })));
     N.guide = { split: !rp.entries.some(e => e.what === "all"), open: false };
-  }
-  if (rp.mode === "page") N.riape.url = rp.url;
+  } else if (rp.prefill) typeLink(rp.prefill);
+  if (rp.mode === "page") N.riape.url = rp.url || "";
 }
+/** The form's link as typed: the form and its fields, as far as they can be read. */
+function typeLink(text) {
+  const g = text.trim() ? readPrefill(text) : null, ok = g && !g.error;
+  Object.assign(N.riape, { prefill: text, form: ok ? g.form : "", entries: ok ? g.entries : [] });
+}
+
+// ---- a new pack is a draft from its first word on: kept by itself, listed in 授業・マイ教材, and gone when it is handed out
+
+/** All of the form that a draft keeps. */
+const setNow = () => ({ lang: N.lang, days: N.days, endWait: N.endWait,
+  riape: riapeOf().riape || { mode: N.riape.mode, includeSurvey: N.riape.includeSurvey, prefill: N.riape.prefill, url: N.riape.url },
+  steps: N.steps.map(({ src, sid, exp, fid, form, title, label, wait }) => ({ src, sid, exp, fid, form, title, label, wait })) });
+const signature = () => JSON.stringify([line(N.title, PACK_LIMITS.title), setNow()]);
+const isChanged = () => !N.done && signature() !== N.kept;
+
+/** The form filled in from a draft: its saved surveys as they are now. */
+function fillPlan({ title, set }, d) {
+  const wait = v => (v && typeof v === "object" ? { note: line(v.note, PACK_LIMITS.note), open: !!v.open } : null);
+  Object.assign(N, { title, lang: set.lang === "en" || set.lang === "ja" ? set.lang : lang(), days: Number(set.days) || 30, endWait: wait(set.endWait) });
+  for (const s of (Array.isArray(set.steps) ? set.steps : []).filter(Boolean)) {
+    const x = { src: s.src, exp: s.exp, title: line(s.title, PACK_LIMITS.stepTitle), wait: wait(s.wait) }, form = formNow(d, s.fid) || s.form;
+    if (s.src === "mine" ? SID_RE.test(s.sid) : s.src === "survey" ? form : byId(s.exp) && byId(s.exp).collect) {
+      N.steps.push({ ...x, ...(s.src === "mine" ? { sid: s.sid, label: line(s.label, PACK_LIMITS.title) } : s.src === "survey" ? { form, fid: formNow(d, s.fid) ? s.fid : "" } : {}) });
+    }
+  }
+  setRiape(set.riape);
+}
+
+let planTimer = 0;
+const touched = () => { clearTimeout(planTimer); if (!N.edit) planTimer = setTimeout(keepPlan, 500); };
+function keepPlan() {
+  clearTimeout(planTimer);
+  if (!shown || shown.kind !== "new" || shown.root.hidden || N.edit || N.busy || !isChanged()) return;
+  const now = signature(), blank = !line(N.title, PACK_LIMITS.title) && !N.steps.length && !N.endWait && N.riape.mode === "none";
+  if (blank && !N.plan) return;
+  const r = change(d => {
+    if (blank) { removePlan(d.ws, N.plan); return { id: "", place: N.place }; }
+    const place = findPlan(d.ws, N.plan) ? null : N.place || placeAt(d, N.at, madeWords());
+    const p = putPlan(d.ws, { id: N.plan, kind: PACK, exp: PACK, title: line(N.title, PACK_LIMITS.title), set: setNow(), place });
+    return p ? { id: p.id, place: place || N.place } : { ok: false, code: "full", max: PLANS_MAX };
+  });
+  N.failed = r.ok ? "" : whyNot(r);
+  if (r.ok) Object.assign(N, { plan: r.value.id, place: r.value.place, kept: now });
+  setAddress();
+  if (shown.draw) shown.draw();
+}
+/** The address of the draft: it opens again after a reload, or from the browser's history. */
+function setAddress() {
+  const at = N.plan ? `#exp=${PACK}&plan=${N.plan}` : location.hash.replace(/&(plan|view)=[^&]*/g, "");
+  history.replaceState(null, "", location.pathname + location.search + at + (N.view === "share" ? "&view=qr" : ""));
+}
+addEventListener("pagehide", keepPlan);
+addEventListener("beforeunload", e => { if (shown && shown.kind === "new" && !shown.root.hidden && N.edit && isChanged()) e.preventDefault(); });
+// Back from the editor, with the page as it was left: the questions may have changed there
+addEventListener("pageshow", e => {
+  if (!e.persisted || !shown || shown.kind !== "new" || shown.root.hidden || N.edit) return;
+  const d = readAll();
+  for (const s of N.steps) if (s.fid) s.form = formNow(d, s.fid) || s.form;
+  drawNew(shown.root, shown.ctx);
+});
+
+/** What the form is about, as a row of 授業・マイ教材: the pack that is handed out, its draft, or the earlier pack. */
+const formRow = () => (N.edit && rowWhere(r => r.sid === N.edit && r.state === "live")) || (N.plan && rowWhere(r => r.plan === N.plan)) || (N.from && rowWhere(r => r.state === "past" && r.keys.includes("s:" + N.from)))
+  || newRow({ kind: PACK, exp: PACK, title: line(N.title, PACK_LIMITS.title), ...(N.edit ? { state: "live", sid: N.edit } : {}), ...N.place });
 
 /** The form filled in from the copy of an earlier pack: all its steps are new handouts, its waiting pages closed. */
 function fillAgain(kept) {
@@ -426,18 +553,28 @@ function fillAgain(kept) {
   setRiape(pk.riape);
 }
 
-export async function renderNew(root, ctx, editCode = "", againCode = "") {
-  shown = { kind: "new", root, ctx };
+export async function renderNew(root, ctx, { edit: editCode = "", again: againCode = "", plan = "", at = "", view = "" } = {}) {
+  const here = shown = { kind: "new", root, ctx, draw: null };
   freshState();
   ctx.showOnly("pack");
-  const kept = againCode && !editCode ? findKept(againCode) : null;
-  if (kept && kept.pack) fillAgain(kept);
+  const d = readAll(), chosen = editCode ? null : findPlan(d.ws, plan), kept = againCode && !editCode && !chosen ? findKept(againCode) : null;
+  Object.assign(N, { at, place: placeAt(d, at, madeWords(), false), view: view === "share" && !editCode ? "share" : "edit" });
+  if (chosen && chosen.exp === PACK) {
+    N.plan = plan;
+    fillPlan(chosen, d);
+  } else if (kept && kept.pack) {
+    const was = rowsOf(d).find(r => r.keys.includes("s:" + againCode));
+    fillAgain(kept);
+    N.from = againCode;
+    N.place ||= was ? { subject: was.subject, topic: was.topic } : null;
+  }
   if (editCode) {
     const mine = findSession(editCode);
     if (!mine) { ctx.message(t("share.notMine", { code: editCode })); ctx.showOnly(""); return; }
     root.replaceChildren(el("p", { class: "status", text: t("lesson.loading") }));
     try {
       const r = await api.results(editCode, mine.key, NO_ITEMS);
+      if (shown !== here) return;
       const pack = packConfig(r.config);
       Object.assign(N, { edit: editCode, key: mine.key, title: pack.title, lang: pack.lang });
       const waitAt = before => { const w = (pack.waits || []).find(x => x.before === before); return w ? { note: w.note, open: w.open } : null; };
@@ -450,12 +587,13 @@ export async function renderNew(root, ctx, editCode = "", againCode = "") {
       return;
     }
   }
-  ctx.message(againCode && !N.again ? t("pack.again.none") : "");
+  N.kept = signature();
+  ctx.message(againCode && !editCode && !N.again && !N.plan ? t("pack.again.none") : "");
   drawNew(root, ctx);
 }
 
 function drawNew(root, ctx) {
-  document.title = plain(`${t(N.edit ? "pack.editTitle" : "pack.newTitle")} | ${t("site.name")}`);
+  root.dataset.at = N.view;
   const stepsBox = el("div", { class: "stack" });
   const pickBox = el("div", { class: "pack-pick", hidden: true });
   const riapeBox = el("div", { class: "stack" });
@@ -463,7 +601,34 @@ function drawNew(root, ctx) {
   const msg = el("p", { class: "err-text", role: "alert", hidden: true, "data-testid": "pack-msg" });
   const go = el("button", { class: "btn primary big", type: "button", "data-testid": "pack-publish" }, t(N.edit ? "pack.save" : "pack.publish"));
 
-  const say = text => { msg.hidden = !text; msg.textContent = text || ""; };
+  const say = text => { msg.hidden = !text; msg.textContent = text || ""; if (text) msg.scrollIntoView({ block: "center" }); };
+
+  // ---- the bar above it: 編集 (the form) and 配布・QR (the last look before handing out) are both on this page
+  const turn = view => {
+    N.view = root.dataset.at = view;
+    keepPlan();
+    setAddress();
+    scrollTo(0, 0);
+    drawTop();
+  };
+  /** To another page of a pack that is handed out: what is not applied yet is asked about first. */
+  const leave = to => {
+    if (!isChanged()) { location.href = to; return; }
+    sheet({ title: t("pack.leave"), lead: t("pack.leaveLead"), testid: "pack-leave", acts: [
+      { label: t("pack.leaveStay") },
+      { label: t("pack.leaveDrop"), testid: "pack-leave-drop", run: () => { N.done = true; location.href = to; return true; } },
+      { label: t("pack.save"), kind: "primary", testid: "pack-leave-save", run: () => { publish(ctx, { go, say }, to); return true; } }] });
+  };
+  const drawTop = () => {
+    const row = formRow(), pages = pagesOf(row);
+    ctx.bar.draw({ row, view: N.view, moved: at => { N.place = at; drawTop(); },
+      to: N.edit ? { edit: pages.edit, share: () => leave(pages.share), results: () => leave(pages.results) } : { edit: () => turn("edit"), share: () => turn("share"), results: "" } });
+    document.title = plain(`${ws(N.view === "share" ? "share" : "edit")} | ${nameOf(row)}`);
+    bandText.replaceChildren(N.failed ? `${N.failed} ${ws("band.notKept")}` : ws(N.edit ? "band.livePack" : "band.draft"));
+    band.classList.toggle("bad", !!N.failed);
+  };
+  const bandText = el("p"), band = el("div", { class: "band v-edit" + (N.edit ? " live" : ""), "data-testid": "pack-band" }, bandText,
+    el("button", { class: "btn tint", type: "button", "data-testid": N.edit ? "pack-apply" : "pack-forward", onclick: () => (N.edit ? publish(ctx, { go, say }) : turn("share")) }, t(N.edit ? "pack.save" : "pack.forward")));
 
   // ---- the steps, and the waiting pages between them
   const endWord = () => plain(t(N.riape.mode !== "none" ? "lesson.end.riape" : "lesson.end.plain"));
@@ -474,17 +639,24 @@ function drawNew(root, ctx) {
     const set = (v, focus) => {
       if (isEnd) N.endWait = v; else N.steps[i].wait = v;
       drawSteps();
+      touched();
       stepsBox.querySelector(`[data-testid="${focus}-${id}"]`)?.focus();
     };
     if (!w) return el("li", { class: "pack-gap" }, el("button", { type: "button", class: "btn pill", "aria-label": plain(t("pack.wait.addOf", { name })), title: plain(t("pack.wait.addOf", { name })),
       "data-testid": `pack-wait-add-${id}`, onclick: () => set({ note: "", open: false }, "pack-wait-note") }, t("pack.wait.add")));
     const note = el("input", { type: "text", class: "pack-name", maxlength: String(PACK_LIMITS.note), value: w.note, placeholder: t("pack.wait.notePh"),
       "aria-label": plain(t("pack.wait.noteOf", { name })), "data-testid": `pack-wait-note-${id}` });
-    note.addEventListener("input", () => { w.note = note.value; });
+    note.addEventListener("input", () => { w.note = note.value; touched(); });
     return el("li", { class: "pack-wait", "data-testid": `pack-wait-${id}` },
       waitMark(),
       el("span", { class: "stack tight pack-row-text" }, el("b", { text: t("pack.wait.before", { name }) }), note),
       iconBtn("x", plain(t("pack.wait.removeOf", { name })), () => set(null, "pack-wait-add"), { testid: `pack-wait-${id}-remove` }));
+  };
+  /** ［質問を編集］ of a survey among the steps: its own page. */
+  const questionsOf = (s, i) => {
+    const to = s.exp !== SURVEY ? "" : s.src === "mine" ? findSession(s.sid) && `live=${s.sid}` : s.fid && `saved=${s.fid}`;
+    return to ? el("a", { class: "btn pill pack-questions", href: new URL(`survey/edit.html#${to}`, SITE_ROOT).href, target: N.edit ? "_blank" : null, rel: N.edit ? "noopener" : null,
+      "aria-label": plain(t("pack.questionsOf", { n: i + 1 })), "data-testid": `pack-step-${i + 1}-questions` }, t("pack.questions")) : null;
   };
   const drawSteps = () => {
     const n = N.steps.length;
@@ -497,7 +669,8 @@ function drawNew(root, ctx) {
           el("span", { class: "lesson-mark", "aria-hidden": "true", text: markOf(i) }),
           el("span", { class: "stack tight pack-row-text" },
             el("span", { class: "row tight-row" }, el("span", { class: "tag", text: kindWord(s.exp) }),
-              el("span", { class: "muted small", text: s.src !== "mine" ? t("pack.src.new") : t(findSession(s.sid) ? "pack.src.mine" : "pack.src.noKey", { code: s.sid }) })),
+              el("span", { class: "muted small", text: s.src !== "mine" ? t("pack.src.new") : t(findSession(s.sid) ? "pack.src.mine" : "pack.src.noKey", { code: s.sid }) }),
+              questionsOf(s, i)),
             name),
           el("span", { class: "row pack-acts" },
             iconBtn("up", plain(t("pack.up", { n: i + 1 })), () => move(i, -1), { disabled: i === 0 }),
@@ -592,34 +765,50 @@ function drawNew(root, ctx) {
         pasteForm());
       return;
     }
-    const used = new Set(N.steps.map(s => s.sid).filter(Boolean));
+    const used = new Set(N.steps.map(s => s.sid).filter(Boolean)), head = text => el("li", { class: "pack-pick-head", text });
+    // What is in the same week comes first: it is most likely what the pack is made of
+    const d = readAll(), week = formRow().topic, weekName = week ? findTopic(d.ws, week).name : "", inWeek = key => !!week && (d.ws.place[key] || {}).topic === week;
+    const sorted = (list, keyOf, row, rest) => {
+      const first = list.filter(x => inWeek(keyOf(x))), others = list.filter(x => !inWeek(keyOf(x)));
+      return first.length ? [head(t("pack.pick.week", { name: weekName })), ...first.map(row), ...(others.length ? [head(rest)] : []), ...others.map(row)] : list.map(row);
+    };
     let note = "", items = [];
     if (N.picking === "mine") {
       note = t("pack.pick.mineNote");
-      items = mySessions().filter(m => m.exp !== PACK && !used.has(m.sid) && (m.exp === SURVEY || (byId(m.exp) && byId(m.exp).collect)))
-        .map(m => pickRow(m.title || plain(t(`exp.${m.exp}.title`)), `${kindWord(m.exp)} · ${t("home.code")} ${m.sid}`, () => {
+      items = sorted(mySessions().filter(m => m.exp !== PACK && !used.has(m.sid) && (m.exp === SURVEY || (byId(m.exp) && byId(m.exp).collect))), m => "s:" + m.sid,
+        m => pickRow(m.title || plain(t(`exp.${m.exp}.title`)), `${kindWord(m.exp)} · ${t("home.code")} ${m.sid}`, () => {
           const step = { src: "mine", sid: m.sid, exp: m.exp, title: "", label: m.title || "" };
           add(step);
           if (m.exp === SURVEY) nameStep(step);
-        }, `pack-pick-${m.sid}`));
+        }, `pack-pick-${m.sid}`), t("pack.pick.others"));
       if (!items.length) items = [el("li", { class: "muted", text: t("pack.pick.mineNone") })];
     } else if (N.picking === "exp") {
       note = t("pack.pick.newNote");
-      items = EXPERIMENTS.filter(x => x.collect && (x.ready || DEMO))
-        .map(x => pickRow(plain(t(`exp.${x.id}.title`)), t("home.minutes", { n: x.minutes }), () => add({ src: "exp", exp: x.id, title: "" }), `pack-pick-exp-${x.id}`));
+      const chosen = new Map(d.ws.plans.filter(p => p.kind === "exp").map(p => [p.exp, p])), key = x => { const p = d.ws.plans.find(q => q.kind === "exp" && q.exp === x.id && inWeek("p:" + q.id)) || chosen.get(x.id); return p ? "p:" + p.id : ""; };
+      items = sorted(EXPERIMENTS.filter(x => x.collect && (x.ready || DEMO)), key,
+        x => pickRow(plain(t(`exp.${x.id}.title`)), t("home.minutes", { n: x.minutes }), () => add({ src: "exp", exp: x.id, title: "" }), `pack-pick-exp-${x.id}`), t("pack.pick.others"));
     } else {
-      note = t("pack.pick.newNote");
-      let lib = null, sets = [];
-      try { lib = readLibrary(localStorage); } catch { lib = null; }
+      note = t("pack.pick.surveyNote");
+      let sets = [];
       try { sets = readSets(localStorage); } catch { sets = []; }
-      const groups = [];
-      for (const sub of lib ? lib.subjects : []) {
-        const list = lib.surveys.filter(e => e.subject === sub.id);
-        if (list.length) groups.push([t("pack.pick.saved", { name: sub.name }), list.map(e => ({ title: e.title || (e.form && e.form.title) || "", form: e.form }))]);
+      const named = (e, form) => e.title || (form && form.title) || "", groups = [], taken = new Set(N.steps.map(s => s.fid).filter(Boolean));
+      const saved = d.lib.surveys.filter(e => e.form && !taken.has(e.id)).map(e => { const form = formNow(d, e.id) || e.form; return { fid: e.id, subject: e.subject, title: named(e, form), form, week: inWeek("f:" + e.id) }; });
+      // The one that is only in the editor gets an entry of its own when it is added
+      const open = rowWhere(r => r.key === "d:"), slot = open ? { fid: "", title: open.title, form: d.draft.form, week: !!week && open.topic === week } : null;
+      const first = [...(slot && slot.week ? [slot] : []), ...saved.filter(x => x.week)];
+      if (first.length) groups.push([t("pack.pick.week", { name: weekName }), first]);
+      if (slot && !slot.week) groups.push([t("pack.pick.open"), [slot]]);
+      for (const sub of d.lib.subjects) {
+        const list = saved.filter(x => x.subject === sub.id && !x.week);
+        if (list.length) groups.push([t("pack.pick.saved", { name: subjectsOf(d.lib).includes(sub) ? sub.name : plain(ws("unfiled")) }), list]);
       }
       for (const set of sets) if (set.templates.length) groups.push([t("pack.pick.set", { name: set.name }), set.templates.map(x => ({ title: x.name || (x.form && x.form.title) || "", form: x.form }))]);
-      items = groups.flatMap(([head, list], g) => [el("li", { class: "pack-pick-head", text: head }),
-        ...list.map((x, i) => pickRow(x.title || plain(t("sv.name")), "", () => add({ src: "survey", exp: SURVEY, form: x.form, title: line(x.title || (x.form && x.form.title) || "", PACK_LIMITS.stepTitle) }), `pack-pick-survey-${g + 1}-${i + 1}`))]);
+      const addSurvey = x => {
+        let fid = x.fid || "";
+        if (x === slot) { const r = change(now => fileSlot(now, readAll().draft) || false); fid = r.ok ? r.value : ""; }
+        add({ src: "survey", exp: SURVEY, fid, form: x.form, title: line(x.title || (x.form && x.form.title) || "", PACK_LIMITS.stepTitle) });
+      };
+      items = groups.flatMap(([name, list], g) => [head(name), ...list.map((x, i) => pickRow(x.title || plain(t("sv.name")), "", () => addSurvey(x), `pack-pick-survey-${g + 1}-${i + 1}`))]);
       if (!items.length) items = [el("li", { class: "muted", text: t("pack.pick.surveyNone") })];
     }
     pickBox.replaceChildren(
@@ -658,10 +847,7 @@ function drawNew(root, ctx) {
         }));
       };
       box.addEventListener("input", () => {
-        r.prefill = box.value;
-        const g = r.prefill.trim() ? readPrefill(r.prefill) : null;
-        r.form = g && !g.error ? g.form : "";
-        r.entries = g && !g.error ? g.entries : [];
+        typeLink(box.value);
         drawFields();
         drawPreview();
       });
@@ -683,8 +869,11 @@ function drawNew(root, ctx) {
 
   // ---- what students will send (an example)
   let previewRun = 0;
+  const order = el("p", { class: "pack-order" });
   const drawPreview = async () => {
     const run = ++previewRun;
+    touched();
+    order.replaceChildren(...(N.steps.length ? [t("pack.order"), ...N.steps.map((s, i) => el("span", { class: "ugc" }, `${markOf(i)} ${line(s.title, PACK_LIMITS.stepTitle) || defaultName(s)}`)), el("span", {}, `${markOf(N.steps.length)} ${endWord()}`)] : [t("pack.orderNone")]));
     const l = N.lang;
     const o = riapeOf();
     const riape = o.riape || { mode: "none", includeSurvey: N.riape.includeSurvey };
@@ -717,7 +906,7 @@ function drawNew(root, ctx) {
       drawPreview();
     }, "data-v": v }, v === "ja" ? "日本語" : "English")));
   const days = el("input", { type: "number", min: "1", max: String(DAYS_MAX), value: String(N.days), style: "width:6rem;", "data-testid": "pack-days" });
-  days.addEventListener("input", () => { N.days = Math.min(DAYS_MAX, Math.max(1, Math.round(Number(days.value) || 30))); note.textContent = t("pack.publishNote", { n: N.days }); });
+  days.addEventListener("input", () => { N.days = Math.min(DAYS_MAX, Math.max(1, Math.round(Number(days.value) || 30))); note.textContent = t("pack.publishNote", { n: N.days }); touched(); });
   const note = el("p", { class: "hint", text: t("pack.publishNote", { n: N.days }) });
 
   go.addEventListener("click", () => publish(ctx, { go, say }));
@@ -730,34 +919,36 @@ function drawNew(root, ctx) {
       el("p", { text: t("pack.again.from", { title: a.title, date: a.date }) }),
       a.missing.length ? el("p", { class: "warn-text", "data-testid": "pack-from-missing", text: t("pack.again.missing", { names: a.missing.join(t("pack.sep")) }) }) : null,
       N.riape.mode !== "none" ? el("p", { text: t("pack.again.riape") }) : null);
-  } else if (!N.edit) {
-    N.base ||= keptList({ only: e => !!e.pack, testid: "pack-base",
+  } else if (!N.edit && !N.steps.length) {
+    N.base ||= keptList({ only: e => !!e.pack, testid: "pack-base", more: N.at ? "&at=" + N.at : "",
       words: () => ({ title: t("pack.base.title"), lead: t("pack.base.lead"), again: t("pack.base.use"), none: t("pack.base.none") }) });
     N.base.draw();
-    start = el("div", { class: "card pack-base" }, N.base.node);
+    start = el("div", { class: "card pack-base v-edit" }, N.base.node);
   }
 
-  root.replaceChildren(
-    el("div", { class: "stack tight" },
-      el("p", { class: "eyebrow", text: t("pack.eyebrow") }),
-      el("h1", { text: t(N.edit ? "pack.editTitle" : "pack.newTitle") }),
-      el("p", { class: "lead", text: t("pack.lead") })),
-    ...(start ? [start] : []),
-    el("div", { class: "card stack pack-form" },
+  root.replaceChildren(...[
+    band,
+    N.edit ? null : el("p", { class: "lead v-edit", text: t("pack.lead") }),
+    start,
+    el("div", { class: "card stack pack-form v-edit" },
       el("div", { class: "stack tight" },
         el("label", { class: "field" }, el("span", { text: t("pack.nameLabel") }), title),
-        el("p", { class: "hint", text: t("pack.nameNote") })),
-      el("div", { class: "field" }, el("span", { text: t("share.langLabel") }), langSeg),
-      N.edit ? null : el("label", { class: "field" }, el("span", { text: t("share.daysLabel") }), el("span", { class: "row" }, days, el("span", { text: t("share.daysUnit") })))),
-    el("section", { class: "card stack", "aria-labelledby": "packStepsTitle" },
+        el("p", { class: "hint", text: t("pack.nameNote") }))),
+    el("section", { class: "card stack v-edit", "aria-labelledby": "packStepsTitle" },
       el("h2", { id: "packStepsTitle", class: "h-md", text: t("pack.steps") }),
       el("p", { class: "hint", text: t("pack.stepsNote", { n: PACK_LIMITS.steps }) }),
       el("p", { class: "hint", text: t("pack.wait.about") }),
       stepsBox, pickBox),
-    el("section", { class: "card stack" }, riapeBox, preview),
-    el("div", { class: "card stack" },
-      el("div", { class: "row" }, go, N.edit ? el("a", { class: "btn", href: "#open=" + N.edit }, t("pack.cancel")) : null),
-      N.edit ? null : note, msg));
+    el("section", { class: "card stack v-edit" }, riapeBox, preview),
+    el("section", { class: "card stack pack-form", "aria-labelledby": "packReady" },
+      el("h2", { id: "packReady", class: "h-md", text: t(N.edit ? "pack.readyEdit" : "pack.ready") }),
+      order,
+      el("div", { class: "field" }, el("span", { text: t("share.langLabel") }), langSeg),
+      N.edit ? null : el("label", { class: "field" }, el("span", { text: t("share.daysLabel") }), el("span", { class: "row" }, days, el("span", { text: t("share.daysUnit") }))),
+      el("div", { class: "row" }, go, N.edit ? el("a", { class: "btn", href: "#open=" + N.edit, onclick: () => { N.done = true; } }, t("pack.cancel")) : null),
+      N.edit ? null : note, msg)].filter(Boolean));
+  shown.draw = drawTop;
+  drawTop();
   drawSteps();
   drawPick();
   drawRiape();
@@ -765,15 +956,17 @@ function drawNew(root, ctx) {
 }
 
 /** Hand out the new steps, then make (or change) the pack, and open it. */
-async function publish(ctx, { go, say }) {
+async function publish(ctx, { go, say }, to = "") {
   if (N.busy) return;
   say("");
   if (!N.steps.length) { say(t("pack.err.noSteps")); return; }
   const o = riapeOf();
   if (o.error) { say(o.error); return; }
   // Surveys to hand out: their questions must pass the checks first.
+  const now = readAll();
   for (const [i, s] of N.steps.entries()) {
     if (s.src !== "survey" || s.sid) continue;
+    s.form = formNow(now, s.fid) || s.form;              // as it is now: it may have been edited in another tab
     try { s.clean = cleanForm(s.form); } catch (e) {
       say(t("pack.err.form", { n: i + 1, why: plain(t("sv.formErr." + (e instanceof FormError ? e.code : "bad_form"))) }));
       return;
@@ -812,10 +1005,18 @@ async function publish(ctx, { go, say }) {
     // Its copy for another year (js/kept.js); its page, opened next, completes it with the questions of the other steps
     keepHandout({ sid: p, exp: PACK, title: config.title, lang: config.lang, days: N.days, at: findSession(p)?.created_at || Date.now(),
       pack: { ...pack, steps: N.steps.map((s, i) => ({ ...pack.steps[i], exp: s.exp, form: s.clean })) } });
+    // It stands where it was made, its steps with it; the draft has done its work
+    if (!N.edit) change(d => {
+      const place = (N.plan && d.ws.place["p:" + N.plan]) || N.place || placeAt(d, N.at, madeWords());
+      handedOut(d, p, { from: N.plan ? "p:" + N.plan : "", place });
+      for (const s of N.steps) if (!d.ws.place["s:" + s.sid]) handedOut(d, s.sid, { from: s.fid ? "f:" + s.fid : "", place });
+    });
     N.busy = false;
-    location.hash = "open=" + p;
+    N.done = true;
+    location.replace(to || (N.edit ? "#open=" + p : `#open=${p}&view=qr`));
   } catch (e) {
     N.busy = false;
+    keepPlan();                                          // steps that were handed out already are not handed out twice
     go.disabled = false;
     go.textContent = t(N.edit ? "pack.save" : "pack.publish");
     if (e.code === "bad_pack" && e.why === "step_missing" && Number.isInteger(e.at)) say(t("pack.err.step", { n: e.at + 1, code: (N.steps[e.at] || {}).sid || "" }));

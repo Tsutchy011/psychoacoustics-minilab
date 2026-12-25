@@ -10,21 +10,27 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/pages.css">
+<link rel="stylesheet" href="css/workspace.css">
 <script type="module" src="js/home.js"></script>
 </head>
 <body>
 <div class="wrap wide">
-  <header class="bar">
+  <header class="ws-head">
     <a class="brand" href="./">
       <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke-width="2.6" stroke-linecap="round"><path d="M6 16h0"/><path d="M11 11.5a6.4 6.4 0 0 1 0 9"/><path d="M16 7.5a12 12 0 0 1 0 17"/><path d="M21 3.8a17.4 17.4 0 0 1 0 24.4"/></svg>
       <span data-i18n="site.name">聴覚心理学ミニ実験</span>
     </a>
+    <!-- The two pages of this address: #my (js/workspace-view.js) and #catalog -->
+    <nav id="tabs" class="ws-tabs" data-i18n-attr="aria-label:nav.label">
+      <a href="#my" data-tab="my" data-testid="tab-my" data-i18n="nav.my">授業・マイ教材</a>
+      <a href="#catalog" data-tab="catalog" data-testid="tab-catalog" data-i18n="nav.catalog">ミニ実験カタログ</a>
+    </nav>
     <div class="bar-tools">
-      <button id="joinBtn" class="btn pill" type="button" aria-haspopup="dialog" data-i18n="home.join"></button>
+      <button id="joinBtn" class="btn pill join" type="button" aria-haspopup="dialog" data-i18n="home.join"></button>
       <button id="themeBtn" class="icon-btn" type="button"></button>
       <div class="seg" role="group" aria-label="Language / 言語">
         <button type="button" data-lang-btn="ja">日本語</button>
-        <button type="button" data-lang-btn="en">English</button>
+        <button type="button" data-lang-btn="en" aria-label="English"><span class="long">English</span><span class="short">EN</span></button>
       </div>
     </div>
   </header>
@@ -36,63 +42,44 @@
     <button id="openingRetry" class="btn" type="button" hidden data-i18n="home.joinAgain"></button>
   </section>
 
-  <section class="hero">
-    <h1 data-i18n="home.title">聴覚心理学ミニ実験・クラス集計ツール</h1>
-    <p class="lead" data-i18n="home.lead"></p>
-    <p class="how"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="5.5" height="5.5" rx="1"/><rect x="12" y="2.5" width="5.5" height="5.5" rx="1"/><rect x="2.5" y="12" width="5.5" height="5.5" rx="1"/><path d="M12 12h2.2v2.2H12zM15.3 15.3h2.2v2.2h-2.2zM12 16.4v1.1M16.4 12h1.1"/></svg><span data-i18n-html="home.how"></span></p>
-  </section>
+  <!-- 授業・マイ教材: drawn by js/workspace-view.js, which is loaded only when it is needed -->
+  <main id="my" class="screen" hidden></main>
 
-  <section id="mine" class="card mine-card" hidden>
-    <h2 id="mineHead" class="h-sm" data-i18n="home.mine"></h2>
-    <ul id="mineList" class="mine"></ul>
-    <button id="mineMore" class="btn quiet" type="button" hidden></button>
-    <div id="kept"></div>
-  </section>
+  <!-- ミニ実験カタログ -->
+  <main id="catalog" class="screen" hidden>
+    <!-- a phone has no room for ［コードで参加］ in the header -->
+    <p class="join-line"><span data-i18n="home.student"></span><button id="joinBtn2" class="btn pill" type="button" aria-haspopup="dialog" data-i18n="home.join"></button></p>
+    <!-- chosen from a week (＋ この回に追加): #catalog&at=<week> -->
+    <div id="pickBand" class="band" data-testid="pick-band" hidden><p id="pickFor"></p><a id="pickStop" class="btn" href="#my" data-testid="pick-stop"></a></div>
 
-  <section id="survey" class="card survey-entry" aria-labelledby="surveyHead">
-    <div class="stack tight">
-      <p class="eyebrow" data-i18n="home.survey.eyebrow"></p>
-      <h2 id="surveyHead" class="h-md" data-i18n="home.survey.title"></h2>
-      <p class="muted" data-i18n="home.survey.lead"></p>
-    </div>
-    <div class="acts">
-      <a id="surveyMake" class="btn tint" href="survey/edit.html#new" data-i18n="home.survey.make"></a>
-      <a id="surveyTry" class="btn soft" href="survey/?preview=1" data-i18n="home.survey.try"></a>
-    </div>
-    <!-- the survey being written and those saved in this browser (survey/resume.js) -->
-    <div id="forms" class="my-forms" data-testid="home-forms" hidden>
-      <h3 id="formsHead" class="h-sm" data-i18n="home.forms"></h3>
-      <ul id="formsList" class="mine" aria-labelledby="formsHead"></ul>
-      <button id="formsMore" class="btn quiet" type="button" hidden></button>
-    </div>
-  </section>
+    <section class="hero" id="hero">
+      <h1 id="heroTitle"></h1>
+      <p class="lead" id="heroLead"></p>
+    </section>
+    <ol id="steps3" class="steps3" data-testid="first-steps" hidden>
+      <li><span class="no" aria-hidden="true">1</span><b data-i18n="home.step1"></b><span class="d" data-i18n="home.step1Note"></span></li>
+      <li><span class="no" aria-hidden="true">2</span><b data-i18n="home.step2"></b><span class="d" data-i18n="home.step2Note"></span></li>
+      <li><span class="no" aria-hidden="true">3</span><b data-i18n="home.step3"></b><span class="d" data-i18n="home.step3Note"></span></li>
+    </ol>
+    <p id="alsoMake" class="hint also" hidden><span data-i18n="home.also"></span>
+      <a href="#my" data-testid="also-my" data-i18n="home.alsoGo"></a>
+      <a id="surveyTry" href="survey/?preview=1" data-i18n="home.survey.try"></a>
+      <a id="packTry" href="lesson.html?preview=1" data-i18n="home.pack.try" data-testid="home-pack-try"></a></p>
 
-  <!-- 授業パック: surveys and mini experiments behind one student link (share.html#exp=pack, lesson.html) -->
-  <section id="pack" class="card survey-entry" aria-labelledby="packHead">
-    <div class="stack tight">
-      <p class="eyebrow" data-i18n="home.pack.eyebrow"></p>
-      <h2 id="packHead" class="h-md" data-i18n="home.pack.title"></h2>
-      <p class="muted" data-i18n="home.pack.lead"></p>
-    </div>
-    <div class="acts">
-      <a id="packMake" class="btn tint" href="share.html#exp=pack" data-i18n="home.pack.make" data-testid="home-pack-make"></a>
-      <a id="packTry" class="btn soft" href="lesson.html?preview=1" data-i18n="home.pack.try" data-testid="home-pack-try"></a>
-    </div>
-  </section>
-
-  <section class="list" aria-labelledby="listHead">
-    <h2 id="listHead" class="sr-only" data-i18n="home.listLabel"></h2>
-    <div class="filters">
-      <label class="search">
-        <span class="sr-only" data-i18n="home.search"></span>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg>
-        <input id="q" type="search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:home.searchPh">
-      </label>
-      <div id="cats" class="cats" role="group" data-i18n-attr="aria-label:home.catLabel"></div>
-    </div>
-    <div id="topics" class="topics"></div>
-    <p id="noMatch" class="muted" hidden data-i18n="home.noMatch"></p>
-  </section>
+    <section class="list" aria-labelledby="listHead">
+      <h2 id="listHead" class="sr-only" data-i18n="home.listLabel"></h2>
+      <div class="filters">
+        <label class="search">
+          <span class="sr-only" data-i18n="home.search"></span>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:home.searchPh">
+        </label>
+        <div id="cats" class="cats" role="group" data-i18n-attr="aria-label:home.catLabel"></div>
+      </div>
+      <div id="topics" class="topics"></div>
+      <p id="noMatch" class="muted" hidden data-i18n="home.noMatch"></p>
+    </section>
+  </main>
 
   <footer class="site">
     <p><span data-i18n="home.privacy"></span> <a href="privacy.html" data-i18n="home.privacyLink"></a></p>

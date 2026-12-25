@@ -1,10 +1,15 @@
-// Top page: the experiment list (one section per topic, topic tabs and keyword search), the links this
-// browser has shared, and a small "Join with code" box for students whose camera cannot read the QR code.
+// The top page: two pages behind the two tabs of the header.
+//   #my        授業・マイ教材: everything this browser has for teaching (js/workspace-view.js, loaded only when it is needed:
+//              students open this page as well). &at=<week>, &sub=<subject>, &item=<material>: what to show first
+//   #catalog   ミニ実験カタログ: the experiments, one section per topic, with topic tabs and keyword search. &at=<week>: what
+//              is chosen goes there
+// Without either, a browser with something of a teacher opens the first, any other one the second. #join opens the box for
+// a class code; a student link (?s=k7m3x9p, ?p= for a 授業パック) goes straight on.
 
-import { t, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
-import { $, el, param, store } from "./util.js";
+import { t, plain, initLangButtons } from "./i18n.js";
+import { $, $$, el, param, store } from "./util.js";
 import { EXPERIMENTS, TOPICS, pageUrl, byId } from "./experiments.js";
-import { api, DEMO, SID_RE, normalizeCode, mySessions, findSession, fixHomeLinks } from "./api.js";
+import { api, DEMO, SID_RE, normalizeCode, mySessions, fixHomeLinks } from "./api.js";
 import { initThemeButton } from "./theme.js";
 import { SURVEY, sampleForm } from "./survey/form.js";
 const PACK = "pack";     // a 授業パック (js/lesson-pack.js): its students open lesson.html
@@ -15,13 +20,86 @@ import ja from "../locales/ja.js";
 import en from "../locales/en.js";
 
 let cat = "all";        // the topic tab that is on
+let at = "";            // the week that a chosen experiment goes to (#catalog&at=<week>)
+let first = true;       // nothing of a teacher in this browser: the catalogue says what this site is
+
+// ---------------------------------------------------------------- the two pages
+
+const TABS = ["my", "catalog"];
+let tab = "", page = null;
+const scrolls = {};
+
+/** The page of the teacher's materials, once it is needed. */
+let loading = null;
+const workspace = () => (loading ||= import("./workspace-view.js").then(M => (page = M.workspaceView($("#my"), { examples: { survey: surveyUrl("", true), pack: lessonUrl(SAMPLE) }, tried }))))
+  .catch(e => { loading = null; throw e; });
+
+/** Is there anything of a teacher in this browser? (Asked of its storage first: a student's phone loads nothing more.) */
+async function hasWork() {
+  if (!mySessions().length && !["pc.kept", "pc.survey.library", "pc.survey.saved", "pc.survey.draft", "pc.workspace"].some(k => store.get(k))) return false;
+  try { return (await workspace()).any(); } catch { return true; }
+}
+
+/** Show what the address says. */
+async function route() {
+  const p = new URLSearchParams(location.hash.slice(1)), asked = TABS.find(k => p.has(k)) || "";
+  const work = await hasWork();
+  let to = asked || (work ? "my" : "catalog");
+  if (to === "my") try { await workspace(); } catch { to = "catalog"; }        // no network: the list of experiments is here already
+  if (tab) scrolls[tab] = scrollY;
+  const turned = to !== tab;
+  tab = to;
+  first = !work;
+  at = to === "catalog" ? p.get("at") || "" : "";
+  for (const k of TABS) $("#" + k).hidden = k !== to;
+  for (const a of $$("#tabs a")) if (a.dataset.tab === to) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  $("#tabs").style.setProperty("--i", TABS.indexOf(to));
+  titles();
+  if (to === "my") page.show({ topic: p.get("at") || "", subject: p.get("sub") || "", key: p.get("item") || "" });
+  else await catalogue();
+  if (turned && !p.get("item") && !(to === "my" && p.get("at"))) scrollTo(0, scrolls[to] || 0);
+}
+function titles() {
+  const site = plain(t("site.name"));
+  document.title = first && tab === "catalog" ? site : `${plain(t("nav." + tab))} | ${site}`;
+}
 
 function render() {
-  document.title = plain(t("site.name"));
+  titles();
+  if (tab === "my") page.draw();
+  else catalogue();
+}
+
+/** The catalogue: what this site is, for somebody new to it; else its name. */
+async function catalogue() {
+  $("#heroTitle").textContent = t(first ? "home.title" : "nav.catalog");
+  $("#heroLead").textContent = t(first ? "home.lead" : "home.leadCatalog");
+  $("#steps3").hidden = $("#alsoMake").hidden = !first;
+  $("#pickBand").hidden = !at;
+  $(".join-line").hidden = !!at;            // a teacher is choosing for a class
   renderCats();
   renderTopics();
-  renderMine();
-  renderForms();
+  if (at) try {
+    const P = await import("./place.js"), names = P.placeNamesAt(at);
+    $("#pickFor").textContent = P.w("use.for", { place: names || plain(P.w("unfiled")) });
+    $("#pickStop").textContent = P.w("use.stop");
+    $("#pickStop").href = "#my" + (names ? "&at=" + at : "");
+  } catch { $("#pickBand").hidden = true; }
+}
+
+/** ［授業で使う］: straight to the page that hands it out while there is no week to choose from, else asked for the week. */
+async function use(x) {
+  const go = to => { location.href = `share.html#exp=${x.id}${to ? "&at=" + to : ""}`; };
+  if (first) return go("first");
+  let P = null;
+  try { P = await import("./place.js"); } catch { return go(""); }
+  P.askUse(x, plain(t(`exp.${x.id}.title`)), at, { go, kept: key => { location.hash = `my&item=${key}`; }, stay: !at });
+}
+
+/** Before an example opens: the survey's is put where its page looks for it; the pack's starts from its first step. */
+function tried(kind) {
+  if (kind === "pack") resetSample();
+  else store.set("pc.survey.preview", sampleForm(document.documentElement.lang === "en" ? "en" : "ja"));
 }
 
 // ---------------------------------------------------------------- the list
@@ -71,14 +149,10 @@ function statusOf(x) {
 }
 
 function card(x) {
-  // Without class results (reverberation time) the button only hands out the page (URL and QR code).
-  const label = x.collect ? t("home.share") : t("home.shareOnly");
-  const canShare = x.collect ? x.ready || DEMO : x.ready;
-  const share = canShare
-    ? el("a", { class: "btn tint", href: `share.html#exp=${x.id}`, text: label })
-    : el("span", { class: "btn tint", "aria-disabled": "true", text: label });
+  const title = plain(t(`exp.${x.id}.title`)), can = x.collect ? x.ready || DEMO : x.ready;
+  const useIt = el("button", { class: "btn tint", type: "button", disabled: !can, "aria-label": plain(t("home.useOf", { title })), "data-testid": `use-${x.id}`, onclick: () => use(x) }, t("home.use"));
   const tryIt = x.ready
-    ? el("a", { class: "btn soft", href: pageUrl(x.id), text: t("home.try") })
+    ? el("a", { class: "btn soft", href: pageUrl(x.id), "aria-label": plain(t("home.tryOf", { title })), "data-testid": `try-${x.id}` }, t("home.try"))
     : el("span", { class: "btn soft", "aria-disabled": "true", text: t("home.try") });
   const st = statusOf(x);
   const meta = [t("home.minutes", { n: x.minutes }), t("method." + x.method)];
@@ -89,7 +163,7 @@ function card(x) {
       st ? el("span", { class: "badge " + st, text: t("home.status." + st) }) : null),
     el("p", { class: "desc", text: t(`exp.${x.id}.lead`) }),
     el("p", { class: "meta" }, meta.map(m => el("span", { text: m }))),
-    el("div", { class: "acts" }, share, tryIt));
+    el("div", { class: "acts" }, tryIt, useIt));
 }
 
 function renderTopics() {
@@ -128,92 +202,8 @@ function toListTop() {
 }
 
 
-// ---------------------------------------------------------------- links shared from this browser
+// ---------------------------------------------------------------- addresses of the students' pages
 
-let allMine = false;      // ［ほか n 件を表示］ was pressed
-function renderMine() {
-  // The steps of a 授業パック listed here sit inside it (its page opens them).
-  const all = mySessions();
-  const packs = new Set(all.filter(s => s.exp === PACK).map(s => s.sid));
-  const list = all.filter(s => !(s.pack && packs.has(s.pack)));
-  const rows = allMine ? list : list.slice(0, 5);
-  $("#mine").hidden = !list.length;
-  $("#mineHead").hidden = $("#mineList").hidden = !list.length;
-  $("#mineMore").hidden = rows.length === list.length;
-  $("#mineMore").textContent = t("kept.more", { n: list.length - rows.length });
-  renderKept(list.length);
-  $("#mineList").replaceChildren(...rows.map(s => {
-    const when = `${fmtDate(s.created_at)} ${fmtTime(s.created_at)}`;
-    const left = Math.max(0, Math.ceil((s.expires_at - Date.now()) / 86400000));
-    const name = s.title || plain(t(`exp.${s.exp}.title`));
-    const edit = s.exp === SURVEY ? `share.html#open=${s.sid}&edit=1` : s.exp === PACK ? `share.html#exp=${PACK}&edit=${s.sid}` : "";
-    return el("li", {},
-      el("div", { class: "stack tight" },
-        el("span", { class: "what", text: (s.title ? s.title + " · " : "") + t(`exp.${s.exp}.title`) }),
-        el("span", { class: "when", text: `${when} · ${t("home.code")} ${s.sid} · ${t("home.daysLeft", { n: left })}` })),
-      el("div", { class: "row" },
-        edit ? el("a", { class: "btn tint", href: edit, "aria-label": plain(t("home.editOf", { title: name })), "data-testid": `mine-edit-${s.sid}` }, t("home.edit")) : null,
-        el("a", { class: "btn soft", href: `share.html#open=${s.sid}`, "data-testid": `mine-open-${s.sid}` }, t("home.openMine"))));
-  }));
-}
-$("#mineMore").addEventListener("click", () => { allMine = true; renderMine(); });
-
-/** Under them, folded: the copies of earlier handouts, to hand them out again (js/kept-list.js, loaded only when this
- *  browser has handed something out). */
-let keptReady = null;
-async function renderKept(live) {
-  if (!keptReady && (live || store.get("pc.kept"))) {
-    keptReady = import("./kept-list.js").then(K => {
-      const list = K.keptList({ only: e => !findSession(e.sid), words: () => ({ title: t("kept.title"), lead: t("kept.lead"), again: t("kept.again") }) });
-      $("#kept").replaceChildren(list.node);
-      K.keepMissing().then(n => { if (n) list.draw(); });
-      return list;
-    });
-  }
-  try { if (keptReady && (await keptReady).draw()) $("#mine").hidden = false; } catch { keptReady = null; }
-}
-// Keep the lists fresh when the teacher comes back to this tab (or to this page with the browser's Back).
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderMine(); renderForms(); } });
-addEventListener("pageshow", e => { if (e.persisted) { renderMine(); renderForms(); } });
-
-// ---------------------------------------------------------------- surveys
-
-/** 作成中・保存したアンケート: the survey in the editor when it is only there, and those saved in this browser, each with the
- *  way back to the editor. What the editor keeps is read only in a browser that has written a survey. */
-const FORMS_FIRST = 3;
-let allForms = false, formsReady = null;
-async function renderForms() {
-  const box = $("#forms");
-  if (!["pc.survey.draft", "pc.survey.library", "pc.survey.saved"].some(k => store.get(k))) { box.hidden = true; return; }
-  let R, L, K;
-  try { [R, L, K] = await (formsReady ||= Promise.all([import("../survey/resume.js"), import("../survey/saved.js"), import("./kept.js")])); } catch { formsReady = null; return; }
-  let list = [];
-  try { list = R.toResume({ draft: store.get("pc.survey.draft"), lib: L.readLibrary().lib, kept: K.readKept() }); } catch { /* blocked storage: nothing to list */ }
-  const rows = allForms || list.length <= FORMS_FIRST + 1 ? list : list.slice(0, FORMS_FIRST);
-  $("#formsList").replaceChildren(...rows.map(r => {
-    const title = r.title || plain(t("home.forms.untitled")), draft = r.kind === "draft";
-    const about = [draft ? t("home.forms.draft") : t("home.forms.saved", { date: fmtDate(r.at) }), r.since ? t("home.forms.since." + r.since) : "",
-      draft ? t("home.forms.auto", { time: `${fmtDate(r.at)} ${fmtTime(r.at)}` }) : r.subject, t("kept.questions", { n: r.questions })];
-    return el("li", { "data-testid": draft ? "form-draft" : `form-saved-${r.id}` },
-      el("div", { class: "stack tight" },
-        el("span", { class: "what ugc", text: title }),
-        el("span", { class: "when", text: about.filter(Boolean).map(plain).join(" · ") })),
-      el("a", { class: "btn tint", href: draft ? "survey/edit.html" : `survey/edit.html#saved=${r.id}`,
-        "aria-label": plain(t(draft ? "home.forms.continueOf" : "home.editOf", { title })) }, t(draft ? "home.forms.continue" : "home.edit")));
-  }));
-  $("#formsMore").hidden = rows.length === list.length;
-  $("#formsMore").textContent = t("kept.more", { n: list.length - rows.length });
-  box.hidden = !list.length;
-}
-$("#formsMore").addEventListener("click", async () => {
-  const n = $("#formsList").children.length;
-  allForms = true;
-  await renderForms();
-  const next = $("#formsList").children[n];
-  if (next) next.querySelector("a").focus();
-});
-
-/** The student page of a survey (folders do not open their index.html inside the trial viewer). */
 /** The student page of a 授業パック (js/lesson.js). */
 function packUrl(code) {
   const u = new URL("lesson.html", SITE_ROOT);
@@ -221,20 +211,19 @@ function packUrl(code) {
   return u.href;
 }
 
+/** The student page of a survey (folders do not open their index.html inside the trial viewer). */
 function surveyUrl(code = "", preview = false) {
   const u = new URL("survey/" + (DEMO ? "index.html" : ""), SITE_ROOT);
   if (preview) u.searchParams.set("preview", "1");
   if (code) { if (DEMO) u.hash = "s=" + code; else u.searchParams.set("s", code); }
   return u.href;
 }
+// ［見本を試す］: the student page shows the example survey in preview mode, or the example pack from its first step to the
+// reaction paper (nothing is sent).
 $("#surveyTry").href = surveyUrl("", true);
-// "Try an example": the student page shows the example survey in preview mode (nothing is sent).
-$("#surveyTry").addEventListener("click", () => {
-  store.set("pc.survey.preview", sampleForm(document.documentElement.lang === "en" ? "en" : "ja"));
-});
-// The same for a 授業パック: the example pack from its first step to the reaction paper (nothing is sent), from the start.
+$("#surveyTry").addEventListener("click", () => tried("survey"));
 $("#packTry").href = lessonUrl(SAMPLE);
-$("#packTry").addEventListener("click", resetSample);
+$("#packTry").addEventListener("click", () => tried("pack"));
 
 // ---------------------------------------------------------------- joining with a code
 
@@ -291,7 +280,7 @@ function closeJoin() {
   if (typeof dlg.close === "function") dlg.close();
   else dlg.removeAttribute("open");
 }
-$("#joinBtn").addEventListener("click", () => openJoin());
+for (const id of ["#joinBtn", "#joinBtn2"]) $(id).addEventListener("click", () => openJoin());
 $("#joinCancel").addEventListener("click", closeJoin);
 dlg.addEventListener("click", e => { if (e.target === dlg) closeJoin(); });   // a click on the dimmed background
 $("#joinForm").addEventListener("submit", async ev => {
@@ -312,11 +301,15 @@ initLangButtons();
 initThemeButton($("#themeBtn"));
 fixHomeLinks();
 $("#demoBanner").hidden = !DEMO;
-render();
 addEventListener("langchange", render);
+addEventListener("hashchange", () => { if (location.hash === "#join") openJoin(); else route(); });
 $("#q").addEventListener("input", () => { renderTopics(); toListTop(); });
+// Fresh when the teacher comes back to this tab, or to this page with the browser's Back
+document.addEventListener("visibilitychange", () => { if (!document.hidden && tab === "my") page.draw(); });
+addEventListener("pageshow", e => { if (e.persisted) route(); });
+addEventListener("storage", e => { if (tab === "my" && !document.hidden && /^pc\.(sessions|kept|survey\.|workspace$)/.test(e.key || "")) page.draw(); });
 
-// A student link (?s=k7m3x9p) goes straight on to the experiment (or survey, or lesson pack).
 const linkCode = normalizeCode(param("s") || param("p"));
 if (linkCode) openClass(linkCode);
-else if (location.hash === "#join") openJoin();
+route();
+if (!linkCode && location.hash === "#join") openJoin();

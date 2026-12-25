@@ -1,17 +1,20 @@
-// The "share & collect" page.
+// The "share & collect" page: everything about one material that is handed out, or an experiment about to be.
 //   #exp=<id>            before handing out: one button makes the student link and its QR code
-//                        (&again=<code>: with the settings of an earlier handout, from its copy in js/kept.js)
-//   #open=<code>         handing out: QR code (classroom screen) and link (Moodle etc.), responses, the class chart
+//                        (&again=<code>: with the settings of an earlier handout, from its copy in js/kept.js;
+//                        &plan=<id>: an experiment chosen for a class week, js/workspace.js; &at=<week>: where it goes)
+//   #open=<code>         集計: the responses and the class chart
+//   #open=<code>&view=qr 配布・QR: QR code (classroom screen) and link (Moodle etc.), how long the answers are kept
+//                        (&end=1: with the question whether to delete it)
 //   #s=<code>&k=<key>    the teacher URL for another computer or a bookmark (saved, then removed from the address bar)
 //   #paste=<id>          no server: paste results gathered in a form or spreadsheet
 //   #exp=pack, #open=<pack>, #open=<step>&pack=<pack>   授業パック (js/pack-admin.js, loaded only for packs)
-// Surveys (exp "survey", made in survey/edit.html) use the same live view: the chart card gives way to the
-// survey's own results (js/survey/panel.js, loaded only for surveys); #exp=survey opens the editor.
+// Above it stands the bar of the material (js/item-bar.js): 編集｜配布・QR｜集計. Surveys (exp "survey") are edited in
+// survey/edit.html; their results take the place of the chart card (js/survey/panel.js, loaded only for surveys).
 
 import { t, tIn, lang, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
-import { $, $$, el, param, store, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
+import { $, el, param, store, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
 import { api, DEMO, HOME, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, updateSession, forgetSession, fixHomeLinks } from "./api.js";
-import { findKept, keepHandout, fixKept } from "./kept.js";
+import { KEPT_KEY, findKept, keepHandout, keptForm } from "./kept.js";
 import { keptDate, daysOf } from "./kept-list.js";
 import { initThemeButton } from "./theme.js";
 import { byId, loadSpec, pageUrl } from "./experiments.js";
@@ -24,10 +27,14 @@ import { resultWords, sentencesOf } from "./result-words.js";
 import { qrSvg } from "./qr.js";
 import { SITE_ROOT } from "../config.js";
 import { surveyNotice as noticeOf } from "../survey/publish.js";
+import { itemBar, newRow, pagesOf, rowWhere } from "./item-bar.js";
+import { always, madeWords, readAll, w } from "./place.js";
+import { change, findPlan, handedOut, placeAt, putPlan } from "./workspace.js";
 
 const S = {
   view: "", exp: null, meta: null, spec: null,
-  sid: "", key: "", info: null, items: new Map(), since: 0,
+  at: "results", told: "", start: { plan: "", again: "", at: "", place: null },   // the page that is open: showAt(); an experiment before handing out: showStart()
+  sid: "", key: "", pack: "", info: null, items: new Map(), since: 0,
   hidden: false, timer: 0, lastChange: 0, polling: false, recs: [], pasteRecs: null,
   survey: false, form: null, panel: null, formAsked: false, kept: false,
   auto: [], note: "", words: null, wordsUi: { edit: false }, unread: "",   // 結果の説明 of an experiment: drawWords()
@@ -35,17 +42,24 @@ const S = {
 
 // Surveys: the "experiment" id of their sessions (js/survey/form.js), the editor, and the results panel.
 const SURVEY = "survey";
-const surveyEditor = (from = "") => new URL("survey/edit.html" + (from ? "#from=" + from : ""), SITE_ROOT).href;
+const surveyEditor = (hash = "") => new URL("survey/edit.html" + (hash ? "#" + hash : ""), SITE_ROOT).href;
 let panelModule = null;
 const loadPanel = () => (panelModule ||= import("./survey/panel.js"));
 // 授業パック: making one, its page, and its tabs over a step's results
 const PACK = "pack";
 let packModule = null;
 const loadPack = () => (packModule ||= import("./pack-admin.js"));
-const packCtx = () => ({ showOnly, message, errorText, copyFrom, openBig });
+const packCtx = () => ({ showOnly, message, errorText, copyFrom, openBig, bar });
+// The top of the page: where the material is, its name, and its pages 編集｜配布・QR｜集計
+const bar = itemBar($("#itemBar"), { titleId: "liveTitle", stick: true });
+const MY = HOME + "#my";
 
 // ---------------------------------------------------------------- routing
+const viewAsked = () => (param("view") === "qr" ? "share" : "results");
+
 async function route() {
+  // ［配布・QR］ ⇄ ［集計］ of what is open already: nothing to load again
+  if (S.view === "live" && normalizeCode(param("open")) === S.sid && stepOf(S.sid) === S.pack && !["k", "edit", "end"].some(k => param(k) != null)) return showAt(viewAsked());
   stopPolling();
   closeBig();
   closePanel();
@@ -61,7 +75,8 @@ async function route() {
       rememberSession({ sid: ls, key: lk, exp: r.exp, title, expires_at: r.expires_at, created_at: known ? known.created_at : Date.now() });
       // A pack's teacher URL carries its steps' keys too (after #, never sent anywhere)
       if (r.exp === PACK) (await loadPack()).rememberStepKeys(ls, r.config, r.expires_at, param("sk"));
-      history.replaceState(null, "", location.pathname + "#open=" + ls);
+      // The answers first, once there are some; before that the QR code
+      history.replaceState(null, "", location.pathname + "#open=" + ls + (r.devices ? "" : "&view=qr"));
     } catch (e) {
       history.replaceState(null, "", location.pathname);
       message(e.code === "bad_key" || e.code === "not_found" ? t("share.badAdmin") : t("err.network"));
@@ -69,21 +84,32 @@ async function route() {
     }
   }
   const open = normalizeCode(param("open")), exp = param("exp"), paste = param("paste");
-  if (open && SID_RE.test(open) && findSession(open) && findSession(open).exp === PACK) return showPackPage(open);
+  const again = normalizeCode(param("again")), at = param("at") || "", plan = param("plan") || "";
   if (open && SID_RE.test(open)) {
-    await showLive(open);
-    return editFromAddress(open);
+    const mine = findSession(open);
+    // Addresses of before, that opened the ways to edit a survey: they are on its own page now
+    if (mine && mine.exp === SURVEY && param("edit") != null) return location.replace(surveyEditor("live=" + open));
+    const end = param("end") != null;
+    if (end) history.replaceState(null, "", location.pathname + location.search + location.hash.replace(/&end=[^&]*/, ""));
+    if (mine && mine.exp === PACK) return showPackPage(open, viewAsked(), end);
+    await showLive(open, end ? "share" : viewAsked());
+    if (end && S.sid === open && S.view === "live") {
+      $("#aboutBox").open = true;
+      askDelete("session");
+      $("#confirmBox").scrollIntoView({ block: "center" });
+    }
+    return;
   }
   if (exp === SURVEY) return location.replace(surveyEditor());
-  const again = normalizeCode(param("again"));
-  if (exp === PACK) return showPackNew(normalizeCode(param("edit")), again);
+  if (exp === PACK) return showPackNew({ edit: normalizeCode(param("edit")), again, plan, at, view: viewAsked() });
   if (paste && byId(paste)) return showPaste(paste);
-  if (exp && byId(exp)) return showStart(exp, again);
+  if (exp && byId(exp)) return showStart(exp, { again, plan, at });
   location.replace(HOME);
 }
 
 function showOnly(id) {
   for (const s of ["start", "live", "paste", "pack"]) $("#" + s).hidden = s !== id;
+  $("#itemBar").hidden = !["start", "live", "pack"].includes(id);
   S.view = id;
   scrollTo(0, 0);
 }
@@ -103,14 +129,26 @@ function tagsFor(x) {
 // ---------------------------------------------------------------- 1. before handing out
 let optLang = lang();
 
-async function showStart(id, again = "") {
+/** again: the class code of an earlier handout; plan: an experiment chosen for a week (js/workspace.js), whose settings are
+ *  kept while they are made; at: the week it is for (its id, "first", or a subject). */
+async function showStart(id, { again = "", plan = "", at = "" } = {}) {
   S.meta = byId(id);
   S.exp = id;
+  S.sid = "";
+  S.told = "";
   showOnly("start");
   S.spec = S.meta.collect ? await loadSpec(id) : null;
-  optLang = lang();
-  const kept = again && S.meta.collect ? findKept(again) : null;
-  if (kept && kept.exp === id) startFrom(kept);
+  const d = readAll(), chosen = findPlan(d.ws, plan), kept = again && S.meta.collect ? findKept(again) : null;
+  S.start = { plan: "", again: "", at, place: placeAt(d, at, madeWords(), false) };
+  fillOptions({});
+  if (chosen && chosen.exp === id) {
+    S.start.plan = plan;
+    fillOptions(chosen.set);
+  } else if (kept && kept.exp === id) {
+    S.start.again = again;
+    fillOptions(kept);
+    message(t("kept.startNote", { date: keptDate(kept) }));
+  }
   $("#plainBox").hidden = true;
   $("#plainQr").setAttribute("aria-expanded", "false");
   // An experiment without class results (reverberation time): hand out the page itself.
@@ -130,7 +168,6 @@ async function showStart(id, again = "") {
 
 function refreshTexts() {
   if (S.view === "start" && S.meta) {
-    $("#expTitle").textContent = t(`exp.${S.exp}.title`);
     $("#expLead").textContent = t(`exp.${S.exp}.lead`);
     $("#expTags").replaceChildren(...tagsFor(S.meta));
     $("#startNote").textContent = t("share.startNote", { n: daysValue() });
@@ -138,8 +175,8 @@ function refreshTexts() {
     $("#offText").textContent = S.meta.collect ? t("share.offlineText") : t("share.noCollect");
     for (const b of document.querySelectorAll("#optLang button")) b.setAttribute("aria-pressed", String(b.dataset.v === optLang));
     const eyebrow = S.meta.collect ? t("share.eyebrow") : t("home.shareOnly");
-    $("#start .eyebrow").textContent = eyebrow;
     document.title = plain(`${eyebrow} | ${t(`exp.${S.exp}.title`)}`);
+    drawBar();
   }
   if (S.view === "live") fillLive();
   if (S.view === "paste" && S.meta) {
@@ -148,27 +185,41 @@ function refreshTexts() {
   }
 }
 
-/** もう一度配る: the options of an earlier handout of this experiment, from its copy. */
-function startFrom(kept) {
-  const link = kept.link || { mode: "none" };
-  optLang = kept.lang;
-  $("#optTitle").value = kept.title;
-  $("#optDays").value = kept.days;
-  $("#linkGform").checked = link.mode === "gform";
-  $("#linkPage").checked = link.mode === "page";
-  $("#linkNone").checked = link.mode === "none";
-  $("#gformUrl").value = link.mode === "gform" ? `https://docs.google.com/forms/d/e/${link.form}/viewform?usp=pp_url&entry.${link.entry}=x` : "";
-  $("#pageUrl").value = link.mode === "page" ? link.url : "";
+/** The settings of an earlier handout (its copy) or of a plan, into the fields; without any, the usual ones. */
+function fillOptions({ title = "", lang: l = lang(), days = 30, link = null }) {
+  const at = link || { mode: "none" };
+  optLang = l;
+  $("#optTitle").value = title;
+  $("#optDays").value = days;
+  $("#linkGform").checked = at.mode === "gform";
+  $("#linkPage").checked = at.mode === "page";
+  $("#linkNone").checked = at.mode === "none";
+  $("#gformUrl").value = at.mode === "gform" ? `https://docs.google.com/forms/d/e/${at.form}/viewform?usp=pp_url&entry.${at.entry}=x` : "";
+  $("#pageUrl").value = at.mode === "page" ? at.url : "";
   showLinkBox();
   $("#gformUrl").dispatchEvent(new Event("input"));
-  $("#opts").open = true;
-  message(t("kept.startNote", { date: keptDate(kept) }));
+  $("#opts").open = !!title || at.mode !== "none" || days !== 30 || l !== lang();
 }
+
+/** The settings made here belong to the plan: it opens with them again, on another day too. */
+let saveTimer = 0;
+function savePlan() {
+  const { plan } = S.start;
+  clearTimeout(saveTimer);
+  if (!plan || S.view !== "start") return;
+  saveTimer = setTimeout(() => {
+    const o = readOptions();
+    if (o.error || S.start.plan !== plan) return;                   // a link that is not complete yet
+    change(({ ws }) => (findPlan(ws, plan) ? !!putPlan(ws, { id: plan, title: o.config.title, set: { ...o.config, days: o.days } }) : false));
+    drawBar();
+  }, 400);
+}
+for (const kind of ["input", "change"]) $("#startCard").addEventListener(kind, savePlan);
 
 const daysValue = () => Math.min(90, Math.max(1, Math.round(Number($("#optDays").value) || 30)));
 $("#optDays").addEventListener("input", () => { $("#startNote").textContent = t("share.startNote", { n: daysValue() }); });
 for (const b of document.querySelectorAll("#optLang button")) {
-  b.addEventListener("click", () => { optLang = b.dataset.v; refreshTexts(); });
+  b.addEventListener("click", () => { optLang = b.dataset.v; refreshTexts(); savePlan(); });
 }
 function showLinkBox() {
   $("#gformBox").hidden = !$("#linkGform").checked;
@@ -232,7 +283,11 @@ $("#startBtn").addEventListener("click", async () => {
     const r = await api.create(S.exp, o.config, o.days);
     rememberSession({ sid: r.sid, key: r.key, exp: S.exp, title: r.config.title, expires_at: r.expires_at, created_at: Date.now() });
     keepHandout({ sid: r.sid, exp: S.exp, ...r.config, days: o.days, at: Date.now() });
-    location.hash = "open=" + r.sid;
+    // It stands where its plan or the earlier handout stood, or in the week it was asked for from
+    const { plan, again, place, at } = S.start;
+    clearTimeout(saveTimer);
+    change(d => { handedOut(d, r.sid, plan ? { from: "p:" + plan } : again ? { from: "s:" + again } : { place: place || placeAt(d, at, madeWords()) }); });
+    location.replace("#open=" + r.sid + "&view=qr");        // Back leads to where the teacher came from, not to handing it out again
   } catch (e) {
     err.textContent = errorText(e);
     err.hidden = false;
@@ -273,27 +328,31 @@ function errorText(e) {
 }
 
 // ---------------------------------------------------------------- 授業パック (js/pack-admin.js)
-async function showPackPage(p) {
-  try { await (await loadPack()).renderPack($("#pack"), p, packCtx()); } catch { packModule = null; message(t("err.network")); showOnly(""); }
+async function showPackPage(p, at, end = false) {
+  try { await (await loadPack()).renderPack($("#pack"), p, packCtx(), { at, end }); } catch { packModule = null; message(t("err.network")); showOnly(""); }
 }
-async function showPackNew(edit, again) {
+async function showPackNew(x) {
   const code = v => (SID_RE.test(v) ? v : "");
-  try { await (await loadPack()).renderNew($("#pack"), packCtx(), code(edit), code(again)); } catch { packModule = null; message(t("err.network")); showOnly(""); }
+  try { await (await loadPack()).renderNew($("#pack"), packCtx(), { ...x, edit: code(x.edit), again: code(x.again) }); } catch { packModule = null; message(t("err.network")); showOnly(""); }
 }
-/** A step of a pack (#open=<step>&pack=<pack>): the pack's tabs above, and no handing out of the step itself. */
-async function packTabs(sid) {
-  const p = normalizeCode(param("pack"));
-  const nav = $("#packTabs");
+/** The pack that this handout is a step of, when this browser has it too: as the address says, or as the pack told. */
+function stepOf(sid) {
+  const p = normalizeCode(param("pack")) || (findSession(sid) || {}).pack || "";
+  return SID_RE.test(p) && p !== sid && (findSession(p) || {}).exp === PACK ? p : "";
+}
+/** A step of a pack: the pack's steps above its results, and no handing out of the step itself (students get the pack). */
+async function packTabs() {
+  const nav = $("#packTabs"), { sid, pack } = S;
   let on = false;
-  if (SID_RE.test(p) && p !== sid) {
-    try { on = await (await loadPack()).mountTabs(nav, p, sid, packCtx()); } catch { on = false; }
+  if (pack) {
+    try { on = await (await loadPack()).mountTabs(nav, pack, sid, packCtx()); } catch { on = false; }
+    if (S.sid !== sid) return;
   }
   if (!on) nav.hidden = true;
-  $("#live .share-grid").hidden = on;
 }
 
 // ---------------------------------------------------------------- 2. handing out
-async function showLive(sid) {
+async function showLive(sid, at = "results") {
   const mine = findSession(sid);
   if (!mine) {
     message(t("share.notMine", { code: sid }));
@@ -302,12 +361,13 @@ async function showLive(sid) {
   }
   S.sid = sid;
   S.key = mine.key;
+  S.pack = stepOf(sid);
   S.exp = mine.exp;
   S.survey = mine.exp === SURVEY;
   S.meta = S.survey ? null : byId(mine.exp);
   S.items = new Map();
   S.since = 0;
-  S.info = { config: { title: mine.title || "" }, open: true, expires_at: mine.expires_at };
+  S.info = { config: { title: mine.title || "" }, open: !mine.closed, expires_at: mine.expires_at };
   S.hidden = false;
   S.form = null;
   S.formAsked = false;
@@ -325,11 +385,14 @@ async function showLive(sid) {
   } else S.spec = await loadSpec(mine.exp);
   pasteLayout(false);
   surveyLayout(S.survey);
+  $("#live").classList.toggle("is-step", !!S.pack);
+  $("#stepHead").hidden = !S.pack;
+  $("#stepEdit").hidden = !S.survey;
+  if (S.survey) $("#stepEdit").href = surveyEditor("live=" + sid);
   showOnly("live");
   const url = studentLink(sid);
   $("#qrBox").innerHTML = qrSvg(url, { label: t("share.qrLabel") });
   $("#studentUrl").textContent = url;
-  $("#liveCode").textContent = sid;
   $("#qrCode").textContent = sid;
   $("#noticeBox").open = false;
   $("#demoTools").hidden = !DEMO;
@@ -338,10 +401,35 @@ async function showLive(sid) {
   $("#secretBox").hidden = true;
   $("#otherPc").setAttribute("aria-expanded", "false");
   $("#confirmBox").hidden = true;
-  fillLive();
-  draw();
-  packTabs(sid);
+  $("#aboutBox").open = false;
+  S.told = "";
+  showAt(S.pack ? "results" : at);
+  packTabs();
   await poll(true);
+}
+
+/** ［配布・QR］ ("share") or ［集計］ ("results") of what is handed out. */
+function showAt(at) {
+  S.at = at;
+  $("#live").dataset.at = at;
+  scrollTo(0, 0);
+  fillLive();
+  if (at === "results") draw();              // charts have no width while they are hidden
+}
+
+/** The bar: of the pack when this is one of its steps. */
+function drawBar() {
+  if (S.view === "live") {
+    const sid = S.pack || S.sid, info = findSession(sid) || {};
+    const row = rowWhere(r => r.sid === sid && r.state === "live") || newRow({ kind: S.pack ? PACK : S.survey ? SURVEY : "exp", exp: S.pack ? PACK : S.exp, state: "live", sid, title: info.title || "" });
+    bar.draw({ row, view: S.at, to: pagesOf(row), ids: S.pack ? { edit: "pack-change" } : { edit: "edit-survey" }, n: S.pack ? 0 : S.items.size, sub: row.cls, moved: drawBar });
+  }
+  if (S.view === "start") {
+    const { plan, again } = S.start;
+    const row = (plan && rowWhere(r => r.plan === plan)) || (again && rowWhere(r => r.state !== "live" && (r.sid === again || r.keys.includes("s:" + again)))) || newRow({ kind: "exp", exp: S.exp, ...S.start.place });
+    bar.draw({ row, view: "share", to: { edit: null, share: location.href, results: always({ ...row, state: "draft" }) ? null : "" }, sub: row.cls,
+      moved: at => { if (!row.keys.length) S.start.place = at; drawBar(); } });
+  }
 }
 
 function studentLink(sid) {
@@ -358,89 +446,13 @@ const SURVEY_WORDS = [["#linkNote", "share.linkNote", "svp.linkNote"], ["#people
 function surveyLayout(on) {
   $("#resultsCard").hidden = on;
   $("#surveyCard").hidden = !on;
-  $("#editBtn").hidden = !on;
-  closeEdit();
-  closeWording();
-  if (on) $("#copyNew").href = surveyEditor(S.sid);
-  for (const sel of ["#liveTitle", "#liveSub", "#bigTitle"]) $(sel).classList.toggle("ugc", on);   // titles typed by the teacher
+  $("#bigTitle").classList.toggle("ugc", on);            // a title typed by the teacher
   for (const [sel, exp, survey] of SURVEY_WORDS) {
     const e = $(sel);
     e.dataset.i18n = on ? survey : exp;
     e.textContent = t(e.dataset.i18n);
   }
 }
-
-/** 編集: the two ways to change a survey that was handed out, side by side with what each one keeps. */
-function openEdit() {
-  if (!S.survey) return;
-  closeWording();
-  drawEdit();
-  $("#editCard").hidden = false;
-  $("#editBtn").setAttribute("aria-expanded", "true");
-  $("#editHead").focus({ preventScroll: true });
-}
-function closeEdit() {
-  $("#editCard").hidden = true;
-  $("#editBtn").setAttribute("aria-expanded", "false");
-}
-function drawEdit() {
-  for (const n of $$("[data-svp]")) n.textContent = t("svp." + n.dataset.svp);
-  // A step of a 授業パック: a new survey does not take its place there by itself.
-  const mine = findSession(S.sid);
-  $("#editPack").hidden = !(mine && mine.pack) && !SID_RE.test(normalizeCode(param("pack")));
-}
-$("#editBtn").addEventListener("click", () => {
-  if (!$("#fixCard").hidden || $("#editCard").hidden) openEdit(); else closeEdit();
-});
-$("#editClose").addEventListener("click", () => { closeEdit(); $("#editBtn").focus(); });
-/** #open=<code>&edit=1 (編集 on the top page) or &edit=words (from the editor): once, so that a reload shows the results. */
-function editFromAddress(sid) {
-  const how = param("edit");
-  if (how == null || S.sid !== sid || S.view !== "live") return;
-  history.replaceState(null, "", location.pathname + location.search + location.hash.replace(/&edit=[^&]*/, ""));
-  if (!S.survey) return;
-  if (how === "words" && S.form) openWording(); else openEdit();
-}
-
-/** 文言を直す: the survey's words as fields above its results (js/survey/wording.js). */
-function closeWording() {
-  const card = $("#fixCard");
-  card.hidden = true;
-  card.replaceChildren();
-  $("#fixWords").setAttribute("aria-expanded", "false");
-}
-async function openWording() {
-  const sid = S.sid;
-  if (!S.survey) return;
-  if (!S.form) { toast(t("err.network")); return; }          // the questions have not come yet
-  let m;
-  try { m = await import("./survey/wording.js"); } catch { toast(t("err.network")); return; }
-  if (S.sid !== sid || !S.form) return;
-  const card = $("#fixCard");
-  closeEdit();
-  card.hidden = false;
-  $("#fixWords").setAttribute("aria-expanded", "true");
-  m.wordingEditor(card, {
-    form: S.form,
-    errorText,
-    save: async form => {
-      const r = await api.fixForm(sid, S.key, form);
-      if (S.sid !== sid) return r.form;
-      S.form = r.form;
-      fixKept(sid, r.form);
-      if (S.panel) S.panel.setForm(r.form);
-      fillLive();
-      return r.form;
-    },
-    close: saved => {
-      closeWording();
-      if (saved) toast(t("svp.fix.done"));
-      $("#editBtn").focus();
-    },
-  });
-  card.scrollIntoView({ block: "nearest" });
-}
-$("#fixWords").addEventListener("click", openWording);
 
 /** Leaving a survey: stop its panel (timers) and give the page back to experiments. */
 function closePanel() {
@@ -490,25 +502,21 @@ function noticeText() {
 function fillLive() {
   if (!S.meta && !S.survey) return;
   const cfg = S.info.config || {};
-  if (S.survey) {
-    const name = surveyName();
-    $("#liveTitle").textContent = cfg.title || name;
-    $("#liveSub").textContent = cfg.title ? name : S.form && S.form.title ? t("sv.name") : "";
-    $("#editBtn").textContent = t("svp.edit");
-    if (!$("#editCard").hidden) drawEdit();
-    document.title = plain(`${t("share.liveEyebrow")} ${S.sid} | ${cfg.title || name}`);
-  } else {
-    const title = t(`exp.${S.exp}.title`);
-    $("#liveTitle").textContent = cfg.title || title;
-    $("#liveSub").textContent = cfg.title ? title : t(`exp.${S.exp}.lead`);
-    document.title = plain(`${t("share.liveEyebrow")} ${S.sid} | ${title}`);
-  }
+  const name = S.survey ? surveyName() : t(`exp.${S.exp}.title`);
   const open = S.info.open !== false;
   const chip = $("#openChip");
   chip.className = "chip " + (open ? "ok" : "mute");
   chip.textContent = open ? t("share.isOpen") : t("share.isClosed");
   $("#toggleOpen").textContent = open ? t("share.stop") : t("share.reopen");
   const n = S.items.size, off = [...S.items.values()].filter(i => i.omit).length;
+  // The bar: drawn when what it says has changed, not at every reply
+  const told = [name, cfg.title, open, S.at, S.kept, lang()].join("\n");
+  if (told !== S.told) {
+    S.told = told;
+    document.title = plain(`${w(S.at === "share" ? "share" : "bar.results")} ${S.sid} | ${cfg.title || name}`);
+    $("#stepTitle").textContent = plain(name);
+    drawBar();
+  } else if (!S.pack) bar.count(n);
   $("#countN").textContent = n;
   $("#countLabel").textContent = t("share.countLabel", { n });
   $("#bigCount").textContent = n;
@@ -545,7 +553,7 @@ async function poll(now = false) {
     S.info = { config: r.config, open: r.open, expires_at: r.expires_at };
     if (S.survey && r.form && !S.form) S.form = r.form;
     const title = S.survey ? r.config.title || (S.form && S.form.title) || "" : r.config.title;
-    updateSession(S.sid, { title, expires_at: r.expires_at, n: r.devices });
+    updateSession(S.sid, { title, expires_at: r.expires_at, n: r.devices, closed: r.open ? 0 : 1 });
     if (!S.kept && (S.form || !S.survey)) {
       // Its copy for another year, once each time the page is opened (js/kept.js)
       const m = findSession(S.sid);
@@ -666,6 +674,7 @@ $("#toggleOpen").addEventListener("click", async () => {
   try {
     const r = await api.update(S.sid, S.key, { open: !(S.info.open !== false) });
     S.info.open = r.open;
+    updateSession(S.sid, { closed: r.open ? 0 : 1 });
     fillLive();
     toast(r.open ? t("share.reopened") : t(S.survey ? "svp.stopped" : "share.stopped"));
   } catch (e) { toast(errorText(e)); }
@@ -679,15 +688,11 @@ $("#copyNotice").addEventListener("click", () => {
   copyFrom($("#noticeText"));
 });
 $("#copyAdmin").addEventListener("click", async () => {
-  // Shown in the session box as well, so the teacher can see what was copied.
+  // Shown as well, so that the teacher can see what was copied
+  $("#secretBox").hidden = false;
+  $("#otherPc").setAttribute("aria-expanded", "true");
   $("#adminUrl").textContent = adminLink();
-  if (!(await copyText(adminLink()))) {
-    $("#aboutBox").open = true;
-    $("#secretBox").hidden = false;
-    $("#otherPc").setAttribute("aria-expanded", "true");
-    selectText($("#adminUrl"));
-    toast(t("share.copyHand"));
-  } else toast(t("share.copied"));
+  await copyFrom($("#adminUrl"));
 });
 
 $("#extend").addEventListener("click", async () => {
@@ -724,7 +729,7 @@ $("#confirmYes").addEventListener("click", async () => {
       stopPolling();
       toast(t("share.deletedSession"));
       await sleep(600);
-      location.href = HOME;
+      location.href = MY;
     } else {
       S.items = new Map();
       S.since = 0;
@@ -741,7 +746,6 @@ $("#otherPc").addEventListener("click", () => {
   $("#otherPc").setAttribute("aria-expanded", String(!box.hidden));
   $("#adminUrl").textContent = adminLink();
 });
-$("#copyAdmin2").addEventListener("click", () => copyFrom($("#adminUrl")));
 
 // Saving
 const stamp = () => {
@@ -867,8 +871,12 @@ async function showPaste(id) {
 
 /** The paste view reuses the results card of the live view, without the QR code and the count. */
 function pasteLayout(on) {
-  if (on) { $("#live").hidden = false; $("#packTabs").hidden = true; }
-  for (const sel of ["#live .live-head", "#live .share-grid", "#peopleBox", "#aboutBox", "#countCard", "#hideChart"]) $(sel).hidden = on;
+  if (on) {
+    $("#live").hidden = false;
+    $("#live").dataset.at = "results";
+    $("#packTabs").hidden = $("#stepHead").hidden = true;
+  }
+  for (const sel of ["#live .share-grid", "#peopleBox", "#termCard", "#countCard", "#hideChart"]) $(sel).hidden = on;
 }
 $("#pasteGo").addEventListener("click", () => {
   const text = $("#pasteIn").value;
@@ -900,11 +908,20 @@ addEventListener("langchange", () => {
   S.words = null;   // made anew in this language
   draw();
   if (S.view === "pack" && packModule) packModule.then(m => m.onLang()).catch(() => {});
-  if (S.view === "live" && !$("#packTabs").hidden) packTabs(S.sid);
+  if (S.view === "live" && S.pack) packTabs();
 });
 let rz = 0;
 addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(draw, 150); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", draw);
 addEventListener("themechange", draw);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.view === "live") poll(true); });
+// The words of the survey were corrected in another tab: this one (on the classroom screen, say) shows the new ones
+addEventListener("storage", e => {
+  if (e.key !== KEPT_KEY || S.view !== "live" || !S.panel || !S.form) return;
+  const form = keptForm(S.sid);
+  if (!form || JSON.stringify(form) === JSON.stringify(S.form)) return;
+  S.form = form;
+  S.panel.setForm(form);
+  drawBar();
+});
 route();

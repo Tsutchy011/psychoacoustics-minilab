@@ -13,17 +13,25 @@
 <link rel="stylesheet" href="css/survey.css">
 <link rel="stylesheet" href="css/survey-panel.css">
 <link rel="stylesheet" href="css/lesson.css">
+<link rel="stylesheet" href="css/workspace.css">
 <script type="module" src="js/share.js"></script>
 </head>
 <body>
 <div class="wrap wide">
-  <header class="bar">
-    <a class="crumb" href="./" data-i18n="nav.list"></a>
+  <header class="ws-head">
+    <a class="brand" href="./">
+      <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke-width="2.6" stroke-linecap="round"><path d="M6 16h0"/><path d="M11 11.5a6.4 6.4 0 0 1 0 9"/><path d="M16 7.5a12 12 0 0 1 0 17"/><path d="M21 3.8a17.4 17.4 0 0 1 0 24.4"/></svg>
+      <span data-i18n="site.name">聴覚心理学ミニ実験</span>
+    </a>
+    <nav class="ws-tabs" data-i18n-attr="aria-label:nav.label">
+      <a href="./#my" aria-current="true" data-testid="tab-my" data-i18n="nav.my">授業・マイ教材</a>
+      <a href="./#catalog" data-testid="tab-catalog" data-i18n="nav.catalog">ミニ実験カタログ</a>
+    </nav>
     <div class="bar-tools">
       <button id="themeBtn" class="icon-btn" type="button"></button>
       <div class="seg" role="group" aria-label="Language / 言語">
         <button type="button" data-lang-btn="ja">日本語</button>
-        <button type="button" data-lang-btn="en">English</button>
+        <button type="button" data-lang-btn="en" aria-label="English"><span class="long">English</span><span class="short">EN</span></button>
       </div>
     </div>
   </header>
@@ -31,11 +39,12 @@
   <p id="demoBanner" class="banner demo" hidden data-i18n="demo.banner"></p>
   <p id="pageMsg" class="banner" hidden role="alert"></p>
 
-  <!-- 1. Before handing out: one button -->
+  <!-- The top of the page: where the material stands, its name, and its pages 編集｜配布・QR｜集計 (js/item-bar.js) -->
+  <div id="itemBar" hidden></div>
+
+  <!-- 1. An experiment before it is handed out: one button -->
   <section id="start" class="stack start" hidden>
     <div class="stack tight">
-      <p class="eyebrow" data-i18n="share.eyebrow"></p>
-      <h1 id="expTitle"></h1>
       <p id="expLead" class="lead"></p>
       <div id="expTags" class="row"></div>
     </div>
@@ -103,75 +112,40 @@
     </div>
   </section>
 
-  <!-- 2. Handing out: share by QR code or by link, responses, results -->
-  <section id="live" class="stack" hidden>
-    <!-- a step of a 授業パック (#open=<step>&pack=<pack>): the pack's tabs (js/pack-admin.js mountTabs) -->
+  <!-- 2. Handed out. Two pages of one material (data-at): "share" = QR code and link, how long the answers are kept;
+       "results" = the answers. How many have answered stands on both -->
+  <section id="live" class="stack two-pages" data-at="results" hidden>
+    <!-- a step of a 授業パック (#open=<step>&pack=<pack>): the pack's steps (js/pack-admin.js mountTabs), and which one this is -->
     <nav id="packTabs" class="pack-tabs" hidden></nav>
-    <div class="live-head">
-      <div class="stack tight">
-        <p class="eyebrow"><span data-i18n="share.liveEyebrow"></span> · <span data-i18n="home.code"></span> <span id="liveCode" class="code"></span></p>
-        <h1 id="liveTitle"></h1>
-        <p id="liveSub" class="muted"></p>
-      </div>
-      <div class="row live-acts">
-        <!-- surveys only: the two ways to change what was handed out (below) -->
-        <button id="editBtn" class="btn tint" type="button" hidden aria-expanded="false" aria-controls="editCard" data-testid="edit-survey"></button>
-      </div>
+    <div id="stepHead" class="step-head" hidden>
+      <h2 id="stepTitle" class="h-md ugc"></h2>
+      <a id="stepEdit" class="btn pill" href="#" data-testid="step-edit" data-i18n="share.stepEdit"></a>
     </div>
 
-    <!-- Surveys: 編集 (also from the top page: #open=<code>&edit=1, and &edit=words for the wording at once). Correct the
-         wording in place, or change the questions in a copy (survey/edit.html#from=<code>), each with what it keeps -->
-    <section id="editCard" class="card sv-edit" hidden aria-labelledby="editHead" data-testid="edit-card">
-      <div class="sv-edit-top">
-        <h2 id="editHead" class="h-md" tabindex="-1" data-svp="edit.title"></h2>
-        <button id="editClose" class="btn quiet" type="button" data-testid="edit-close" data-svp="edit.close"></button>
-      </div>
-      <div class="sv-edit-ways">
-        <div class="sv-edit-way">
-          <h3 data-svp="edit.words"></h3>
-          <p data-svp="edit.wordsNote"></p>
-          <button id="fixWords" class="btn tint" type="button" aria-expanded="false" aria-controls="fixCard" data-testid="fix-words" data-svp="fix"></button>
-        </div>
-        <div class="sv-edit-way">
-          <h3 data-svp="edit.copy"></h3>
-          <p data-svp="edit.copyNote"></p>
-          <p id="editPack" class="hint" data-svp="edit.packNote" hidden></p>
-          <a id="copyNew" class="btn tint" href="#" data-testid="edit-copy" data-svp="edit.copyGo"></a>
-        </div>
-      </div>
-    </section>
-    <!-- … and corrected wording, in its place (js/survey/wording.js) -->
-    <section id="fixCard" class="card sv-fix" hidden aria-labelledby="fixHead"></section>
-
-    <div class="share-grid">
-      <section class="card share-card qr-card" aria-labelledby="qrHead">
-        <h2 id="qrHead" class="h-sm" data-i18n="share.qrHead"></h2>
-        <div class="qr-row">
-          <div id="qrBox" class="qr"></div>
+    <div class="share-grid v-share">
+      <section class="card qr-big" aria-labelledby="qrHead">
+        <div id="qrBox" class="qr"></div>
+        <div class="stack qr-ways">
           <div class="stack tight">
-            <p class="hint" data-i18n="share.scan"></p>
+            <h2 id="qrHead" class="h-sm" data-i18n="share.qrHead"></h2>
             <p class="code-line"><span data-i18n="home.code"></span> <span id="qrCode" class="code"></span></p>
+            <p class="hint" data-i18n="share.scan"></p>
             <div class="row"><button id="bigBtn" class="btn primary" type="button" data-i18n="share.big"></button></div>
+            <p id="demoStudentP" class="hint" hidden><a id="demoStudent" href="#" data-i18n="demo.openStudent"></a></p>
           </div>
-        </div>
-        <p id="demoStudentP" class="hint" hidden><a id="demoStudent" href="#" data-i18n="demo.openStudent"></a></p>
-      </section>
-
-      <section class="card share-card link-card" aria-labelledby="linkHead">
-        <h2 id="linkHead" class="h-sm" data-i18n="share.linkHead"></h2>
-        <p id="studentUrl" class="url"></p>
-        <div class="row">
-          <button id="copyLink" class="btn primary" type="button" data-i18n="share.copyLink"></button>
-          <button id="copyNotice" class="btn" type="button" data-i18n="share.copyNotice"></button>
-        </div>
-        <p id="linkNote" class="hint" data-i18n="share.linkNote"></p>
-        <details class="more" id="noticeBox">
-          <summary data-i18n="share.noticeShow"></summary>
-          <pre id="noticeText" class="notice"></pre>
-        </details>
-        <div class="admin-box">
-          <div class="row"><button id="copyAdmin" class="btn" type="button" data-i18n="share.copyAdmin"></button></div>
-          <p class="hint" data-i18n="share.adminNote"></p>
+          <div class="stack tight">
+            <h2 id="linkHead" class="h-sm" data-i18n="share.linkHead"></h2>
+            <p id="studentUrl" class="url"></p>
+            <div class="row">
+              <button id="copyLink" class="btn tint" type="button" data-i18n="share.copyLink"></button>
+              <button id="copyNotice" class="btn" type="button" data-i18n="share.copyNotice"></button>
+            </div>
+            <p id="linkNote" class="hint" data-i18n="share.linkNote"></p>
+            <details class="more" id="noticeBox">
+              <summary data-i18n="share.noticeShow"></summary>
+              <pre id="noticeText" class="notice"></pre>
+            </details>
+          </div>
         </div>
       </section>
     </div>
@@ -192,7 +166,7 @@
       </div>
     </div>
 
-    <div class="card" id="resultsCard">
+    <div class="card v-results" id="resultsCard">
       <div class="row between">
         <h2 class="h-md" data-i18n="share.results"></h2>
         <button id="hideChart" class="btn" type="button"></button>
@@ -221,9 +195,9 @@
     </div>
 
     <!-- Surveys: the results of each question, filled by js/survey/panel.js (in place of the chart card) -->
-    <div id="surveyCard" class="stack sv-panel" hidden></div>
+    <div id="surveyCard" class="stack sv-panel v-results" hidden></div>
 
-    <details class="more card" id="peopleBox">
+    <details class="more card v-results" id="peopleBox">
       <summary><span data-i18n="share.people"></span></summary>
       <div class="stack">
         <p id="peopleNote" class="hint" data-i18n="share.peopleNote"></p>
@@ -231,34 +205,44 @@
       </div>
     </details>
 
-    <details class="more card" id="aboutBox">
-      <summary data-i18n="share.about"></summary>
-      <div class="stack">
-        <p id="expiry"></p>
-        <div class="row">
-          <button id="extend" class="btn" type="button" data-i18n="share.extend"></button>
-        </div>
-        <div class="row">
-          <button id="delResults" class="btn danger" type="button" data-i18n="share.delResults"></button>
-          <button id="delSession" class="btn danger" type="button" data-i18n="share.delSession"></button>
-        </div>
-        <div id="confirmBox" class="confirm" hidden>
-          <span id="confirmText"></span>
-          <button id="confirmYes" class="btn danger solid" type="button"></button>
-          <button id="confirmNo" class="btn" type="button" data-i18n="share.cancel"></button>
-        </div>
-        <button id="otherPc" class="btn quiet" type="button" aria-expanded="false" aria-controls="secretBox" data-i18n="share.otherPc" style="align-self:flex-start;"></button>
-        <div id="secretBox" class="secret" hidden>
-          <p data-i18n="share.secretWarn"></p>
-          <p id="adminUrl" class="url"></p>
-          <div class="row"><button id="copyAdmin2" class="btn" type="button" data-i18n="share.copyAdminShort"></button></div>
-        </div>
+    <section class="card v-share v-step" id="termCard" aria-labelledby="termHead">
+      <h2 id="termHead" class="h-sm" data-i18n="share.term"></h2>
+      <p id="expiry"></p>
+      <div class="row">
+        <button id="extend" class="btn" type="button" data-i18n="share.extend"></button>
       </div>
-    </details>
+      <details class="more" id="aboutBox">
+        <summary data-i18n="share.about"></summary>
+        <div class="stack">
+          <div class="stack tight">
+            <p class="hint" data-i18n="share.adminNote"></p>
+            <div class="row">
+              <button id="copyAdmin" class="btn" type="button" data-i18n="share.copyAdmin"></button>
+              <button id="otherPc" class="btn quiet" type="button" aria-expanded="false" aria-controls="secretBox" data-i18n="share.otherPc"></button>
+            </div>
+            <div id="secretBox" class="secret" hidden>
+              <p data-i18n="share.secretWarn"></p>
+              <p id="adminUrl" class="url"></p>
+            </div>
+          </div>
+          <div class="admin-box">
+            <div class="row">
+              <button id="delResults" class="btn danger" type="button" data-i18n="share.delResults"></button>
+              <button id="delSession" class="btn danger" type="button" data-i18n="share.delSession"></button>
+            </div>
+            <div id="confirmBox" class="confirm" hidden>
+              <span id="confirmText"></span>
+              <button id="confirmYes" class="btn danger solid" type="button"></button>
+              <button id="confirmNo" class="btn" type="button" data-i18n="share.cancel"></button>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
   </section>
 
-  <!-- 4. 授業パック: making one (#exp=pack) and its page (#open=<pack>), drawn by js/pack-admin.js -->
-  <section id="pack" class="stack" hidden></section>
+  <!-- 4. 授業パック: making or changing one (#exp=pack) and its pages (#open=<pack>), drawn by js/pack-admin.js -->
+  <section id="pack" class="stack two-pages" hidden></section>
 
   <!-- 3. Without the server: paste results gathered elsewhere -->
   <section id="paste" class="stack" hidden>

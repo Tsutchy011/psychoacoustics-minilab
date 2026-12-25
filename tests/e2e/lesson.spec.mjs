@@ -221,13 +221,14 @@ test("a teacher makes a pack from what was handed out, gets one link, and moves 
   expect(await plainText(page.locator("[data-testid=pack-preview]"))).toMatch(/^第11回 聴覚心理学\n① 第11回 ふりかえり（アンケート）：送信 10:31\n/);
 
   await page.locator("[data-testid=pack-publish]").click();
-  await expect(page).toHaveURL(/share\.html#open=[2-9a-z]{7}$/);
+  await expect(page).toHaveURL(/share\.html#open=[2-9a-z]{7}&view=qr$/);
   const code = (await page.locator("[data-testid=pack-code]").textContent()).trim();
   expect(await plainText(page.locator("[data-testid=pack-url]"))).toBe(new URL(`lesson.html?p=${code}`, baseURL).href);
   await expect(page.locator("[data-testid=pack-qr] svg")).toBeVisible();
   expect(await plainText(page.locator("[data-testid=pack-riape]"))).toBe("Googleフォーム（欄を分ける）");
 
   // Each step's results, under the pack's tabs
+  await page.locator("[data-testid=view-results]").click();
   await page.locator("[data-testid=pack-open-1]").click();
   await expect(page).toHaveURL(new RegExp(`#open=${sv.sid}&pack=${code}$`));
   await expect(page.locator("#packTabs")).toBeVisible();
@@ -239,10 +240,11 @@ test("a teacher makes a pack from what was handed out, gets one link, and moves 
   await page.locator("[data-testid=pack-tab-home]").click();
   await expect(page.locator("[data-testid=pack-steps]")).toBeVisible();
 
-  // The top page lists the pack; its steps are inside it
+  // 授業・マイ教材 lists the pack; its steps are inside it
   await page.goto("./");
-  const mine = await plainText(page.locator("#mineList"));
-  expect(mine).toContain("第11回 聴覚心理学 · 授業パック");
+  await expect(page.locator("#my .item")).toHaveCount(1);
+  const mine = await plainText(page.locator("#my .item"));
+  expect(mine).toMatch(/^授業パック受付中第11回 聴覚心理学①/);
   expect(mine).not.toContain(sv.sid);
   expect(mine).not.toContain(ex.sid);
 });
@@ -312,7 +314,8 @@ test("steps picked quickly one after the other stay in that order while the serv
   // Handed out before the titles are there: the pack waits for them
   await page.locator("[data-testid=pack-publish]").click();
   through();
-  await expect(page).toHaveURL(/share\.html#open=[2-9a-z]{7}$/);
+  await expect(page).toHaveURL(/share\.html#open=[2-9a-z]{7}&view=qr$/);
+  await page.locator("[data-testid=view-results]").click();
   await expect(page.locator("[data-testid=pack-steps]")).toBeVisible();
   expect(await plainText(page.locator("[data-testid=pack-steps]"))).toMatch(/第11回 ふりかえり[\s\S]*質問コーナー[\s\S]*ラウドネスのマグニチュード推定/);
 });
@@ -335,13 +338,13 @@ test("the heading over the stepper: written on the pack's page at any time, 「�
   await student.goto(`lesson.html?p=${pk.sid}`);
   expect(await heading()).toContain("授業パック");
 
-  await page.goto(`share.html#open=${pk.sid}`);
+  await page.goto(`share.html#open=${pk.sid}&view=qr`);
   const edit = page.locator("[data-testid=pack-title-edit]");
   expect(await plainText(edit)).toBe("見出しを付ける");
   await edit.click();
   await page.locator("[data-testid=pack-title-input]").fill("第11回 聴覚心理学");
   await page.locator("[data-testid=pack-title-save]").click();
-  await expect(page.locator("#pack h1")).toHaveText("第11回 聴覚心理学");
+  await expect.poll(() => plainText(page.locator("#liveTitle"))).toBe("第11回 聴覚心理学");
   await expect(page.locator("[data-testid=pack-open-1]")).toHaveCount(0);             // no keys of the steps here: only the heading changed
   await student.evaluate(() => sessionStorage.clear());
   await student.goto(`survey/?s=${sv.sid}&p=${pk.sid}`);
@@ -382,11 +385,13 @@ test("adding what another browser handed out: a code, a teacher URL, and what is
   await expect(page.locator("[data-testid=pack-step-2-name]")).toHaveAttribute("placeholder", "ラウドネスのマグニチュード推定");
 
   await page.locator("[data-testid=pack-publish]").click();
+  await page.locator("[data-testid=view-results]").click();
   await expect(page.locator("[data-testid=pack-steps]")).toBeVisible();
   await expect(page.locator("[data-testid=pack-open-1]")).toHaveCount(0);
   await expect(page.locator("[data-testid=pack-open-2]")).toBeVisible();
   // The copy for another year says which step's questions it could not read
-  await page.locator("#pack details.more.card summary").click();
+  await page.locator("[data-testid=view-share]").click();
+  await page.locator("[data-testid=pack-about] > summary").click();
   await expect.poll(() => plainText(page.locator("[data-testid=pack-kept]"))).toContain("① 第11回 ふりかえり");
 });
 
@@ -405,6 +410,8 @@ test("a waiting page between two steps: students wait there, and go on by themse
   await page.locator("[data-testid=pack-wait-1-remove]").click();
   await page.locator("[data-testid=pack-wait-add-end]").click();
   await page.locator("[data-testid=pack-publish]").click();
+  await expect(page.locator("[data-testid=pack-qr] svg")).toBeVisible();
+  await page.locator("[data-testid=view-results]").click();
   await expect(page.locator("[data-testid=pack-wait-open-2]")).toBeVisible();
   const code = (await page.locator("[data-testid=pack-code]").textContent()).trim();
   await expect(page.locator("[data-testid=pack-wait-1]")).toHaveCount(0);
@@ -461,14 +468,16 @@ test("copies: what was handed out can be handed out again after its period, with
   await expect.poll(() => page.evaluate(() => (JSON.parse(localStorage.getItem("pc.kept") || "{}").items || []).length)).toBe(2);
   const kept = await page.evaluate(() => localStorage.getItem("pc.kept"));
   for (const r of [pk, sv, ex, solo]) expect(kept.includes(r.key)).toBe(false);
-  await expect(page.locator("[data-testid=kept]")).toBeHidden();                       // still handed out: listed above
+  const rows = page.locator("#my .item");
+  await expect(rows).toHaveCount(2);                                                   // still handed out: listed once, not as copies too
+  await expect(page.locator("#my .item[data-state=live]")).toHaveCount(2);
 
   // The period is over
   for (const r of [pk, sv, ex, solo]) expect((await post(`v1/sessions/${r.sid}/delete`, { key: r.key, what: "session" })).ok()).toBe(true);
   await page.evaluate(() => localStorage.setItem("pc.sessions", "[]"));
   await page.reload();
-  await page.locator("[data-testid=kept] summary").click();
-  await expect(page.locator("[data-testid=kept] li")).toHaveCount(2);
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator("#my .item[data-state=past]")).toHaveCount(2);
   const saving = page.waitForEvent("download");
   await page.locator("[data-testid=kept-save]").click();
   const file = await (await saving).path();
@@ -481,7 +490,7 @@ test("copies: what was handed out can be handed out again after its period, with
   await expect(page.locator("[data-testid=pack-wait-note-2]")).toHaveValue("説明を聞いてください");
   await expect(page.locator("[data-testid=pack-entry-1234567890]")).toHaveValue("all");
   await page.locator("[data-testid=pack-publish]").click();
-  await expect(page.locator("[data-testid=pack-steps]")).toBeVisible();
+  await expect(page.locator("[data-testid=pack-qr] svg")).toBeVisible();
   const code = (await page.locator("[data-testid=pack-code]").textContent()).trim();
   const now = await (await page.request.get(new URL(`v1/sessions/${code}`, baseURL).href)).json();
   expect(now.config.steps.map(s => [s.exp, s.title])).toEqual([["survey", "ふりかえり"], ["magnitude", ""]]);
@@ -512,11 +521,12 @@ test("copies: what was handed out can be handed out again after its period, with
   await pc2.locator(`[data-testid=kept-again-${pk.sid}]`).click();
   await expect(pc2.locator("[data-testid=pack-from]")).toBeVisible();
   await pc2.goto("./");
-  await pc2.locator("[data-testid=kept] summary").click();
-  await expect(pc2.locator("[data-testid=kept] li")).toHaveCount(2);
-  await pc2.locator(`[data-testid=kept-remove-${solo.sid}]`).click();
-  await pc2.locator("[data-testid=kept-remove-yes]").click();
-  await expect(pc2.locator("[data-testid=kept] li")).toHaveCount(1);
+  const there = pc2.locator("#my .item");
+  await expect(there).toHaveCount(2);
+  await pc2.locator(`[data-testid=item-more-${solo.sid}]`).click();
+  await pc2.locator("[data-testid=item-remove]").click();
+  await expect(there).toHaveCount(1);
+  await expect(pc2.locator(`[data-testid=item-${pk.sid}]`)).toBeVisible();
   await other.close();
 });
 
@@ -537,7 +547,8 @@ test("a student's browser has no list of copies, and no page shows an empty part
   await expect(page.locator("#send .ok-text, #send [role=status]").first()).toBeVisible();
   expect(await words()).toEqual([]);
   await page.goto("./");
-  await expect(page.locator("#mine")).toBeHidden();
+  await expect(page.locator("#my")).toBeHidden();                                       // the catalogue, and nothing listed
+  await expect(page.locator("#catalog")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("pc.kept"))).toBe(null);
   await page.goto("share.html#exp=pack");
   await expect(page.locator("[data-testid=pack-preview]")).toBeVisible();

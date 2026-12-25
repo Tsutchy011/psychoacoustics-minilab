@@ -1,36 +1,42 @@
 // The survey editor (survey/edit.html): write a survey or quiz, check it, preview it and hand it out.
 //
-// The page: a slim bar that follows the page, with the toolbar (構成から作る / 開く・取り込む ▾ / ファイルに保存 /
-// the autosave time and size / 配布する) and three tabs:
+// The page: where the survey stands (授業・マイ教材 / 科目 / 第○回), its name and its three pages 編集｜配布・QR｜集計
+// (js/item-bar.js); a line that says what it is now (a draft, handed out, or a copy); then a slim bar that follows the page,
+// with the toolbar (新規作成 / 構成から作る / 開く・取り込む ▾ / ファイルに保存 / the autosave time and size), two tabs, and the
+// one way on (配布へ進む; for a survey that is handed out 変更を反映する, or 新しいQRコードで配布する when more than words changed):
 //   質問            the title block, a line of chips with the settings (they lead to 設定), then one card per item;
 //                   a floating dock at the bottom adds items and shows short messages with Undo
 //   設定            quiz marking, who sees the class results (all questions at once), and the details of handing
 //                   out (period, class name, language of the student page)
-//   プレビュー・配布  the check before handing out, the student page in a new tab, and the button that makes the
-//                   link and QR code
+//   (配布・QR)       the last look before handing out: the check, the student page in a new tab, and the button that
+//                   makes the link and QR code. Once it is handed out, 配布・QR and 集計 are pages of share.html
 // Dialogs (survey/edit-*.js): 構成から作る (presets and a builder), 過去のアンケートから質問を取り込む, テンプレートセット,
 // Google Forms results (CSV, Excel, ZIP), and AI answers. The modules that read those files and AI answers (csv-import.js, xlsx-read.js,
 // lenient.js, ai-prompt.js) load when they are needed, so that the editor works without them.
 //
 // Kept in this browser (localStorage):
 //   pc.survey.draft    the draft, saved shortly after every change:
-//                      { v: 1, form, savedId, base, bulk, created, at, prov, dist }
+//                      { v: 1, form, savedId, base, out, bulk, created, at, prov, place, dist }
 //                      savedId: the saved copy it belongs to; base: the draft as last opened or saved (JSON),
-//                      to tell whether it changed since; bulk: the visibility chosen for all questions;
+//                      to tell whether it changed since; out: the handout it is, or is a copy of; place: the subject
+//                      and week it is made for, until it has a saved copy (js/workspace.js); bulk: the visibility
+//                      chosen for all questions;
 //                      prov: items whose title is still a provisional one (selected when entered, so typing
 //                      replaces it; "form" for the survey title); dist: { days, title, lang } for handing out.
 //                      Written in another tab of the site, it is taken in here (syncDraft; Undo brings back
 //                      what this tab had), so that no tab writes an older copy over it.
-//   pc.survey.library  named copies by subject (科目), up to 20 in each subject (survey/saved.js; the list of
-//                      older pages, pc.survey.saved, is taken into it once)
+//   pc.survey.library  the saved surveys by subject (科目; survey/saved.js; the list of older pages, pc.survey.saved, is
+//                      taken into it once). When another survey takes the draft's place, the draft is kept there by
+//                      itself (putAway): nothing that was made is lost, and 授業・マイ教材 lists it
 //   pc.survey.sets     template sets (survey/sets.js)
 //   pc.survey.preview  the form that the student page shows with ?preview=1 (nothing is sent anywhere)
 // Files: ファイルに保存 writes one HTML file (survey/keepfile.js) that reads and prints well and carries the draft;
 // 開く・取り込む → ファイルを開く (or a file dropped on the page) reads it back, template sets, older JSON files,
 // and AI answers saved as JSON too.
-// #from=<code> copies the questions of a survey that this browser handed out into a new draft.
-// #saved=<id> (編集 on the top page) opens a survey saved in this browser.
-// #new (作成・配布 on the top page) opens an empty survey, as 新規作成 does.
+// The address opens a survey, once (a reload goes on with what is there):
+//   #new&at=<week>   an empty one, for that week (js/workspace.js placeAt)       #saved=<id>   a saved one
+//   #live=<code>     one that is handed out, to correct its words                #from=<code>  a copy of one that was
+//   &tab=distribute  … at the last look before handing out
 //
 // The form format and every check are in js/survey/form.js (cleanForm). This page only builds forms in that
 // shape. A problem shows once the teacher has typed in the box concerned and left it, or tries to preview or
@@ -42,15 +48,19 @@
 
 import { t, tIn, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i18n.js";
 import { $, $$, el, put, param, store, saveBlob } from "../js/util.js";
-import { api, DEMO, CONFIGURED, NO_ITEMS, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks } from "../js/api.js";
-import { findKept, keepHandout, keptForm, readKept } from "../js/kept.js";
+import { api, DEMO, CONFIGURED, NO_ITEMS, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks, updateSession } from "../js/api.js";
+import { findKept, fixKept, keepHandout, keptForm, readKept } from "../js/kept.js";
+import { PACK } from "../js/lesson-pack.js";
+import { itemBar, newRow, pagesOf, rowWhere } from "../js/item-bar.js";
+import { madeWords, nameOf as nameOfRow, readAll, w } from "../js/place.js";
+import { change, handedOut, keepSurvey, placeAt, removeSubjectOf } from "../js/workspace.js";
 import { keepMissing } from "../js/kept-list.js";
 import { initThemeButton } from "../js/theme.js";
 import { waitMark } from "../js/wait.js";
 import { SITE_ROOT } from "../config.js";
 import {
   SURVEY, FORM_V, TYPES, BLOCKS, VIS, TEXT_TYPES, CHOICE_TYPES, GRID_TYPES, GRADABLE, ICONS, LIMITS,
-  FormError, cleanForm, formBytes, blankItem, newId, youtubeId, defaultVis,
+  FormError, cleanForm, formBytes, blankItem, newId, youtubeId, defaultVis, shapeChange,
 } from "../js/survey/form.js";
 import { addSurveyWords, addPageWords } from "../js/survey/words.js";
 import { buildKeepFile, buildSetFile, keepFileName, readSurveyFile } from "./keepfile.js";
@@ -63,12 +73,12 @@ import { initAi } from "./edit-ai.js";
 import { initAgent, importPayload, importHints } from "./agent.js";
 import { initKeys, chips, markKeys, keysLine, menuKeys } from "./edit-keys.js";
 import { createHistory, kindOfInput, placeOf } from "./history.js";
-import { isBlank, isHandedOut, markOf, onlyHere } from "./resume.js";
+import { isBlank, markOf, onlyHere } from "./resume.js";
 import { nextLabel, copiedTitle } from "./series.js";
 import { closeDialog, setFocusFallback } from "./dialogs.js";
 import {
-  LIB_KEY, OLD_KEY, PER_SUBJECT, SUBJECTS_MAX, readLibrary, writeLibrary, removeOld, memoryStorage, countIn, surveysIn,
-  findSubject, findSurvey, subjectNamed, addSubject, currentSubject, renameSubject, removeSubject, putSurvey, moveSurvey,
+  LIB_KEY, PER_SUBJECT, SUBJECTS_MAX, UNFILED, readLibrary, writeLibrary, removeOld, memoryStorage, countIn, surveysIn,
+  findSubject, findSurvey, subjectNamed, addSubject, currentSubject, renameSubject, putSurvey, moveSurvey,
   renameSurvey, removeSurvey,
 } from "./saved.js";
 import jaWords from "./i18n/edit.ja.js";
@@ -92,7 +102,7 @@ const MEDIA_KINDS = ["tone", "image", "video", "audio"];       // what a questio
 const ADD_MEDIA = ["image", "video", "audio"];
 const NEW_TONE = { f: 1000, ms: 500, db: -20 };
 const UNTITLED = { section: "sve.untitledSec", text: "sve.untitledBlock", image: "sve.untitledBlock", video: "sve.untitledBlock" };
-const TABS = ["q", "s", "d"];
+const TABS = ["q", "s"], PANELS = [...TABS, "d"];     // d: the last look before handing out (配布・QR in the bar above)
 const DAYS = { lo: 1, hi: 90, dflt: 30 };
 const SAVED_FIRST = 4;                               // saved surveys shown at first in 開く・取り込む
 // The student page. Inside the trial viewer, folders do not open their index.html by themselves.
@@ -105,6 +115,8 @@ const S = {
   savedId: "",           // the saved copy this draft belongs to ("" = none)
   base: "",              // the draft as last opened or saved (JSON)
   out: null,             // handed out from here: { sid, at, mark (survey/resume.js), copy: a copy of that survey }
+  place: null,           // the subject and week it is made for: { subject, topic, at }, while it is only in the draft
+  first: false,          // … it goes into the first week, which is made with the first words written (#new&at=first)
   bulk: "",              // the visibility chosen for all questions; new questions get it too
   created: 0,            // when this draft was started (kept in saved files)
   savedAt: 0,            // the last autosave
@@ -113,7 +125,7 @@ const S = {
   optTitle: "",          // … the class name shown with it
   optLang: lang(),       // … the language of the student page
   optLangSet: false,     // … chosen by the teacher (otherwise it follows this page)
-  tab: "q",              // q (questions) | s (settings) | d (preview and handing out)
+  tab: "q",              // q (questions) | s (settings) | d (the last look before handing out)
   scroll: {},            // the scroll position of each tab when it was left
   cur: "",               // the selected item: new items go after it
   folded: new Set(),     // collapsed items
@@ -124,7 +136,7 @@ const S = {
   fresh: new Set(),      // "<id>:<code>": problems not shown yet (a box just added and not typed in)
   titleSeen: new Set(),  // questions whose title box was visited (an empty one then gets a quiet note)
   previewed: false,      // a preview was opened from this page: keep it up to date
-  pending: null,         // a start action waiting for the answer to "save the draft first?"
+  pending: null,         // a start action waiting for an answer, as the draft cannot be kept in this browser
   askFrom: null,         // the button that asked
   undo: false,           // the message in the dock offers 元に戻す
   doc: 0,                // which draft this is: another survey in its place gets the next number (undo and redo)
@@ -301,6 +313,7 @@ function readDraft() {
   S.savedId = typeof d.savedId === "string" && findSurvey(readLib(), d.savedId) ? d.savedId : "";
   S.base = typeof d.base === "string" ? d.base : "";
   S.out = readOut(d.out);
+  S.place = isObj(d.place) ? { subject: str(d.place.subject), topic: str(d.place.topic), at: Number(d.place.at) || 0 } : null;
   S.bulk = VIS.includes(d.bulk) ? d.bulk : "";
   S.savedAt = Number(d.at) || 0;
   S.created = Number(d.created) || S.savedAt || Date.now();
@@ -314,19 +327,27 @@ function readDraft() {
 
 const readOut = o => (isObj(o) && SID_RE.test(str(o.sid)) ? { sid: o.sid, at: Number(o.at) || 0, mark: str(o.mark), copy: o.copy === true } : null);
 
-let saveTimer = 0;
+let saveTimer = 0, stored = true;                        // stored: this browser took the draft (it may refuse to store anything)
 function persist() {
   clearTimeout(saveTimer);
   saveTimer = 0;
   S.savedAt = Date.now();
-  store.set(DRAFT, {
+  if (S.first && !isBlank(S.form)) {
+    // The first words for a class that has no weeks yet: now it gets its first subject and week
+    const r = change(d => placeAt(d, "first", madeWords()));
+    forgetLib();
+    S.first = false;
+    if (r.ok) S.place = { ...r.value, at: S.savedAt };
+  }
+  stored = store.set(DRAFT, {
     v: 1, form: S.form, savedId: S.savedId, base: S.base, out: S.out, bulk: S.bulk, created: S.created, at: S.savedAt,
-    prov: [...S.prov], dist: { days: S.days, title: S.optTitle, lang: S.optLangSet ? S.optLang : "" },
+    place: S.place, prov: [...S.prov], dist: { days: S.days, title: S.optTitle, lang: S.optLangSet ? S.optLang : "" },
   });
-  hist.note({ savedId: S.savedId, base: S.base, out: S.out, created: S.created });
+  hist.note({ savedId: S.savedId, base: S.base, out: S.out, created: S.created, place: S.place });
   if (S.previewed) writePreview();
   renderDraftState();
   renderOut();
+  drawBar();
 }
 const flush = () => { if (saveTimer) persist(); };
 
@@ -346,7 +367,7 @@ function syncDraft() {
   if (!readDraft()) return;
   S.doc = ++docs;
   if (S.cur && !findItem(S.cur)) S.cur = "";
-  if (JSON.stringify(S.form) === mine) { hist.note(step()); renderDraftState(); return; }
+  if (JSON.stringify(S.form) === mine) { hist.note(step()); renderDraftState(); renderOut(); drawBar(); return; }
   commit();
   S.problems = [];
   if (S.previewed) writePreview();
@@ -382,7 +403,7 @@ let ime = 0, imes = 0;                                   // the IME's conversion
  *  out. The saved copy that the draft belongs to goes with it: saving is not undone. */
 const step = () => ({
   json: JSON.stringify({ form: S.form, prov: [...S.prov], bulk: S.bulk, days: S.days, cls: S.optTitle, lang: S.optLangSet ? S.optLang : "" }),
-  doc: S.doc, savedId: S.savedId, base: S.base, out: S.out, created: S.created,
+  doc: S.doc, savedId: S.savedId, base: S.base, out: S.out, created: S.created, place: S.place,
 });
 /** If the draft is not as it was at the last step: remember that one, so that Undo brings it back. An offer to undo
  *  an earlier change then goes away. */
@@ -462,7 +483,7 @@ function travel(d, { byKey = false } = {}) {
   if (to.doc !== from.doc) {
     // Another draft was in its place: this one belongs to its own saved copy again (if that is still there).
     const gone = to.savedId && !findSurvey(readLib(), to.savedId);
-    Object.assign(S, { doc: to.doc, created: to.created, savedId: gone ? "" : to.savedId, base: gone ? "" : to.base, out: to.out });
+    Object.assign(S, { doc: to.doc, created: to.created, savedId: gone ? "" : to.savedId, base: gone ? "" : to.base, out: to.out, place: to.place || null });
   }
   S.folded.delete(place.item);
   persist();
@@ -521,7 +542,7 @@ function clearMsg() {
   box.hidden = true;
   box.replaceChildren();
   renderDock();
-  if (hadFocus) (S.tab === "q" ? $("#addQ") : $("#tab" + S.tab.toUpperCase())).focus();
+  if (hadFocus) $({ q: "#addQ", s: "#tabS", d: "#distBtn" }[S.tab]).focus();
 }
 const dropUndo = () => { if (S.undo) clearMsg(); };
 /** 元に戻す in a message. The button goes away with it, so the focus goes to what came back (not on phones and tablets,
@@ -714,16 +735,18 @@ function goToItem(id, code = "") {
 // ---------------------------------------------------------------- tabs
 
 function setTab(tab, { focus = false } = {}) {
-  if (!TABS.includes(tab)) return;
+  if (!PANELS.includes(tab)) return;
   if (tab !== S.tab) {
     S.scroll[S.tab] = scrollY;
     S.tab = tab;
+    for (const k of PANELS) $("#panel" + k.toUpperCase()).hidden = k !== tab;
     for (const k of TABS) {
       const on = k === tab, b = $("#tab" + k.toUpperCase());
       b.setAttribute("aria-selected", String(on));
-      b.tabIndex = on ? 0 : -1;
-      $("#panel" + k.toUpperCase()).hidden = !on;
+      b.tabIndex = on || (tab === "d" && k === "q") ? 0 : -1;
     }
+    renderGo();
+    drawBar();
     closeMenus();
     closePanels();
     renderDock();
@@ -735,15 +758,15 @@ function setTab(tab, { focus = false } = {}) {
     if (Number.isFinite(y)) scrollTo(0, y);
     if (tab === "q") growAll($("#panelQ"));
   }
-  if (focus) $("#tab" + tab.toUpperCase()).focus();
+  if (focus && TABS.includes(tab)) $("#tab" + tab.toUpperCase()).focus();
 }
 
 // ---------------------------------------------------------------- drawing the page
 
 function renderAll() {
-  document.title = plain(`${t("sve.title")} | ${t("site.name")}`);
   renderDraftState();
   renderOut();
+  drawBar();
   renderAsk();
   if (S.panel === "open") renderSaved();
   renderSettings();
@@ -766,25 +789,170 @@ function renderDraftState() {
   const box = $("#draftState");
   box.textContent = S.savedAt ? t("sve.draft.auto", { time: fmtTime(S.savedAt) }) : "";
   const lib = readLib(), e = findSurvey(lib, S.savedId), sub = e && findSubject(lib, e.subject);
-  box.title = e ? p(JSON.stringify(S.form) === S.base ? "sve.draft.of" : "sve.draft.ofChanged", { title: e.title, subject: sub ? sub.name : "" }) : "";
+  box.title = e ? p(JSON.stringify(S.form) === S.base ? "sve.draft.of" : "sve.draft.ofChanged", { title: e.title, subject: sub ? subjName(sub) : "" }) : "";
 }
 
-/** Under the toolbar: this survey was handed out, or it is a copy of one that was. What changes here does not reach the
- *  students, so the note says so, and where to go for that. It goes away with the handout (deleted, or its period over). */
+// ---------------------------------------------------------------- what the survey is: a draft, handed out, or a copy
+
+/** The handout that this survey is; null for a draft, a copy, or when the handout is gone (deleted, or its period over). */
+const liveOut = () => (S.out && !S.out.copy && findSession(S.out.sid) ? S.out : null);
+let live = null;                                         // { sid, form } as the students have it: the copy in this browser, then the server's
+function liveForm() {
+  const o = liveOut();
+  if (o && (!live || live.sid !== o.sid)) {
+    const form = keptForm(o.sid);
+    live = form ? { sid: o.sid, form: tidy(form) || form } : null;
+  }
+  return o && live ? live.form : null;
+}
+const tidy = form => { try { return cleanForm(form); } catch { return null; } };
+
+/** What comes next: "go" (to hand it out), or for a survey that is handed out "same" (nothing to do), "apply" (only words
+ *  changed: they go to the students under the same QR code) or "new" (more than words: it needs a new one). */
+let next = { sid: "", kind: "go" };
+function nextStep() {
+  const o = liveOut();
+  if (!o) return (next = { sid: "", kind: "go" }).kind;
+  const was = liveForm(), now = tidy(S.form);
+  if (!was || !now) return next.sid === o.sid && now ? "apply" : next.sid === o.sid ? next.kind : "apply";       // being written: as it was
+  next = { sid: o.sid, kind: JSON.stringify(was) === JSON.stringify(now) ? "same" : shapeChange(was, now) ? "new" : "apply" };
+  return next.kind;
+}
+const GO = { go: "go", new: "goNew", same: "apply", apply: "apply" };
+/** The one solid button of the page, always in sight in the bar. */
+function renderGo() {
+  const kind = nextStep(), b = $("#distGo"), word = kind === "apply" && S.busy ? "applying" : GO[kind];
+  b.dataset.testid = GO[kind] === "apply" ? "out-apply" : "tb-distribute";
+  b.hidden = S.tab === "d" && GO[kind] !== "apply";      // there it is the button of the page itself
+  b.disabled = S.busy;
+  b.setAttribute("aria-disabled", String(kind === "same"));
+  $("#distGoText").replaceChildren(el("span", { class: "sve-long" }, w("band." + word)), el("span", { class: "sve-short" }, w(`band.${word}Short`)));
+  markKeys(b, plain(w("band." + word)), "distribute");
+}
+function goOn() {
+  const kind = nextStep();
+  if (kind === "apply") applyWords();
+  else if (kind === "same") notify(w("band.same"));
+  else goDistribute();
+}
+
+/** The line under the name: what it means to change something here, now. */
 let outShown = "";
 function renderOut() {
-  const o = S.out && findSession(S.out.sid) ? S.out : null, box = $("#outNote");
-  const key = o ? [o.sid, o.at, o.copy, lang()].join() : "";
-  if (key === outShown) return;                          // a link that has the focus keeps it
+  renderGo();
+  const o = S.out && findSession(S.out.sid) ? S.out : null, box = $("#outNote"), { pack } = (o && findSession(o.sid)) || {};
+  const within = pack && !o.copy ? findSession(pack) : null;
+  const state = !stored ? "notKept" : !o ? "draft" : o.copy ? "copy" : nextStep() === "new" ? "shape" : "live";
+  const key = [state, o && o.sid, o && o.at, within && within.title, lang()].join();
+  box.hidden = false;
+  if (key === outShown) return;                          // a button that has the focus keeps it
   outShown = key;
-  box.hidden = !o;
-  const to = o ? "../share.html#open=" + o.sid : "";
-  put(box, o && [
-    el("p", {}, t(o.copy ? "sve.out.copy" : "sve.out.done", { date: `${fmtDate(o.at)} ${fmtTime(o.at)}`, code: o.sid })),
-    el("div", { class: "row" },
-      o.copy ? null : el("a", { class: "btn", href: to + "&edit=words", "data-testid": "out-words" }, t("sve.out.words")),
-      el("a", { class: "btn", href: to, "data-testid": "out-results" }, t(o.copy ? "sve.out.resultsOf" : "sve.out.results"))),
-  ]);
+  box.className = "band" + ({ live: " live", shape: " warn", notKept: " bad" }[state] || "");
+  box.dataset.testid = o ? "out-note" : "draft-note";
+  put(box,
+    el("p", {}, state === "notKept" ? [t("sve.saved.noRoom"), " ", w("band.notKept")] : w("band." + state, o ? { date: fmtDate(o.at), code: o.sid } : {}),
+      within ? el("span", { id: "editPack" }, " ", w("band.inPack", { title: within.title || plain(w("untitledPack")) })) : null),
+    state === "live" || state === "shape" ? el("button", { type: "button", class: "btn", "data-testid": "edit-copy", title: plain(w("band.copyNote")), onclick: makeCopy }, w("band.copyGo")) : null);
+}
+
+/** 変更を反映する: the corrected words go to the students' pages, under the same QR code; the answers stay. */
+async function applyWords() {
+  if (S.busy) return;
+  runCheck();
+  if (S.problems.length) {
+    markAttempt();
+    notify(t("sve.dist.fixFirst", { msg: plain(problemLine(S.problems[0])) }), { error: true });
+    goTo(S.problems[0]);
+    return;
+  }
+  const { sid } = liveOut(), { key } = findSession(sid);
+  S.busy = true;
+  renderGo();
+  try {
+    const { form } = await api.fixForm(sid, key, cleanForm(S.form));
+    fixKept(sid, form);
+    live = { sid, form };
+    if (S.out && S.out.sid === sid && !S.out.copy) {
+      S.out = { ...S.out, mark: markOf(form) };
+      const e = savedEntry(S.savedId);
+      if (e && change(d => keepSurvey(d, { id: e.id, form: clone(S.form) })).ok) S.base = JSON.stringify(S.form);
+      forgetLib();
+      persist();
+    }
+    notify(w("band.applied"));
+  } catch (e) {
+    if (e.code === "bad_form") await checkLive();         // it is not what this page took it for: corrected elsewhere, say
+    notify(e.code === "bad_form" ? w(nextStep() === "new" ? "band.shape" : "band.again") : e.code === "not_found" || e.code === "bad_key" ? t("sve.from.gone") : errorText(e), { error: true });
+  }
+  S.busy = false;
+  renderOut();
+  renderDist();
+}
+
+/** The survey as the server has it: its words may have been corrected on another computer. */
+async function checkLive() {
+  const o = liveOut(), mine = o && findSession(o.sid);
+  if (!mine || !CONFIGURED) return;
+  let r;
+  try { r = await api.results(o.sid, mine.key, NO_ITEMS, true); } catch { return; }          // offline: the copy here will do
+  updateSession(o.sid, { n: r.devices, expires_at: r.expires_at, closed: r.open ? 0 : 1 });
+  if (!isObj(r.form) || !liveOut() || S.out.sid !== o.sid) return;
+  const untouched = nextStep() === "same";
+  live = { sid: o.sid, form: r.form };
+  fixKept(o.sid, r.form);
+  if (untouched && nextStep() !== "same") {
+    S.form = normalize(r.form).form;
+    S.out = { ...S.out, mark: markOf(r.form) };
+    hist = createHistory(step());
+    persist();
+    renderAll();
+  } else { renderOut(); drawBar(); }
+}
+
+/** コピーを作る: what is on the page, as a draft of its own beside the one that is handed out. */
+function makeCopy() {
+  const o = S.out, form = clone(S.form), place = placeNow();
+  const r = change(d => keepSurvey(d, { form: clone(form), place, copy: true }));
+  forgetLib();
+  setDraft(form, { savedId: r.ok ? r.value.entry.id : "", out: { ...o, copy: true }, place, prov: [...S.prov], bulk: S.bulk, msg: w("band.copied") });
+}
+
+// ---- the bar above (js/item-bar.js)
+
+const bar = itemBar($("#itemBar"), { ids: { share: "tab-distribute" } });
+/** This survey as a row of 授業・マイ教材 (for a step of a pack: the pack's). */
+function rowNow() {
+  const o = liveOut();
+  return (o && rowWhere(r => r.state === "live" && (r.sid === o.sid || (r.kind === PACK && r.steps.some(s => s.sid === o.sid)))))
+    || rowWhere(r => (S.savedId ? r.fid === S.savedId : r.key === "d:")) || newRow({ kind: SURVEY, exp: SURVEY, ...S.place });
+}
+const placeNow = () => { const { subject, topic } = rowNow(); return subject || topic ? { subject, topic, at: Date.now() } : null; };
+let barShown = "";
+function drawBar() {
+  const row = rowNow(), o = liveOut(), mine = o && findSession(o.sid), pack = o && row.kind === PACK ? row : null, d = S.tab === "d";
+  const as = newRow({ kind: S.form.quiz.on ? "quiz" : SURVEY, exp: SURVEY, title: S.form.title.replace(/\s+/g, " ").trim(), state: o ? "live" : "draft", sid: o ? o.sid : "", closed: !!(mine && mine.closed) });
+  const n = (mine && mine.n) || 0, key = JSON.stringify([row.key, row.subject, row.topic, pack && pack.title, as, n, d, lang()]);
+  if (key === barShown) return;
+  barShown = key;
+  const pages = o ? pagesOf(pack || { ...as, key: "s:" + o.sid }) : null, stay = () => setTab("q");
+  bar.draw({
+    row, as, n, view: d ? "share" : "edit",
+    to: { edit: stay, share: o && !d ? pages.share : goDistribute, results: !o ? "" : pack ? `${new URL("share.html", SITE_ROOT)}#open=${o.sid}&pack=${pack.sid}` : pages.results },
+    within: pack ? { title: nameOfRow(pack), href: pages.edit } : null,
+    moved: at => {
+      if (row.key === "d:" || !row.key) {
+        // Not among the saved ones: the place goes with the draft. It is stored a little later, so that the move can be undone
+        S.place = { ...at, at: Date.now() };
+        S.first = false;
+        hist.note({ place: S.place });
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(persist, 9000);
+      }
+      forgetLib();
+      drawBar();
+    },
+  });
+  document.title = plain(`${w(d ? "share" : "edit")} | ${nameOfRow(as)}`);
 }
 
 const setValue = (input, v) => { if (input.value !== v) input.value = v; };
@@ -2095,6 +2263,9 @@ function togglePanel(name) {
   renderSaved();
   $(box).hidden = false;
   $(box).scrollTop = 0;
+  // Low on a small screen: the page goes up first, so that there is room for it
+  const low = $(btn).getBoundingClientRect().bottom + Math.min(460, innerHeight - 80) - innerHeight;
+  if (low > 0) scrollBy(0, Math.min(low, Math.max(0, $(btn).getBoundingClientRect().top - 12)));
   placePanel($(box));
   $(btn).setAttribute("aria-expanded", "true");
   ($("#savedList .sve-open") || $("#fileOpenBtn")).focus({ preventScroll: true });
@@ -2120,9 +2291,26 @@ function closePanels(refocus = false) {
 
 // ---------------------------------------------------------------- start points: presets, saved copies, files, imports, copies
 
-/** Put another form in place of the draft; ask first when the draft has changes that are neither saved nor handed out. */
-function replaceDraft(open, ask = isDirty() && !isHandedOut(S.form, { out: S.out, kept: readKept() })) {
-  if (!ask) { open(); return; }
+/**
+ * Something else takes the draft's place: what is written here is kept among the saved surveys first, so that nothing that
+ * was made is lost. → "kept" | "there" (nothing to keep: empty, saved or handed out as it is) | "" (it cannot be kept).
+ */
+function putAway() {
+  const lib = readLib(), e = findSurvey(lib, S.savedId);
+  if (isBlank(S.form) || (e ? JSON.stringify(e.form) === JSON.stringify(S.form) : !onlyHere(S, { lib, kept: readKept() }))) return "there";
+  const r = change(d => keepSurvey(d, { id: e ? e.id : "", form: clone(S.form), place: S.place, copy: !!(S.out && S.out.copy) }));
+  forgetLib();
+  if (!r.ok) return "";
+  S.savedId = r.value.entry.id;
+  S.base = JSON.stringify(S.form);
+  hist.note(step());                                     // Undo brings it back as what it is now: one of the saved ones
+  return "kept";
+}
+
+/** Put another form in place of the draft. open(kept): what putAway says. It asks only when the draft cannot be kept. */
+function replaceDraft(open) {
+  const kept = putAway();
+  if (kept) { open(kept); return; }
   S.pending = open;
   S.askFrom = document.activeElement;
   renderAsk();
@@ -2139,15 +2327,16 @@ function answerAsk(how) {
     if (S.askFrom && S.askFrom.isConnected && S.askFrom !== document.body) S.askFrom.focus();
     return;
   }
-  if (open) open();
+  if (open) open("there");
 }
 
 /** The new form takes the draft's place; the old draft can still be brought back with Undo.
- *  prov: ids of items whose title is provisional ("form" for the survey title); out: the handout it is a copy of. */
-function setDraft(form, { savedId = "", msg = "", bulk = "", created = 0, prov = [], out = null } = {}) {
+ *  prov: ids of items whose title is provisional ("form" for the survey title); out: the handout it is, or is a copy of;
+ *  place: the subject and week it is for (without it: those of the draft before, as something new for the same class). */
+function setDraft(form, { savedId = "", msg = "", bulk = "", created = 0, prov = [], out = null, place = savedId ? null : placeNow() } = {}) {
   const ids = itemIdsOf(form);
   Object.assign(S, {
-    doc: ++docs, form, savedId, base: JSON.stringify(form), out, bulk: VIS.includes(bulk) ? bulk : "", created: created || Date.now(), cur: "", problems: [],
+    doc: ++docs, form, savedId, base: JSON.stringify(form), out, place, first: false, bulk: VIS.includes(bulk) ? bulk : "", created: created || Date.now(), cur: "", problems: [],
     prov: new Set((Array.isArray(prov) ? prov : []).filter(x => x === "form" || ids.has(x))),
   });
   for (const set of [S.folded, S.descOpen, S.fresh, S.titleSeen]) set.clear();
@@ -2182,19 +2371,17 @@ function updateDraft(form, msg) {
   notify(msg, { undo: true });
 }
 
-/** 新規作成: an empty survey in place of the draft, with the usual settings for handing out. A survey that is only in the
- *  draft (neither saved nor handed out as it is: survey/resume.js, the same that the top page lists as 作成中) is asked
- *  about first, also when it came from an AI answer and was not changed since. Undo brings the draft back, its settings
- *  for handing out included. */
-function startNew() {
+/** 新規作成: an empty survey in place of the draft, with the usual settings for handing out, for the same week (or for `at`:
+ *  js/workspace.js placeAt). Undo brings the draft back, its settings for handing out included. */
+function startNew({ at = "" } = {}) {
   closePanels();
   closeMenus();
-  const open = () => {
-    const blank = isBlank(S.form);
+  const place = at ? placeAt(readAll(), at, madeWords(), false) : placeNow(), title = cleanName(S.form.title) || p("sve.untitled"), blank = isBlank(S.form);
+  replaceDraft(kept => {
     Object.assign(S, { days: DAYS.dflt, optTitle: "", optLang: lang(), optLangSet: false });
-    setDraft(blankForm(), { msg: blank ? "" : t("sve.new.done") });
-  };
-  replaceDraft(open, onlyHere(S, { lib: readLib(), kept: readKept() }));
+    setDraft(blankForm(), { msg: blank ? "" : kept === "kept" ? t("sve.new.kept", { title }) : t("sve.new.done"), place: place && { ...place, at: Date.now() } });
+    S.first = at === "first" && !place;
+  });
 }
 
 /** A preset of 構成から作る (survey/presets.js), or a form made there, in place of the draft. */
@@ -2280,8 +2467,9 @@ const savedEntry = id => findSurvey(readLib(), id);
 /** The subject shown when the panel opens: the one of the draft's saved copy, else the one chosen last. */
 function viewSubject() {
   const lib = readLib(), e = findSurvey(lib, S.savedId);
-  return (e && e.subject) || (findSubject(lib, lib.current) || lib.subjects[0] || {}).id || "";
+  return (e && e.subject) || (findSubject(lib, S.place && S.place.subject) || findSubject(lib, lib.current) || lib.subjects[0] || {}).id || "";
 }
+const subjName = sub => (sub.id === UNFILED ? plain(w("unfiled")) : sub.name);
 
 /**
  * Save the draft as a named copy: over the copy it belongs to (unless asNew), else into `subject` (an id),
@@ -2298,7 +2486,9 @@ function saveToList({ asNew = false, subject = "" } = {}) {
     if (!r.ok) { forgetLib(); saveWhy = "subjects_full"; notify(t("sve.subj.full", { max: SUBJECTS_MAX }), { error: true }); return false; }
     sid = r.subject.id;
   }
-  const r = putSurvey(lib, { id: e ? e.id : "", subject: sid, title: cleanName(S.form.title) || p("sve.untitled"), form: clone(S.form) });
+  // A saved one keeps its name in step with its title (js/workspace.js keepSurvey)
+  const r = e ? keepSurvey({ ws: readAll().ws, lib }, { id: e.id, form: clone(S.form) })
+    : putSurvey(lib, { subject: sid, title: cleanName(S.form.title) || p("sve.untitled"), form: clone(S.form) });
   if (!r.ok) {
     forgetLib();
     saveWhy = r.code;
@@ -2309,12 +2499,18 @@ function saveToList({ asNew = false, subject = "" } = {}) {
   const { id, title, subject: inSid } = r.entry;
   if (!writeLib(lib)) { saveWhy = "no_room"; notify(t("sve.saved.noRoom"), { error: true }); return false; }
   const sub = findSubject(readLib(), inSid);
+  if (!r.over) {
+    // It stays in its week, when that is one of the subject it was saved in
+    const spot = placeNow(), here = spot && spot.subject === inSid;
+    change(d => { d.ws.place["f:" + id] = { subject: inSid === UNFILED ? "" : inSid, topic: here ? spot.topic : "", at: Date.now(), ...(S.out && S.out.copy ? { own: 1 } : {}) }; });
+    forgetLib();
+  }
   S.savedId = id;
   S.subjView = inSid;
   S.base = JSON.stringify(S.form);
   persist();
   if (S.panel === "open") renderSaved();
-  notify(t(r.over ? "sve.saved.overwritten" : "sve.saved.done", { title, subject: sub ? sub.name : "" }));
+  notify(t(r.over ? "sve.saved.overwritten" : "sve.saved.done", { title, subject: sub ? subjName(sub) : "" }));
   return true;
 }
 
@@ -2325,7 +2521,7 @@ function renderSaved() {
   $("#savedHead").textContent = t("sve.saved.head");
   renderSubjects(lib, sub);
   $("#saveBtn").replaceChildren(el("span", {}, e ? t("sve.saved.overwrite", { title: e.title })
-    : sub ? t("sve.saved.saveTo", { subject: sub.name }) : t("sve.saved.save")), chips("save"));
+    : sub ? t("sve.saved.saveTo", { subject: subjName(sub) }) : t("sve.saved.save")), chips("save"));
   markKeys($("#saveBtn"), p("sve.saved.save"), "save");
   $("#saveAsBtn").hidden = !e;
   const list = sub ? surveysIn(lib, sub.id) : [];
@@ -2373,7 +2569,7 @@ function renderSubjects(lib, sub) {
   let pick, more = null;
   if (lib.subjects.length) {
     const sel = el("select", { id: "subjSel", "data-testid": "subject-select" },
-      lib.subjects.map(s => el("option", { value: s.id, selected: !!sub && s.id === sub.id }, p("sve.subj.option", { name: s.name, n: countIn(lib, s.id), max: PER_SUBJECT }))));
+      lib.subjects.map(s => el("option", { value: s.id, selected: !!sub && s.id === sub.id }, p("sve.subj.option", { name: subjName(s), n: countIn(lib, s.id), max: PER_SUBJECT }))));
     sel.addEventListener("change", () => {
       S.subjView = sel.value;
       S.renaming = S.deleting = S.moving = "";
@@ -2395,11 +2591,11 @@ function renderSubjects(lib, sub) {
       title: lib.subjects.length >= SUBJECTS_MAX ? p("sve.subj.full", { max: SUBJECTS_MAX }) : null,
       onclick: () => { S.subjMode = "add"; renderSaved(); focusIn("#subjBar", "input"); },
     }, t("sve.subj.add")),
-    sub ? el("button", {
+    sub && sub.id !== UNFILED ? el("button", {
       type: "button", class: "btn quiet", "data-testid": "subject-rename", "aria-label": p("sve.subj.renameOf", { name: sub.name }),
       onclick: () => { S.subjMode = "rename"; renderSaved(); const i = $("#subjBar input"); if (i) { i.focus(); i.select(); } },
     }, t("sve.subj.rename")) : null,
-    sub ? el("button", {
+    sub && sub.id !== UNFILED ? el("button", {
       type: "button", class: "btn quiet danger", "data-testid": "subject-delete", "aria-label": p("sve.subj.deleteOf", { name: sub.name }),
       onclick: () => { S.subjMode = "delete"; renderSaved(); focusIn("#subjBar", ".sve-cancel"); },
     }, t("sve.subj.delete")) : null));
@@ -2447,20 +2643,19 @@ function renameSubjectTo(sid, name) {
   focusIn("#subjBar", "[data-testid=subject-rename]");
 }
 
-/** A subject and every survey saved in it (asked first). The draft stays, but no longer belongs to a saved copy. */
+/** A subject (asked first): what is in it is kept, without a subject. */
 function removeSubjectNow(sid) {
-  const lib = readLib(), sub = findSubject(lib, sid);
+  const sub = findSubject(readLib(), sid);
   if (!sub) return;
-  const name = sub.name, mine = findSurvey(lib, S.savedId);
-  const draftThere = !!mine && mine.subject === sid;
-  removeSubject(lib, sid);
-  if (!writeLib(lib)) { notify(t("sve.saved.noRoom"), { error: true }); return; }
-  if (draftThere) { S.savedId = ""; S.base = ""; persist(); }
+  const r = change(d => removeSubjectOf(d, sid));
+  forgetLib();
+  if (!r.ok) { notify(t("sve.saved.noRoom"), { error: true }); return; }
   S.subjMode = "";
   S.subjView = viewSubject();
   renderSaved();
   renderDraftState();
-  notify(t("sve.subj.deleted", { name }));
+  drawBar();
+  notify(t("sve.subj.deleted", { name: sub.name }));
   focusIn("#subjBar", "[data-testid=subject-select]");
 }
 
@@ -2497,7 +2692,7 @@ function savedRow(e, lib) {
     const others = lib.subjects.filter(s => s.id !== e.subject);
     const room = s => countIn(lib, s.id) < PER_SUBJECT;
     const sel = el("select", { "aria-label": p("sve.saved.moveTo"), "data-testid": "saved-move-to" },
-      others.map(s => el("option", { value: s.id, disabled: !room(s) }, p("sve.subj.option", { name: s.name, n: countIn(lib, s.id), max: PER_SUBJECT }))));
+      others.map(s => el("option", { value: s.id, disabled: !room(s) }, p("sve.subj.option", { name: subjName(s), n: countIn(lib, s.id), max: PER_SUBJECT }))));
     const first = others.find(room);
     if (first) sel.value = first.id;
     const stop = () => { S.moving = ""; renderSaved(); focusSaved(e.id, ".sve-move"); };
@@ -2540,12 +2735,44 @@ function savedRow(e, lib) {
       }, t("sve.saved.delete"))) : null);
 }
 
-function openSaved(id) {
-  const e = savedEntry(id);
-  if (!e) { notify(t("sve.saved.gone"), { error: true }); return; }
-  const form = normalize(clone(e.form)).form, title = e.title;   // a copy: the draft never shares the stored form
+/** A saved survey in place of the draft. fromList: opened from 授業・マイ教材, so there is nothing to say and nothing to undo. */
+function openSaved(id, { fromList = false, then = null } = {}) {
+  if (!savedEntry(id)) { notify(t("sve.saved.gone"), { error: true }); return; }
   closePanels();
-  replaceDraft(() => setDraft(form, { savedId: id, msg: t("sve.saved.opened", { title }) }));
+  if (fromList && S.savedId === id) { if (then) then(); return; }                  // it is here, with the latest changes
+  replaceDraft(() => {
+    const e = savedEntry(id), form = normalize(clone(e.form)).form;                // a copy: the draft never shares the stored form
+    setDraft(form, { savedId: id, msg: fromList ? "" : t("sve.saved.opened", { title: e.title }) });
+    if (fromList) freshHistory();
+    if (then) then();
+  });
+}
+/** Undo starts here: it does not lead back to another survey. */
+function freshHistory() { hist = createHistory(step()); renderHist(); }
+
+/** A survey that is handed out, to correct its words (or to change more, for a new QR code). */
+async function openLive(raw) {
+  const sid = normalizeCode(raw), mine = SID_RE.test(sid) ? findSession(sid) : null;
+  if (!mine) { notify(t("sve.from.notMine", { code: sid }), { error: true }); return; }
+  if (S.out && S.out.sid === sid && !S.out.copy) { checkLive(); return; }           // it is here, with what was changed and not applied yet
+  let form = keptForm(sid);
+  if (!form) {
+    notify(t("sve.from.loading"));
+    try { form = (await api.results(sid, mine.key, NO_ITEMS, true)).form; } catch (e) {
+      notify(e.code === "bad_key" || e.code === "not_found" ? t("sve.from.gone") : errorText(e), { error: true });
+      return;
+    }
+    if (!isObj(form)) { notify(t("sve.from.noForm"), { error: true }); return; }
+    clearMsg();
+  }
+  replaceDraft(() => {
+    const f = normalize(form).form, mark = markOf(f), was = findKept(sid), row = rowWhere(r => r.state === "live" && r.sid === sid);
+    const same = readLib().surveys.find(e => (row && row.fid ? e.id === row.fid : markOf(e.form) === mark));    // the saved survey it was made from
+    if (was) Object.assign(S, { days: was.days, optTitle: was.title, optLang: was.lang, optLangSet: true });
+    setDraft(f, { savedId: same ? same.id : "", out: { sid, at: mine.created_at, mark, copy: false }, place: null });
+    freshHistory();
+    checkLive();
+  });
 }
 
 function renameSaved(id, name) {
@@ -2691,7 +2918,7 @@ function wireDrop() {
 // ---- a copy of a survey that this browser handed out (#from=<code>): as it is on the server, or, when its period is
 //      over, as this browser kept it (js/kept.js; もう一度配る)
 
-async function copyFromSession(raw) {
+async function copyFromSession(raw, then = null) {
   const sid = normalizeCode(raw);
   if (!SID_RE.test(sid)) return;
   const mine = findSession(sid), was = findKept(sid);     // was: as handed out (none for a step of a pack)
@@ -2709,11 +2936,13 @@ async function copyFromSession(raw) {
   const kept = form ? null : keptForm(sid);
   if (!form && !kept) { notify(why, { error: true }); return; }
   clearMsg();
+  const row = rowWhere(r => r.keys.includes("s:" + sid)), place = row ? { subject: row.subject, topic: row.topic, at: Date.now() } : null;
   replaceDraft(() => {
     if (kept && was) Object.assign(S, { days: was.days, optTitle: was.title, optLang: was.lang, optLangSet: true });
     const f = normalize(form || kept).form;
     const out = { sid, at: (mine && mine.created_at) || (was && was.at) || 0, mark: markOf(f), copy: true };
-    setDraft(f, { msg: t(kept ? "sve.from.kept" : "sve.from.done"), out });
+    setDraft(f, { msg: t(kept ? "sve.from.kept" : "sve.from.done"), out, place });
+    if (then) then();
   });
 }
 
@@ -2726,18 +2955,18 @@ function readHash() {
     agent.fromLink(payload, hints);
     return;
   }
-  if (location.hash === "#new") {
-    history.replaceState(null, "", location.pathname + location.search);   // once only: a reload keeps what is being written
-    startNew();
-    return;
-  }
-  const from = param("from"), saved = param("saved");
-  if (from == null && saved == null) return;
-  // Once only: a reload must not copy or open it again.
+  const isNew = /^#new(?:&|$)/.test(location.hash), at = param("at"), saved = param("saved"), sid = param("live"), from = param("from");
+  const then = param("tab") === "distribute" ? goDistribute : null;
+  if (!isNew && !then && [saved, sid, from].every(x => x == null)) return;
+  // Once only: a reload goes on with what is there, it does not open or copy it again.
   const u = new URL(location.href);
-  for (const k of ["from", "saved"]) u.searchParams.delete(k);
+  for (const k of ["from", "saved", "live", "tab", "at"]) u.searchParams.delete(k);
   history.replaceState(null, "", u.pathname + u.search);
-  if (from != null) copyFromSession(from); else openSaved(saved);
+  if (isNew) startNew({ at: at || "" });
+  else if (sid != null) openLive(sid);
+  else if (from != null) copyFromSession(from, then);
+  else if (saved != null) openSaved(saved, { fromList: true, then });
+  else then();
 }
 
 // ---------------------------------------------------------------- preview and handing out
@@ -2779,7 +3008,7 @@ function renderDist() {
   $("#distBtn").textContent = t(S.busy ? "share.starting" : "share.start");
 }
 
-/** 配布する in the toolbar: the Preview and hand out tab, with every problem shown (or the button ready). */
+/** 配布へ進む: the last look before handing out, with every problem shown (or the button ready). */
 function goDistribute() {
   closePanels();
   closeMenus();
@@ -2801,6 +3030,19 @@ function showDistErr(msg, pr = null) {
   if (pr) box.append(el("button", { type: "button", class: "btn quiet", onclick: () => goTo(pr) }, t("sve.check.go")));
 }
 
+/** The draft was handed out: its saved copy is what students have, and the handout stands in the same week. */
+function isOut(sid, form) {
+  const place = placeNow();
+  change(d => {
+    const e = findSurvey(d.lib, S.savedId);
+    if (e) keepSurvey(d, { id: e.id, form: clone(S.form) });
+    handedOut(d, sid, e ? { from: "f:" + e.id } : { place: place || { subject: "", topic: "", at: Date.now() } });
+  });
+  forgetLib();
+  Object.assign(S, { out: { sid, at: Date.now(), mark: markOf(form), copy: false }, base: S.savedId ? JSON.stringify(S.form) : S.base });
+  persist();
+}
+
 async function distribute() {
   if (S.busy) return;
   showDistErr("");
@@ -2820,9 +3062,8 @@ async function distribute() {
     const r = await api.create(SURVEY, config, S.days, form);
     rememberSession({ sid: r.sid, key: r.key, exp: SURVEY, title: config.title || form.title, expires_at: r.expires_at, created_at: Date.now() });
     keepHandout({ sid: r.sid, exp: SURVEY, title: config.title, lang: config.lang, days: S.days, at: Date.now(), form });
-    S.out = { sid: r.sid, at: Date.now(), mark: markOf(form), copy: false };
-    persist();
-    location.href = "../share.html#open=" + r.sid;
+    isOut(r.sid, form);
+    location.href = `../share.html#open=${r.sid}&view=qr`;
     return;                                               // the button stays busy while the page changes
   } catch (e) {
     if (e.code === "bad_form") {
@@ -2917,11 +3158,8 @@ async function publishForAgent(form, s) {
   const r = await api.create(SURVEY, config, s.days, form);
   rememberSession({ sid: r.sid, key: r.key, exp: SURVEY, title: config.title || form.title, expires_at: r.expires_at, created_at: Date.now() });
   keepHandout({ sid: r.sid, exp: SURVEY, title: config.title, lang: config.lang, days: s.days, at: Date.now(), form });
-  if (markOf(S.form) === markOf(form)) {                  // the draft itself, not a survey given with the call
-    S.out = { sid: r.sid, at: Date.now(), mark: markOf(form), copy: false };
-    persist();
-  }
-  notify(t("sve.agent.distributed", { title: form.title || p("sve.untitled"), code: r.sid }), { link: { href: "../share.html#open=" + r.sid, text: t("sve.agent.openShare") } });
+  if (markOf(S.form) === markOf(form)) isOut(r.sid, form);  // the draft itself, not a survey given with the call
+  notify(t("sve.agent.distributed", { title: form.title || p("sve.untitled"), code: r.sid }), { link: { href: `../share.html#open=${r.sid}&view=qr`, text: t("sve.agent.openShare") } });
   return r;
 }
 /** The words of the notice for the class (survey/publish.js surveyNotice): the share page's ("svp." is not in this page). */
@@ -3056,7 +3294,7 @@ const keys = initKeys({
       case "saveFile": closeMenus(); saveFile(); return true;
       case "open": closePanels(); closeMenus(); $("#fileInput").click(); return true;
       case "settings": closePanels(); closeMenus(); setTab("s", { focus: true }); return true;
-      case "distribute": goDistribute(); return true;
+      case "distribute": goOn(); return true;
       case "preview": closePanels(); closeMenus(); $("#pvTop").click(); return true;
       case "next": stepItem(1); return true;
       case "prev": stepItem(-1); return true;
@@ -3075,7 +3313,6 @@ const keys = initKeys({
 });
 /** The keys in the tooltips of the toolbar, the tabs and the dock (their words change with the language). */
 function markStaticKeys() {
-  markKeys($("#distGo"), p("sve.tb.distribute"), "distribute");
   markKeys($("#fileSaveBtn"), p("sve.file.saveTip"), "saveFile");
   markKeys($("#fileOpenBtn"), p("sve.file.open"), "open");
   markKeys($("#tabS"), p("sve.tab.s"), "settings");
@@ -3103,7 +3340,7 @@ function start() {
   for (const b of $$("[data-hist]")) b.addEventListener("click", () => travel(b.dataset.hist === "undo" ? -1 : 1));
 
   // the toolbar
-  $("#newBtn").addEventListener("click", startNew);
+  $("#newBtn").addEventListener("click", () => startNew());
   $("#buildBtn").addEventListener("click", fromPanel(() => build.open({ from: $("#buildBtn") })));
   $("#openBtn").addEventListener("click", () => togglePanel("open"));
   $("#fileOpenBtn").addEventListener("click", () => { closePanels(); $("#fileInput").click(); });
@@ -3117,7 +3354,7 @@ function start() {
     openFile(f);
   });
   $("#fileSaveBtn").addEventListener("click", saveFile);
-  $("#distGo").addEventListener("click", goDistribute);
+  $("#distGo").addEventListener("click", goOn);
   $("#saveBtn").addEventListener("click", () => { closePanels(true); saveToList(); });
   $("#saveAsBtn").addEventListener("click", () => { closePanels(true); saveToList({ asNew: true }); });
   $("#savedMore").addEventListener("click", () => {
@@ -3135,7 +3372,7 @@ function start() {
   // the tabs
   for (const b of $$('[role="tab"]')) b.addEventListener("click", () => setTab(b.dataset.tab));
   $(".sve-tabs").addEventListener("keydown", e => {
-    const i = TABS.indexOf(S.tab), n = TABS.length;
+    const i = Math.max(0, TABS.indexOf(S.tab)), n = TABS.length;
     const j = { ArrowRight: i + 1, ArrowLeft: i - 1 + n, Home: 0, End: n - 1 }[e.key];
     if (j == null) return;
     e.preventDefault();
@@ -3203,11 +3440,13 @@ function start() {
 
   renderAll();
   markStaticKeys();
+  checkLive();
   readHash();
   addEventListener("hashchange", readHash);
   addEventListener("langchange", () => {
     if (!S.optLangSet) S.optLang = lang();
     $("#sr").textContent = "";  // the last announcement was in the other language
+    outShown = barShown = "";
     renderAll();
     markStaticKeys();
     for (const d of [build, past, sets, csv, ai, keys]) d.render();
@@ -3219,14 +3458,15 @@ function start() {
   });
   addEventListener("pagehide", flush);
   // Back from the results page (the browser may show this page as it was left): it can hand out again.
-  addEventListener("pageshow", e => { if (e.persisted) { S.busy = false; renderDist(); syncDraft(); } });
+  addEventListener("pageshow", e => { if (e.persisted) { S.busy = false; renderDist(); syncDraft(); renderOut(); checkLive(); } });
   // Written in another tab of this site: the draft is taken in (syncDraft), the library read again.
   addEventListener("storage", e => {
     if (e.key === DRAFT) { syncDraft(); return; }
-    if (e.key !== LIB_KEY && e.key !== OLD_KEY && e.key !== null) return;
-    forgetLib();
+    forgetLib();                                          // (the library, the weeks, or what is handed out)
     if (S.panel === "open") renderSaved();
     renderDraftState();
+    renderOut();
+    drawBar();
   });
   document.addEventListener("visibilitychange", () => { if (document.hidden) { flush(); stopTones(); } });
 }

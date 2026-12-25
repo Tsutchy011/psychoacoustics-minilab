@@ -9,7 +9,7 @@ import { LIB_KEY, MORE_KEY, UNFILED, addSubject, memoryStorage, putSurvey, readL
 import { markOf } from "../../survey/resume.js";
 import {
   WS_KEY, DRAFT_KEY, TOPICS_MAX, readWs, writeWs, change, weekNo, addTopic, fillTopics, renameTopic, moveTopic, removeTopic, nextNo, topicsOf, removeSubjectOf,
-  rowsOf, arrange, search, hasAny, placeRow, guesses, sortIn, putPlan, findPlan, handedOut, copyRow, removeRow,
+  rowsOf, arrange, search, hasAny, placeRow, guesses, sortIn, putPlan, findPlan, handedOut, copyRow, removeRow, settle, placeAt, linksOf, bucketOf,
 } from "../../js/workspace.js";
 
 const DAY = 86_400_000, NOW = Date.UTC(2026, 11, 26, 3, 0);
@@ -79,7 +79,7 @@ test("what a browser had before is all there, each thing once, and the four stor
   ]);
   // the saved survey and what was made from it are one row; steps are named as on the pack's page
   assert.deepEqual([by(rows, "s:sv22222").fid, by(rows, "s:ayear22").fid], [two.id, one.id]);
-  assert.deepEqual(by(rows, "s:pack333").steps, [{ exp: "survey", title: "ふりかえり" }, { exp: "srm", title: "" }]);
+  assert.deepEqual(by(rows, "s:pack333").steps, [{ exp: "survey", title: "ふりかえり", sid: "stepa33" }, { exp: "srm", title: "", sid: "stepb33" }]);
   // where they are: a saved survey in its subject, the rest without one, as there are two subjects
   assert.deepEqual(names(arrange({ ...d, rows })), [
     ["聴覚心理学", [[null, ["第12回 ふりかえり", "第11回 ふりかえり"]]]], ["音響学", [[null, ["予習"]]]],
@@ -202,9 +202,19 @@ test("the survey in the editor: only there, changed since it was saved or handed
   // Changed: the saved survey as it is in the editor
   set({ form: form("第12回 ふりかえり（改）", 5), savedId: two.id, base, at: NOW });
   rows = rowsOf(read());
-  assert.deepEqual([by(rows, "f:" + two.id).title, by(rows, "f:" + two.id).questions, by(rows, "f:" + two.id).since, by(rows, "f:" + two.id).state], ["第12回 ふりかえり（改）", 5, "saved", "draft"]);
+  assert.deepEqual([by(rows, "f:" + two.id).title, by(rows, "f:" + two.id).questions, by(rows, "f:" + two.id).since, by(rows, "f:" + two.id).state], ["第12回 ふりかえり（改）", 5, "", "draft"]);
   assert.equal(by(rows, "s:sv22222").state, "live");
   assert.equal(by(rows, "d:"), undefined);
+  // Only words of what is handed out were corrected, and not applied yet: its own row says so; with one more question it is
+  // another survey, which needs a new QR code
+  const out = { sid: "sv22222", at: NOW, mark: markOf(two.form), copy: false }, words = JSON.parse(base);
+  words.items[0].title = "質問の文言を直しました";
+  set({ form: words, savedId: two.id, base, at: NOW, out });
+  rows = rowsOf(read());
+  assert.deepEqual([by(rows, "s:sv22222").pending, by(rows, "s:sv22222").keys.includes("f:" + two.id), rows.filter(r => r.fid === two.id).length], [true, true, 1]);
+  set({ form: form("第12回 ふりかえり", 9), savedId: two.id, base, at: NOW, out });
+  rows = rowsOf(read());
+  assert.deepEqual([by(rows, "s:sv22222").pending, by(rows, "f:" + two.id).state, by(rows, "f:" + two.id).questions], [false, "draft", 9]);
   // Handed out from the editor without saving: the handout only
   set({ form: form("直接"), savedId: "", base: "", at: NOW, out: { sid: "x", at: NOW, mark: markOf(form("直接")), copy: false } });
   assert.equal(by(rowsOf(read()), "d:"), undefined);
@@ -268,7 +278,7 @@ test("a copy is a draft of its own in the same week; deleting is undone byte for
   }
   const rows = rowsOf(read());
   assert.deepEqual(made.map(k => { const r = by(rows, k); return [r.kind, r.state, r.title, r.topic === t.id, r.steps.length || r.questions]; }),
-    [["pack", "draft", "写し1", true, 2], ["exp", "draft", "写し2", true, 0], ["survey", "draft", "写し3", true, 3], ["survey", "draft", "写し4", false, 4]]);
+    [["pack", "draft", "写し1", true, 2], ["exp", "draft", "", true, 0], ["survey", "draft", "写し3", true, 3], ["survey", "draft", "写し4", false, 4]]);
   assert.equal(readWs(st).plans[0].set.steps[0].form.title, "第10回 ふりかえり", "with its questions");
   assert.equal(change(d => copyRow(d, by(rowsOf(read()), "s:exp3333"), "x", { storage: st }), st).code, "none", "no copy of its settings here");
   // … and the copy handed out as it is belongs to that handout, not to the one before it
@@ -324,4 +334,59 @@ test("reading is forgiving; search finds words in any order, width and case asid
   assert.deepEqual(find("SV22222"), ["第12回 ふりかえり"]);
   assert.equal(find(" ").length, rows.length);
   assert.deepEqual(find("ない言葉"), []);
+});
+
+test("a place as it was chosen: a week, 未分類, a new week, a new subject; and the places that an address names", () => {
+  const words = { subject: "科目 1", week: n => `第${n}回` }, st = memoryStorage(), d = { ws: readWs(st), lib: readLibrary(st).lib };
+  // Nothing there yet: "first" makes 科目 1 and 第1回, and finds them the next time; only looking makes nothing
+  assert.equal(placeAt(d, "first", words, false), null);
+  assert.deepEqual([d.lib.subjects.length, d.ws.topics.length], [0, 0]);
+  const at = placeAt(d, "first", words);
+  assert.deepEqual([d.lib.subjects.map(s => s.name), d.ws.topics.map(t => [t.id, t.subject, t.name])], [["科目 1"], [[at.topic, at.subject, "第1回"]]]);
+  assert.deepEqual(placeAt(d, "first", words), at);
+  assert.deepEqual(placeAt(d, at.topic, words), at);
+  assert.deepEqual(placeAt(d, "s-" + at.subject, words), { subject: at.subject, topic: "" });
+  for (const none of ["", "nothere", "s-nothere", "s-none", undefined, null]) assert.equal(placeAt(d, none, words), null, String(none));
+  // As chosen in a sheet
+  assert.deepEqual(settle(d, { subject: at.subject, topic: at.topic }, words), { ok: true, ...at });
+  assert.deepEqual(settle(d, { subject: "", topic: "" }, words), { ok: true, subject: "", topic: "" });
+  const next = settle(d, { subject: at.subject, week: "第5回 音の高さ" }, words), empty = settle(d, { subject: at.subject, week: " " }, words);
+  assert.deepEqual([next, empty].map(r => d.ws.topics.find(t => t.id === r.topic).name), ["第5回 音の高さ", "第6回"]);
+  const other = settle(d, { newSubject: "音響学", week: "第1回" }, words), again = settle(d, { newSubject: "音響学 ", week: "第2回" }, words);
+  assert.equal(again.subject, other.subject, "a subject of that name is there already");
+  assert.equal(settle({ ws: { ...d.ws, topics: Array(TOPICS_MAX).fill(d.ws.topics[0]) }, lib: d.lib }, { subject: at.subject, week: "第9回" }, words).code, "topics_full");
+});
+
+test("each material leads to its pages; one that is closed is found among the past ones", () => {
+  const { st, one, two, sessions, read } = used();
+  let id = "";
+  change(d => { id = putPlan(d.ws, { kind: "exp", exp: "srm" }).id; }, st);
+  const plan = putPlan(readWs(st), { kind: "pack", exp: "pack", title: "第14回" });
+  const rows = rowsOf(read()), to = key => { const l = linksOf(by(rows, key)); return [l.edit, l.share, l.results]; };
+  assert.deepEqual(to("s:sv22222"), ["survey/edit.html#live=sv22222", "share.html#open=sv22222&view=qr", "share.html#open=sv22222"]);
+  assert.deepEqual(to("s:pack333"), ["share.html#exp=pack&edit=pack333", "share.html#open=pack333&view=qr", "share.html#open=pack333"]);
+  assert.deepEqual(to("s:exp3333"), ["", "share.html#open=exp3333&view=qr", "share.html#open=exp3333"]);
+  assert.deepEqual(to("f:" + one.id), [`survey/edit.html#saved=${one.id}`, `survey/edit.html#saved=${one.id}&tab=distribute`, ""]);
+  assert.deepEqual(to("d:"), ["survey/edit.html", "survey/edit.html#tab=distribute", ""]);
+  assert.deepEqual(to("s:ayear23"), ["survey/edit.html#from=ayear23", "survey/edit.html#from=ayear23&tab=distribute", ""]);
+  assert.deepEqual(to("s:exp2222"), ["", "share.html#exp=streaming&again=exp2222", ""]);
+  assert.deepEqual(to("s:pack222"), ["share.html#exp=pack&again=pack222", "share.html#exp=pack&again=pack222&view=qr", ""]);
+  assert.deepEqual(to("p:" + id), ["", `share.html#exp=srm&plan=${id}`, ""]);
+  assert.deepEqual(linksOf({ kind: "pack", exp: "pack", state: "draft", plan: plan.id }), { edit: `share.html#exp=pack&plan=${plan.id}`, share: `share.html#exp=pack&plan=${plan.id}&view=qr`, results: "" });
+  assert.ok(by(rows, "f:" + two.id).sid, "handed out: by its class code");
+
+  const closed = rowsOf(read(sessions.map(s => (s.sid === "sv22222" ? { ...s, closed: 1 } : s))));
+  assert.deepEqual([closed, rows].map(l => bucketOf(by(l, "s:sv22222"))), ["past", "live"]);
+  assert.equal(by(closed, "s:sv22222").state, "live", "its answers are still there");
+});
+
+test("the survey that is only in the editor is moved as well, and stays where it is after undo", () => {
+  const { st, a, read } = used(), was = st.getItem(DRAFT_KEY);
+  let t = null;
+  const row = by(rowsOf(read()), "d:");
+  const r = change(d => { t = addTopic(d.ws, a.id, "第14回"); return placeRow(d, row, { subject: a.id, topic: t.id }, NOW, st); }, st);
+  assert.equal(r.ok, true);
+  assert.deepEqual([by(rowsOf(read()), "d:").subject, by(rowsOf(read()), "d:").topic], [a.id, t.id]);
+  assert.equal(r.undo(), true);
+  assert.equal(st.getItem(DRAFT_KEY), was);
 });

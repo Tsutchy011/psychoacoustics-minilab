@@ -87,11 +87,9 @@ html.sve-modal-open { overflow: hidden; }
 .sve .sve-num { width: 6.5rem; min-height: 2.5rem; padding-block: 0.3rem; text-align: right; font-variant-numeric: tabular-nums; }
 .sve .sve-url, .sve .sve-pattern { font-family: var(--font-mono); font-size: var(--step--1); }
 
-/* ---- the header: the way back and the page title on one line ---- */
-.sve-bar { padding-block: 0.45rem; }
-.sve-crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.5rem; min-width: 0; }
-.sve-sep { color: var(--faint); }
-.sve .sve-h1 { font-size: var(--step-1); line-height: 1.4; color: var(--ink); letter-spacing: 0; }
+/* ---- above the bar: the header, where the survey stands, its name and its pages (css/workspace.css) ---- */
+.sve > .band { margin-top: 0.2rem; }
+.sve .place { margin-bottom: -0.4rem; }
 
 /* ---- the bar that follows the page: the toolbar, then the tabs ---- */
 .sve-top {
@@ -102,7 +100,6 @@ html.sve-modal-open { overflow: hidden; }
 }
 .sve-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .sve-toolbar > .btn, .sve-pop > .btn { min-height: 2.3rem; padding: 0.25rem 0.85rem; font-size: var(--step--1); white-space: nowrap; }
-.sve-toolbar #distGo { margin-left: 0.2rem; padding-inline: 1.1rem; }
 .sve-state {
   display: inline-flex; align-items: center; gap: 0.15rem 0.7rem; margin-left: auto; padding-inline: 0.3rem;
   font-size: var(--step--1); color: var(--muted); white-space: nowrap;
@@ -158,7 +155,7 @@ html.sve-modal-open { overflow: hidden; }
 .sve-subj-edit .btn, .sve-subj .confirm .btn { min-height: 2.2rem; padding: 0.2rem 0.7rem; font-size: var(--step--1); }
 
 /* The tabs: a pill segment in the middle; at the right the preview (an eye, always at hand) and the state of the check */
-.sve-tabbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.5rem; }
+.sve-tabbar { display: grid; grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr); align-items: center; gap: 0.5rem; }
 .sve-tabs { grid-column: 2; display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--pill); }
 .sve-tabs [role="tab"] {
   appearance: none; min-height: 2.2rem; padding: 0.25rem 1.1rem; border: 0; border-radius: var(--sve-br);
@@ -182,6 +179,8 @@ html.sve-modal-open { overflow: hidden; }
   border: 1px solid currentColor; border-radius: var(--sve-br); background: var(--paper); font: inherit; font-size: var(--step--1); font-weight: 700;
   white-space: nowrap; cursor: pointer;
 }
+.sve-tabend > #distGo { min-height: 2.35rem; margin-left: 0.25rem; padding: 0.25rem 1.2rem; font-size: var(--step-0); white-space: nowrap; }
+.sve-tabend > #distGo[aria-disabled="true"] { background: var(--pill); border-color: transparent; color: var(--muted); cursor: default; }
 .sve-chip.ok { color: var(--sve-quiz-ink); background: var(--sve-quiz-bg); border-color: var(--sve-quiz-line); }
 .sve-chip.pending, .sve-chip.blank { color: var(--muted); border-color: var(--line); }
 .sve-chip.bad { color: var(--err); background: var(--err-soft); }
@@ -194,14 +193,6 @@ html.sve-modal-open { overflow: hidden; }
 }
 .sve-ask .btn { min-height: 2.4rem; }
 
-/* This survey was handed out: what changes here does not reach the students, and where to go for that */
-.sve-out {
-  width: 100%; max-width: var(--sve-col); margin-inline: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.65rem 0.95rem;
-  border-radius: 12px; background: var(--navy-soft); font-size: var(--step--1); line-height: 1.6;
-}
-.sve-out > p { flex: 1 1 20rem; margin: 0; }
-.sve-out .row { gap: 0.4rem; }
-.sve-out .btn { min-height: 2.2rem; padding: 0.2rem 0.8rem; font-size: var(--step--1); background: var(--paper); }
 
 /* ---- cards: 13 px corners, a hairline ring, a light shadow ---- */
 .sve .card { border: 0; border-radius: var(--sve-r); box-shadow: 0 0 0 1px var(--sve-card-line), var(--sve-shadow); }
@@ -707,13 +698,13 @@ html.sve-modal-open { overflow: hidden; }
 /* ---- phones ---- */
 @media (max-width: 40rem) {
   html { scroll-padding-top: 3.6rem; }
+  .sve > .band { padding: 0.6rem 0.85rem; font-size: var(--step--1); }
   .sve-long { display: none; }
   .sve-short { display: inline; }
   /* Only the tabs follow the page; the toolbar stays at the top */
   .sve-top { display: contents; }
   .sve-toolbar { gap: 0.35rem; }
   .sve-state { flex: 1 1 auto; justify-content: flex-start; margin-left: 0; padding-inline: 0; }
-  .sve-toolbar #distGo { margin-left: auto; }
   .sve-tabbar {
     position: sticky; top: 0; z-index: 20; grid-template-columns: minmax(0, 1fr) auto; gap: 0.35rem;
     margin-inline: -16px; padding: 0.35rem 16px; background: var(--sve-glass);
@@ -722,6 +713,8 @@ html.sve-modal-open { overflow: hidden; }
   .sve-tabs { grid-column: 1; display: flex; width: 100%; }
   .sve-tabs [role="tab"] { flex: 1 1 0; padding-inline: 0.4rem; font-size: var(--step--1); }
   .sve-tabend { grid-column: 2; gap: 0.35rem; }
+  .sve-tabend > #distGo { margin-left: 0; padding-inline: 0.8rem; font-size: var(--step--1); }
+  .sve-tabend > #distGo .sve-kchips { display: none; }
   .sve-chip { padding-inline: 0.6rem; }
   .sve-chip-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .sve-chip-short { display: inline; }
@@ -827,6 +820,7 @@ html.sve-modal-open { overflow: hidden; }
   .sve-keyshint { display: inline-flex; }
   .sve-kchips { display: inline-flex; }
 }
+@media (max-width: 40rem) { .sve-keysbtn { display: none; } }    /* no room for it in the header; ⌘/ opens the list too */
 .sve-listhead .sve-keyshint { align-items: center; gap: 0.35rem; color: var(--muted); text-decoration: none; }
 /* Key caps on a dark button, as on the thesis check pages */
 .btn.primary .sve-k { background: transparent; color: inherit; border-color: currentColor; opacity: 0.8; }

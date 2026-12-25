@@ -1,6 +1,6 @@
-// The way back to a survey that was made before: 作成中・保存したアンケート and 編集 on the top page (survey/resume.js,
-// js/home.js), the two ways of 編集 on the results page (share.html), and the editor's note that its survey was handed
-// out. Surveys are handed out on the local server.   npm run test:e2e
+// The way back to a survey that was made before: the rows of 授業・マイ教材 (js/workspace-view.js) and 編集 on the pages of
+// share.html; and the two ways of changing one that is handed out, both in the editor (survey/edit.js): its words under the
+// same QR code, or a copy with a new one. Surveys are handed out on the local server.   npm run test:e2e
 import { test, expect } from "@playwright/test";
 
 const ready = page => page.waitForFunction(() => !!window.psychoacousticsSurvey);
@@ -8,11 +8,13 @@ const id = (page, name) => page.locator(`[data-testid=${name}]`);
 const title = page => id(page, "form-title");
 const plainText = locator => locator.evaluate(n => n.textContent.replace(/[\u200b\u2060]/g, "").replace(/\s+/g, " ").trim());
 const q = (n, text) => ({ id: "q" + n, type: "short", title: text, required: false, vis: "teacher" });
+const listed = page => page.locator("#my .item");
+const off = locator => expect(locator).toHaveAttribute("aria-disabled", "true"), on = locator => expect(locator).toHaveAttribute("aria-disabled", "false");
 const FORM = name => ({ v: 1, title: name, desc: "", quiz: { on: false, show: "teacher" }, items: [q(1, "今日の感想を書いてください。")] });
 
-/** Write a survey in the editor and hand it out there; the page is then the results page. → its code */
+/** Write a survey in the editor and hand it out there; the page is then its 配布・QR. → its code */
 async function handOut(page, name) {
-  await page.goto("survey/edit.html");
+  await page.goto("survey/edit.html#new");
   await ready(page);
   await title(page).fill(name);
   await page.locator(".sve-item .sve-title").first().fill("よく分かった内容を書いてください。");
@@ -23,9 +25,9 @@ async function handOut(page, name) {
   return new URL(page.url()).hash.match(/open=(\w{7})/)[1];
 }
 
-test("the top page lists the survey being written and the saved ones, and each goes back to the editor", async ({ page }) => {
+test("授業・マイ教材 lists the survey being written and the saved ones, and each goes back to the editor", async ({ page }) => {
   await page.goto("./");
-  await expect(id(page, "home-forms")).toBeHidden();          // nothing made yet: no list
+  await expect(page.locator("#my")).toBeHidden();              // nothing made yet: no list
   const at = Date.now();
   await page.evaluate(([forms, now]) => {
     localStorage.setItem("pc.survey.library", JSON.stringify({ v: 2, current: "s", subjects: [{ id: "s", name: "聴覚心理学", created_at: 1 }],
@@ -36,90 +38,93 @@ test("the top page lists the survey being written and the saved ones, and each g
   await title(page).fill("第6回 作成中");
 
   await page.goto("./");
-  const rows = page.locator("#formsList li");
-  await expect(rows).toHaveCount(3);
-  expect(await plainText(rows.nth(0))).toMatch(/^第6回 作成中.*作成中.*編集を続ける$/);
-  expect(await plainText(rows.nth(1))).toMatch(/^第1回.*保存.*編集$/);
-  await page.locator("#formsMore").click();
+  const rows = listed(page);
   await expect(rows).toHaveCount(6);
-  await expect(rows.nth(3).locator("a")).toBeFocused();
-
-  await id(page, "form-draft").locator("a").click();
+  expect(await plainText(id(page, "item-editor"))).toMatch(/^アンケート\s*下書き\s*第6回 作成中.*に編集\s*編集\s*配布する$/);
+  expect(await plainText(id(page, "item-f0"))).toMatch(/^アンケート\s*下書き\s*第1回.*編集\s*配布する$/);
+  await id(page, "item-edit-editor").click();
   await ready(page);
   await expect(title(page)).toHaveValue("第6回 作成中");
 
-  // Another one in its place: the draft is only there, so it is asked about first.
+  // Another one in its place: the draft was only there, and is kept among the saved ones by itself
   await page.goto("./");
-  await id(page, "form-saved-f1").locator("a").click();
+  await id(page, "item-edit-f1").click();
   await ready(page);
   expect(new URL(page.url()).hash).toBe("");
-  await expect(id(page, "ask-save")).toBeVisible();
-  await page.locator("#askSave").click();
+  await expect(id(page, "ask-save")).toBeHidden();
   await expect(title(page)).toHaveValue("第2回");
 
-  // Now both are among the saved ones, and the one in the editor, saved as it is, is listed once.
+  // Now both are among the saved ones, and the one in the editor, as it was saved, is listed once.
   await page.goto("./");
-  await expect(id(page, "form-draft")).toHaveCount(0);
-  await page.locator("#formsMore").click();
   await expect(rows).toHaveCount(6);
-  // Changed after saving: its row is the draft's.
-  await id(page, "form-saved-f1").locator("a").click();
+  await expect(id(page, "item-editor")).toHaveCount(0);
+  const kept = rows.filter({ hasText: "作成中" });
+  await expect(kept).toHaveCount(1);
+  await kept.locator("a").first().click();
+  await ready(page);
+  await expect(title(page)).toHaveValue("第6回 作成中");
+  // Changed after saving: its row has the changes, and there is no second one.
+  await page.goto("./");
+  await id(page, "item-edit-f1").click();
   await ready(page);
   await title(page).fill("第2回（改訂）");
   await page.goto("./");
-  expect(await plainText(id(page, "form-draft"))).toMatch(/^第2回（改訂）.*保存後に変更あり.*編集を続ける$/);
-  await expect(id(page, "form-saved-f1")).toHaveCount(0);
+  expect(await plainText(id(page, "item-f1"))).toMatch(/第2回（改訂）.*編集\s*配布する$/);
+  await expect(rows).toHaveCount(6);
 });
 
-test("編集 on a survey handed out: the wording in place, or a copy with a new link; the editor says which one it shows", async ({ page }) => {
+test("編集 on a survey handed out: the wording in place, or a copy with a new link; the editor says which one it shows", async ({ page, baseURL }) => {
   const sid = await handOut(page, "第11回 ふりかえり");
 
-  // Handed out as it is: on the top page it is among the links, with 編集, and no longer something to go on with.
+  // Handed out as it is: one row of 授業・マイ教材, with 編集, and no longer a draft besides.
   await page.goto("./");
-  await expect(id(page, "home-forms")).toBeHidden();
+  await expect(listed(page)).toHaveCount(1);
   await id(page, `mine-edit-${sid}`).click();
-  await expect(id(page, "edit-card")).toBeVisible();
-  await expect(page.locator("#editHead")).toBeFocused();
-  expect(new URL(page.url()).hash).toBe(`#open=${sid}`);       // a reload shows the results
-  await expect(page.locator("#editPack")).toBeHidden();
-  await id(page, "edit-close").click();
-  await expect(id(page, "edit-card")).toBeHidden();
-  await expect(id(page, "edit-survey")).toBeFocused();
-
-  // The first way: the words, on the same page
-  await id(page, "edit-survey").click();
-  await id(page, "fix-words").click();
-  await expect(id(page, "edit-card")).toBeHidden();
-  await id(page, "fix-form-title").fill("第11回 振り返り");
-  await id(page, "fix-save").click();
-  await expect(page.locator("#fixCard")).toBeHidden();
-  await expect(page.locator("#liveTitle")).toContainText("第11回 振り返り");
-
-  // The draft it came from says that it was handed out, and leads to the same two places.
-  await page.goto("survey/edit.html");
   await ready(page);
+  expect(new URL(page.url()).hash).toBe("");                   // a reload goes on with what is there
+  await expect(title(page)).toHaveValue("第11回 ふりかえり");
   await expect(id(page, "out-note")).toBeVisible();
   expect(await plainText(id(page, "out-note"))).toContain(`参加コード ${sid}`);
-  await id(page, "out-words").click();
-  await expect(id(page, "fix-form-title")).toHaveValue("第11回 振り返り");
-  await id(page, "fix-cancel").click();
-  await expect(id(page, "edit-survey")).toBeFocused();
+  await expect(page.locator("#editPack")).toHaveCount(0);
 
-  // The second way: a copy in the editor, handed out with a link of its own. The draft, handed out before, needs no question.
-  await id(page, "edit-survey").click();
-  await id(page, "edit-copy").click();
+  // The first way: the words, under the same QR code. Until they are applied, the students have the old ones, and the list says so.
+  const apply = id(page, "out-apply");
+  await off(apply);
+  await title(page).fill("第11回 振り返り");
+  await on(apply);
+  await page.goto("./");
+  expect(await plainText(listed(page))).toContain("反映していない変更があります");
+  await id(page, `mine-edit-${sid}`).click();
   await ready(page);
+  await expect(title(page)).toHaveValue("第11回 振り返り");
+  const asked = async () => (await (await page.request.get(new URL(`v1/sessions/${sid}`, baseURL).href)).json()).form.title;
+  expect(await asked()).toBe("第11回 ふりかえり");
+  await apply.click();
+  await off(apply);
+  expect(await asked()).toBe("第11回 振り返り");
+
+  // 集計 and back: the same survey, with the words as they are now
+  await id(page, "view-results").click();
+  await expect(page.locator("#liveTitle")).toContainText("第11回 振り返り");
+  await id(page, "edit-survey").click();
+  await ready(page);
+  await expect(title(page)).toHaveValue("第11回 振り返り");
+  await off(apply);
+
+  // The second way: a copy in the editor, handed out with a link of its own. The one it is of needs no question.
+  await id(page, "edit-copy").click();
   await expect(id(page, "ask-save")).toBeHidden();
   await expect(title(page)).toHaveValue("第11回 振り返り");
-  expect(await plainText(id(page, "out-note"))).toContain("コピーです");
-  await expect(id(page, "out-words")).toHaveCount(0);
+  await expect.poll(() => plainText(id(page, "out-note"))).toContain("コピーです");
+  await expect(apply).toHaveCount(0);
   await title(page).fill("第12回 振り返り");
   await id(page, "tb-distribute").click();
   await id(page, "distribute").click();
   await page.waitForURL(url => /share\.html/.test(url.href) && !url.hash.includes(sid));
   await expect(page.locator("#liveTitle")).toContainText("第12回 振り返り");
   await page.goto("./");
-  await expect(page.locator("#mineList li")).toHaveCount(2);
+  await expect(listed(page)).toHaveCount(2);
+  await expect(page.locator("#my .item[data-state=live]")).toHaveCount(2);
 
   // 新規作成 takes the note away, and Undo brings it back with the survey.
   await page.goto("survey/edit.html");
@@ -133,25 +138,34 @@ test("編集 on a survey handed out: the wording in place, or a copy with a new 
   await expect(id(page, "out-note")).toBeVisible();
 });
 
-test("a survey changed after handing out is listed as such; the wording corrected on the results page does not count", async ({ page }) => {
+test("a survey changed after handing out is listed as such; the wording corrected under the same QR code does not count", async ({ page }) => {
   const sid = await handOut(page, "第11回 質問");
   await id(page, "edit-survey").click();
-  await id(page, "fix-words").click();
-  await id(page, "fix-form-title").fill("第11回 質問（訂正）");
-  await id(page, "fix-save").click();
-  await expect(page.locator("#fixCard")).toBeHidden();
+  await ready(page);
+  await title(page).fill("第11回 質問（訂正）");
+  await id(page, "out-apply").click();
+  await off(id(page, "out-apply"));
   await page.goto("./");
   await expect(id(page, `mine-open-${sid}`)).toBeVisible();
-  await expect(id(page, "home-forms")).toBeHidden();
+  await expect(listed(page)).toHaveCount(1);
 
+  // One question more is another survey: it needs a new QR code, and has a row of its own
   await page.goto("survey/edit.html");
   await ready(page);
   await title(page).fill("第11回 質問 その2");
+  await id(page, "add-section").click();
+  await expect(id(page, "out-apply")).toHaveCount(0);
+  await expect(id(page, "tb-distribute")).toBeVisible();
   await page.goto("./");
-  expect(await plainText(id(page, "form-draft"))).toMatch(/配布後に変更あり.*編集を続ける$/);
-  await page.locator("#surveyMake").click();
+  await expect(listed(page)).toHaveCount(2);
+  expect(await plainText(id(page, "item-editor"))).toMatch(/第11回 質問 その2.*配布後に変更あり.*編集\s*配布する$/);
+  await id(page, "ws-new").click();
+  await id(page, "new-survey").click();
   await ready(page);
-  await expect(id(page, "ask-save")).toBeVisible();            // it is only there: not thrown away unasked
+  await expect(title(page)).toHaveValue("");
+  await page.goto("./");                                       // it was only there: not thrown away
+  await expect(listed(page)).toHaveCount(2);
+  await expect(listed(page).filter({ hasText: "その2" })).toHaveCount(1);
 });
 
 test("a survey inside a lesson pack: a copy of it takes its place through the pack's own 編集, under the same link", async ({ page, context }) => {
@@ -166,11 +180,13 @@ test("a survey inside a lesson pack: a copy of it takes its place through the pa
   await expect(id(page, "pack-code")).toBeVisible();
   const pack = (await id(page, "pack-code").textContent()).trim();
 
+  await id(page, "view-results").click();
   await id(page, "pack-open-1").click();
-  await id(page, "edit-survey").click();
+  await id(page, "step-edit").click();
+  await ready(page);
   await expect(page.locator("#editPack")).toBeVisible();       // it says what to do about the pack
   await id(page, "edit-copy").click();
-  await ready(page);
+  await expect.poll(() => plainText(id(page, "out-note"))).toContain("コピーです");
   await title(page).fill("第11回 質問（改訂）");
   await id(page, "tb-distribute").click();
   await id(page, "distribute").click();
@@ -216,16 +232,21 @@ test("back to the editor as the browser kept it: it can hand out again, and says
   await page.waitForURL(/share\.html#open=/);
 });
 
-test("an AI answer taken into the editor and not saved is asked about by 作成・配布", async ({ page }) => {
+test("an AI answer taken into the editor and not saved stays when 新しく作る opens another", async ({ page }) => {
   await page.goto("survey/edit.html");
   await ready(page);
   await page.evaluate(form => window.psychoacousticsSurvey.load(form, { mode: "replace" }), FORM("AI が作ったアンケート"));
   await expect(title(page)).toHaveValue("AI が作ったアンケート");
   await page.goto("./");
-  expect(await plainText(id(page, "form-draft"))).toContain("AI が作ったアンケート");
-  await page.locator("#surveyMake").click();
+  expect(await plainText(id(page, "item-editor"))).toContain("AI が作ったアンケート");
+  await id(page, "ws-new").click();
+  await id(page, "new-survey").click();
   await ready(page);
-  await expect(id(page, "ask-save")).toBeVisible();
+  await expect(title(page)).toHaveValue("");
+  await page.goto("./");
+  await expect(listed(page)).toHaveCount(1);
+  await listed(page).locator("a").first().click();
+  await ready(page);
   await expect(title(page)).toHaveValue("AI が作ったアンケート");
 });
 

@@ -9,7 +9,10 @@ export const HOME = DEMO ? new URL("index.html", SITE_ROOT).href : SITE_ROOT;
 /** Point "back to the list" links at HOME (needed only in the trial viewer). */
 export function fixHomeLinks(root = document) {
   if (!DEMO) return;
-  for (const a of root.querySelectorAll('a[href="./"], a[href="../"], a[href="../../"]')) a.href = HOME;
+  for (const a of root.querySelectorAll('a[href^="./"], a[href^="../"]')) {
+    const m = a.getAttribute("href").match(/^(?:\.\/|(?:\.\.\/)+)(#.*)?$/);          // the top page, or a tab of it
+    if (m) a.href = HOME + (m[1] || "");
+  }
 }
 export const CONFIGURED = DEMO || !/YOUR-/.test(API_BASE);
 
