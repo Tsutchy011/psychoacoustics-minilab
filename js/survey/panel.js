@@ -8,10 +8,13 @@
 //     (js/survey/text-tools.js): the answer list with a search box, the same and the similar answers,
 //     frequent words, the teacher's own categories, answers picked for students; and, only when the
 //     teacher presses the button, an AI summary or grouping (Workers AI on the server);
+//   - 条件別の集計 for an experiment done as a survey: the trials grouped by condition, with means and SD
+//     (js/survey/analysis-card.js); its cards stay under the question they are about;
 //   - what students may see (studentView), sent to the server while this page is open, at most every 3 s;
 //   - a line per response for the response list, the CSV, and sample answers for the trial version.
 // The teacher's choices (categories, picks, summaries, what to show) stay in this browser
-// (localStorage "pc.survey.panel.<code>"), so a reload keeps them.
+// (localStorage "pc.survey.panel.<code>"), so a reload keeps them. The settings of 条件別の集計 also go into the copy of
+// the handout (js/kept.js), for the next time the same questions are handed out.
 // Styles: css/survey.css (shared .sv-* parts) and css/survey-panel.css (.sv-panel …).
 
 import { t, tIn, lang, plain } from "../i18n.js";
@@ -24,6 +27,9 @@ import { aggregate, studentView, studentSees, isTextual, PUB_MAX } from "./aggre
 import { resultNode, answerText, fmtNum } from "./charts.js";
 import { addSurveyWords, addPageWords } from "./words.js";
 import { normText, groupSame, groupSimilar, keywords, wordsOf, categorize } from "./text-tools.js";
+import { createAnalyses } from "./analysis-card.js";
+import { earlierDefs } from "./analysis.js";
+import { keptAn, keepAn } from "../kept.js";
 import { waitMark } from "../wait.js";
 import ja from "./i18n/panel.ja.js";
 import en from "./i18n/panel.en.js";
@@ -247,6 +253,7 @@ export function createPanel(root, ctx) {
     st: loadState(sid),        // kept in this browser
     view: new Map(),           // this page only, per question: search, filter, "show all", AI messages
     cards: new Map(), waits: null, quiz: null, head: null, list: null, hiddenMsg: null,
+    an: null, anUi: new Map(), // 条件別の集計: its cards, and what is open or typed in them (this page only)
     pages: [],                 // the survey's pages: { node, sec, n (questions), label }
     secPick: null,             // 表示するセクション (null for a survey of one page of questions)
     adopted: null, touched: new Set(),
@@ -255,7 +262,7 @@ export function createPanel(root, ctx) {
   };
   const hadState = new Set(Object.keys(P.st.q));
   const pub = { timer: 0, sending: false, inflight: null, again: false, lastTry: 0, json: null, was: null, at: 0, msg: "" };
-  let saveTimer = 0;
+  let saveTimer = 0, anKept = "";       // anKept: 条件別の集計 as last put into the copy of this handout
   let readyDone = false;
 
   dropOld();
@@ -293,7 +300,10 @@ export function createPanel(root, ctx) {
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = 0;
-    if (!P.forgotten) store.set(STORE + sid, P.st);
+    if (P.forgotten) return;
+    store.set(STORE + sid, P.st);
+    const an = Array.isArray(P.st.an) ? JSON.stringify(P.st.an) : "";
+    if (an && an !== anKept && keepAn(sid, P.st.an)) anKept = an;
   }
   function saveSoon() {
     clearTimeout(saveTimer);
@@ -377,14 +387,16 @@ export function createPanel(root, ctx) {
   }
 
   function rowsOf(items) {
-    const rows = [];
+    const rows = [], no = new Map(inCsv(items).map((i, k) => [i.device, k + 1]));
     for (const i of items.values()) {
       if (i.omit) continue;
       const answers = parseValue(i.value);
-      if (answers) rows.push({ answers, dev: i.device, at: i.updated_at });
+      if (answers) rows.push({ answers, dev: i.device, at: i.updated_at, no: no.get(i.device) });
     }
     return rows.sort((a, b) => b.at - a.at);   // newest first: lists show the latest answers on top
   }
+  /** The responses in the order (and with the numbers) of the CSV. */
+  const inCsv = items => [...items.values()].filter(i => !i.omit).sort((a, b) => a.updated_at - b.updated_at);
 
   /** The responses changed (or `force`): count again, redraw, and send students' results. */
   function refresh(items, force = false) {
@@ -401,6 +413,7 @@ export function createPanel(root, ctx) {
     if (P.waits) P.waits.update();
     if (P.quiz) P.quiz.update();
     for (const c of P.cards.values()) c.update();
+    if (P.an) P.an.update();
     schedulePublish();
   }
 
@@ -408,6 +421,8 @@ export function createPanel(root, ctx) {
 
   function build() {
     P.cards = new Map();
+    if (P.an) P.an.destroy();
+    P.an = null;
     P.waits = null;
     P.quiz = null;
     if (!P.form) {
@@ -431,6 +446,10 @@ export function createPanel(root, ctx) {
     };
     let page = newPage(null, firstPageLabel());
     let no = 0;
+    P.an = createAnalyses({
+      form: P.form, state: P.st, save: saveSoon, rows: () => P.rows, ui: P.anUi, saveCsv: saveLines, earlier: () => earlierDefs(P.form, sid, keptAn()),
+      about: () => ({ title: ((ctx.config && ctx.config()) || {}).title || "", survey: P.form.title || "", day: stamp().slice(0, 8) }),
+    });
     for (const it of P.form.items) {
       if (it.type === "section") {
         page = newPage(it, String(it.title || "").trim() || t("svp.sec.untitled", { n: P.pages.length + 1 }));
@@ -439,7 +458,7 @@ export function createPanel(root, ctx) {
       if (!isQuestion(it)) continue;
       const c = questionCard(it, ++no);
       P.cards.set(it.id, c);
-      page.node.append(c.node);
+      page.node.append(c.node, P.an.slot(it.id));
       page.n++;
     }
     P.list.append(...P.pages.map(pg => pg.node));
@@ -645,6 +664,8 @@ export function createPanel(root, ctx) {
         body.append(otherBox);
       }
     }
+    const average = P.an.button(q);
+    if (average) body.append(average);
 
     function drawVis() {
       const kids = [el("span", { class: "sv-vis " + q.vis, text: t("sv.visShort." + q.vis) })];
@@ -1454,9 +1475,14 @@ export function createPanel(root, ctx) {
     return t("svp.person.part", { n: w ? w.page + 1 : "?" });
   }
 
+  function saveLines(lines, name) {
+    const csv = "\ufeff" + lines.map(r => r.map(cell).join(",")).join("\r\n") + "\r\n";
+    saveBlob(new Blob([csv], { type: "text/csv" }), name);
+  }
+
   function saveCsv() {
     if (!P.form) return;
-    const items = [...P.items.values()].filter(i => !i.omit).sort((a, b) => a.updated_at - b.updated_at);
+    const items = inCsv(P.items);
     if (!items.length) return;
     const list = questions(P.form);
     const quiz = hasKeys(), waits = waitsOf(P.form).length > 0;
@@ -1476,8 +1502,7 @@ export function createPanel(root, ctx) {
       if (waits) row.push(part ? partText(part) : t("svp.csv.whole"));
       lines.push(row);
     });
-    const csv = "\ufeff" + lines.map(r => r.map(cell).join(",")).join("\r\n") + "\r\n";
-    saveBlob(new Blob([csv], { type: "text/csv" }), `survey_${sid}_${stamp()}.csv`);
+    saveLines(lines, `survey_${sid}_${stamp()}.csv`);
     toast(DEMO ? t("demo.saveNote") : t("share.saved"));
   }
 
@@ -1491,6 +1516,7 @@ export function createPanel(root, ctx) {
     P.dead = true;
     clearTimeout(pub.timer);
     if (saveTimer) saveNow();
+    if (P.an) P.an.destroy();
     removeEventListener("langchange", onLang);
   }
 

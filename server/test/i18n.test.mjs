@@ -1,9 +1,10 @@
 // Tests that the Japanese and English words match: every word list in ja has its en twin with the same keys, the
-// same {names} filled in, and English words written as functions (for plurals) take what the Japanese fill in.
+// same {names} filled in, and English words written as functions (for plurals) take what the Japanese fill in. No key
+// stands twice in a list (the second would silently win).
 // Run from the repository root:  npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync, existsSync } from "node:fs";
 
 const root = new URL("../../", import.meta.url);
 const at = p => new URL(p, root);
@@ -47,5 +48,14 @@ test("ja and en: the same keys, the same {names}, and English functions that tak
         assert.equal(typeof a, typeof b, `${jaPath} "${k}": the same kind of value in both languages`);
       }
     }
+  }
+});
+
+test("no key is written twice in a word list", () => {
+  for (const path of pairs().flat()) {
+    const seen = new Set(), twice = [];
+    for (const [, k] of readFileSync(at(path), "utf8").matchAll(/^\s*"([\w.:-]+)"\s*:/gm)) { if (seen.has(k)) twice.push(k); seen.add(k); }
+    assert.ok(seen.size, `${path}: the keys are found`);
+    assert.deepEqual(twice, [], path);
   }
 });

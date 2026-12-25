@@ -1,12 +1,12 @@
 // Tests for the copies of what was handed out (過去の配布・控え, js/kept.js): what goes into a copy and what does not
-// (no teacher key, no answer), a pack with the questions of its steps, corrected wording, the limits, and the file
-// that carries the copies to another browser. Run from the repository root:  npm test
+// (no teacher key, no answer), a pack with the questions of its steps, corrected wording, the settings of 条件別の集計,
+// the limits, and the file that carries the copies to another browser. Run from the repository root:  npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanForm } from "../../js/survey/form.js";
 import { memoryStorage } from "../../survey/saved.js";
 import {
-  KEPT_KEY, KEPT_FORMAT, KEPT_MAX, KEPT_CHARS, readKept, findKept, keptForm, keepHandout, fixKept, forgetKept, keptFile, readKeptFile, addKept,
+  KEPT_KEY, KEPT_FORMAT, KEPT_MAX, KEPT_CHARS, readKept, findKept, keptForm, keepHandout, fixKept, forgetKept, keptFile, readKeptFile, addKept, keepAn, keptAn,
 } from "../../js/kept.js";
 
 const AT = Date.UTC(2026, 11, 25, 4, 0);
@@ -82,6 +82,42 @@ test("wording corrected after handing out reaches the copy, alone or inside a pa
   keepHandout(PACK, s);
   assert.equal(fixKept("k7m3x9p", better, s), true);
   assert.equal(findKept("pack234", s).pack.steps[0].form.title, "第11回 ふりかえり（訂正）");
+});
+
+test("the settings of 条件別の集計 are kept with the questions, alone, inside a pack and in the file", () => {
+  const s = memoryStorage(), def = { id: "a1", of: ["q1"], conds: [{ name: "テンポ", levels: ["速い"], at: { q1: 0 } }], right: { q1: "b" }, x: "c0" };
+  assert.equal(keepAn("k7m3x9p", [def], s), false, "no copy to put them in");
+  keepHandout(SURVEY, s);
+  assert.deepEqual(keptAn(s), [], "none made yet");
+  assert.equal(keepAn("k7m3x9p", [{ ...def, note: "今年のクラスでは、2本に聞こえた人が多数でした。" }], s), true);
+  assert.deepEqual(findKept("k7m3x9p", s).an, [def], "without the sentences about this year's answers");
+  assert.ok(!raw(s).includes("今年のクラス"));
+  assert.deepEqual(keptAn(s), [{ sid: "k7m3x9p", at: SURVEY.at, form: FORM, an: [def] }]);
+
+  // The results page is opened again, and the wording corrected: they stay
+  keepHandout(SURVEY, s);
+  fixKept("k7m3x9p", cleanForm({ ...FORM, title: "訂正" }), s);
+  assert.deepEqual(findKept("k7m3x9p", s).an, [def]);
+  // The survey becomes a step of a pack, whose page brings the questions, or not
+  keepHandout(PACK, s);
+  assert.deepEqual(findKept("pack234", s).pack.steps[0].an, [def]);
+  keepHandout({ ...PACK, pack: { ...PACK.pack, steps: PACK.pack.steps.map(({ form, ...x }) => x) } }, s);
+  assert.deepEqual(findKept("pack234", s).pack.steps[0], { ...PACK.pack.steps[0], an: [def] });
+  // Changed on the results page of the step, and all deleted
+  assert.equal(keepAn("k7m3x9p", [def, { ...def, id: "a2" }], s), true);
+  assert.deepEqual(keptAn(s).map(x => [x.sid, x.at, x.an.length]), [["k7m3x9p", AT, 2]]);
+  const b = memoryStorage(), got = readKeptFile(keptFile(readKept(s), AT));
+  assert.deepEqual([addKept(got.items, b), got.skipped], [1, 0]);
+  assert.deepEqual(keptAn(b), keptAn(s));
+  keepAn("k7m3x9p", [], s);
+  assert.deepEqual(keptAn(s)[0].an, [], "deleted on purpose: that is kept as well");
+
+  // Nothing but objects, and only so many
+  keepAn("k7m3x9p", [null, 3, "x", ["y"], ...Array.from({ length: 30 }, (_, i) => ({ id: "a" + i }))], s);
+  assert.equal(keptAn(s)[0].an.length, 20);
+  keepAn("k7m3x9p", Array.from({ length: 20 }, () => ({ title: "あ".repeat(5000) })), s);
+  assert.ok(JSON.stringify(keptAn(s)[0].an).length < 41_000);
+  assert.equal(keepAn("k7m3x9p", "x", s), false);
 });
 
 test("limits: the oldest copies go first, and storage that is full or blocked breaks nothing", () => {

@@ -503,6 +503,67 @@ console.log("学生用：", SITE + "?s=" + r.sid);
 console.log("教員用（教員にだけ伝える）：", SITE + "share.html#s=" + r.sid + "&k=" + r.key);
 ```
 
+## 条件別の集計の設定（結果の画面）
+
+アンケートとして行った実験では、教員の結果の画面で、試行（グリッドの各行、または同じ選択肢の各質問）を条件ごとにまとめ、正答率・回答の割合・数値の平均を、SD などとあわせて図・表・文章にできます。その設定を AI が作ることもできます。
+
+1. 教員が結果の画面で、質問の下の［条件別に集計］を押します。
+2. ［AIに頼む］→［依頼文をコピー］で、質問・選択肢・試行の並びと下の形式が入った依頼文をコピーし、AI に渡します（学生の回答は入りません）。
+3. 返答を［まとめて入力］に貼り付け、［反映する］を押します。合わない箇所があれば、理由が表示されます。
+
+設定は結果の画面を開いたブラウザに残り、サーバーには送信されません。同じ質問を翌年また配布すると、前回の設定が引き継がれます。
+
+### 文で書く
+
+1行に1つの条件を、問題の順に並べます。`正答：` の行は正答です。水準ごとに問題の番号を並べる書き方と、表計算ソフトから貼り付けた表（1行が1問、1行目が見出し）も読み取ります。
+
+```text
+音程のずれ：大 中 大 小 中 小
+正答：上がった 上がった 下がった 上がった 下がった 下がった
+```
+
+```text
+音程のずれ
+大：1, 3
+中：2, 5
+小：4, 6
+```
+
+### JSON で書く
+
+```text
+{
+  "title": "",
+  "questions": ["q1"],
+  "conditions": [
+    { "name": "音程のずれ", "levels": ["大", "中", "小"], "trials": ["大", "中", "大", "小", "中", "小"] }
+  ],
+  "right": ["上がった", "上がった", "下がった", "上がった", "下がった", "下がった"],
+  "value": "right", "answer": "",
+  "x": "音程のずれ", "color": "",
+  "error": "sd", "chart": "bar", "dots": true, "chance": true
+}
+```
+
+| 項目 | 値 | 既定 | 説明 |
+|---|---|---|---|
+| `title` | 文字列 | "" | 見出し（100字まで）。"" にすると自動で付きます。 |
+| `questions` | id の配列 | 開いている集計の質問 | 試行として集計する質問。 |
+| `conditions` | 配列 | [] | 条件（要因）。4つまで。1つの条件は `name`（名前）、`levels`（水準。グラフに並べる順、12個まで）、`trials`（各問題の水準を問題の順に並べた配列。問題と同じ数にし、集計に含めない問題は ""）です。 |
+| `right` | 配列 | [] | 各問題の正答を、選択肢の言葉のまま問題の順に。採点するアンケートでは、省略すると登録済みの正答を使います。 |
+| `value` | `"right"` / `"answer"` / `"number"` | `"right"` | 集計する値：正答率、回答の割合、数値の平均。 |
+| `answer` | 選択肢の言葉 | "" | `value` が `"answer"` のとき、割合を求める選択肢。"" はすべての選択肢。 |
+| `x`・`color` | 条件の名前 / `"trial"` / 質問の id | `x` は1つ目の条件、`color` は "" | 横軸と色分け。`"trial"` は問題ごと、質問の id はその質問への回答で回答者を分けます。 |
+| `error` | `"sd"` / `"se"` / `"ci"` / `"none"` | `"sd"` | エラーバー：回答者間の標準偏差、標準誤差、平均の95%信頼区間、なし。 |
+| `chart` | `"bar"` / `"line"` / `"table"` | `"bar"` | 棒グラフ、折れ線グラフ、濃淡のある表。 |
+| `dots`・`chance` | `true` / `false` | `true` | 一人ひとりの値の点と、チャンスレベルの線を示すかどうか。 |
+
+- 平均と SD は、回答者ごとに条件別の値を求めてから、回答者の間で計算します。
+- 集計を2つ以上作る場合は、この形のオブジェクトを配列に並べます（1つのアンケートに20件まで）。
+- どの問題がどの条件にあたるかは、JSON を作る前に教員に確かめてください。推測で割り当てないでください。
+
+画面のボタンと入力欄の `data-testid`：`an-make-<質問の id>`・`an-ai-open`・`an-copy-request`・`an-paste-open`・`an-paste`・`an-apply`・`an-msg`（反映の結果）・`an-undo`。集計1件ごと（`<n>` は a1、a2 …）：`an-card-<n>`・`an-table-<n>`・`an-text-<n>`（結果の説明）・`an-report-<n>`（結果のまとめを保存）・`an-csv-<n>`。
+
 ---
 
 ## English
@@ -930,3 +991,62 @@ if (!res.ok) throw new Error(`${r.error} ${r.why || ""}`);
 console.log("For students:", SITE + "?s=" + r.sid);
 console.log("For the teacher only:", SITE + "share.html#s=" + r.sid + "&k=" + r.key);
 ```
+
+### Analyses by condition (the results page)
+
+When an experiment was run as a survey, the teacher's results page can group its trials (the rows of a grid, or several questions with the same choices) by condition and show the proportion correct, the share of an answer or the mean of numbers with its SD as a chart, a table and sentences. An AI can write the settings.
+
+1. On the results page the teacher presses 条件別に集計 (Average by condition) under the question.
+2. AIに頼む (Ask an AI) → 依頼文をコピー (Copy the request) copies a request with the questions, the choices, the order of the trials and the format below (no students' answers). The teacher gives it to the AI.
+3. The teacher pastes the reply under まとめて入力 (Type or paste all at once) and presses 反映する (Apply). Anything that does not fit is named with its reason.
+
+The settings stay in the browser in which the results page is open; nothing is sent to the server. When the same questions are handed out again another year, the settings of the last time come along.
+
+**As text.** One line per condition, its levels in the order of the trials; the line `Answer:` holds the right answers. The numbers of the trials of each level, and a table pasted from a spreadsheet (one row per trial, the names in the first row), are read too.
+
+```text
+Pitch difference: large, medium, large, small, medium, small
+Answer: up, up, down, up, down, down
+```
+
+```text
+Pitch difference
+large: 1, 3
+medium: 2, 5
+small: 4, 6
+```
+
+**As JSON.**
+
+```text
+{
+  "title": "",
+  "questions": ["q1"],
+  "conditions": [
+    { "name": "Pitch difference", "levels": ["large", "medium", "small"], "trials": ["large", "medium", "large", "small", "medium", "small"] }
+  ],
+  "right": ["up", "up", "down", "up", "down", "down"],
+  "value": "right", "answer": "",
+  "x": "Pitch difference", "color": "",
+  "error": "sd", "chart": "bar", "dots": true, "chance": true
+}
+```
+
+| Field | Value | Default | Meaning |
+|---|---|---|---|
+| `title` | text | "" | The title (up to 100 characters); "" makes one automatically. |
+| `questions` | array of ids | the questions of the open analysis | The questions whose answers are the trials. |
+| `conditions` | array | [] | The conditions (factors), 4 at most. Each has a `name`, its `levels` (in the order of the chart, 12 at most) and `trials`: the level of every trial in the order of the trials, exactly as many as there are trials, "" for a trial to leave out. |
+| `right` | array | [] | The right answer of every trial in the order of the trials, in the words of the choices. In a quiz the answers registered there are used when it is left out. |
+| `value` | `"right"` / `"answer"` / `"number"` | `"right"` | What is averaged: the proportion correct, the share of an answer, numbers. |
+| `answer` | the words of a choice | "" | The choice to count when `value` is `"answer"`; "" shows all choices. |
+| `x`, `color` | name of a condition / `"trial"` / id of a question | `x`: the first condition, `color`: "" | The horizontal axis and the colours. `"trial"` is each trial; the id of a question groups the respondents by their answer to it. |
+| `error` | `"sd"` / `"se"` / `"ci"` / `"none"` | `"sd"` | The error bars: standard deviation between respondents, standard error, 95% confidence interval of the mean, none. |
+| `chart` | `"bar"` / `"line"` / `"table"` | `"bar"` | Bars, lines, or a shaded table. |
+| `dots`, `chance` | `true` / `false` | `true` | Each respondent's value as a dot; the chance level as a line. |
+
+- Means and SDs are taken over the respondents, after averaging within each respondent and condition.
+- For two or more analyses, put objects of this form into an array (20 at most per survey).
+- Ask the teacher which trial belongs to which condition before writing the JSON. Do not guess.
+
+`data-testid`s on the page: `an-make-<question id>`, `an-ai-open`, `an-copy-request`, `an-paste-open`, `an-paste`, `an-apply`, `an-msg` (what came in), `an-undo`; for each analysis (`<n>` is a1, a2 …) `an-card-<n>`, `an-table-<n>`, `an-text-<n>` (the result in words), `an-report-<n>` (saves the summary), `an-csv-<n>`.

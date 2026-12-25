@@ -125,6 +125,91 @@
 .sv-tt-other > summary { cursor: pointer; display: flex; align-items: center; min-height: 2.25rem; font-weight: 700; font-size: var(--step-0); color: var(--navy); white-space: nowrap; }   /* short; keeps 「その他」 whole */
 .sv-tt-other .sv-tt { border-top: 0; padding-top: 0.4rem; }
 
+/* ---------- 条件別の集計 (js/survey/analysis-card.js) ---------- */
+.sv-an-slot { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.sv-an-slot[hidden] { display: none; }
+.sv-an-make { align-self: flex-start; }
+.sv-an-tag { padding: 0.05rem 0.65rem; border-radius: 999px; font-weight: 700; line-height: 1.6; color: var(--navy); background: var(--navy-soft); white-space: nowrap; }
+.sv-an .sv-q-title:focus { outline: none; }
+.sv-an-gone { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; margin: 0; padding: 0.6rem 1rem; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); }
+
+/* The settings beside the chart where there is room; the chart stays in view while the table is filled in */
+.sv-an-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem 1.5rem; align-items: start; }
+.sv-an-set, .sv-an-out { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.sv-an-set[hidden] { display: none; }
+@media (min-width: 64rem) {
+  .sv-an.open .sv-an-cols { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+  .sv-an.open .sv-an-out { position: sticky; top: 0.75rem; }
+}
+@media (max-width: 63.99rem) { .sv-an.open .sv-an-out { border-top: 1px solid var(--hair); padding-top: 1rem; } }
+
+.sv-an-chart { min-width: 0; overflow-x: auto; }
+.sv-an-chart svg { display: block; max-width: none; margin-inline: auto; }
+.sv-an-notes { display: flex; flex-direction: column; gap: 0.3rem; }
+.sv-an-notes:empty { display: none; }
+.sv-an-out .hint { margin: 0; }
+.sv-an-save { display: flex; flex-direction: column; gap: 0.4rem; }
+.sv-an-save[hidden] { display: none; }
+.sv-an-acts { gap: 0.4rem 1.2rem; }
+.sv-an-acts .btn.quiet { padding-inline: 0; }
+.sv-an-out .tbl td, .sv-an-out .tbl th { white-space: nowrap; }
+
+.sv-an-part { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; border-top: 1px solid var(--hair); padding-top: 0.8rem; }
+.sv-an-set > .sv-an-part:first-child { border-top: 0; padding-top: 0; }
+.sv-an-part h4 { font-size: var(--step-0); font-weight: 700; }
+.sv-an-part .hint, .sv-an-in .hint { margin: 0; }
+.sv-an-field select { max-width: 100%; align-self: flex-start; min-height: 2.5rem; }
+.sv-an-pickers { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; }
+.sv-an-pickers .field { flex: 1 1 11rem; }
+.sv-an-pickers select { width: 100%; }
+.sv-an-seg { flex-wrap: wrap; border-radius: 1.1rem; align-self: flex-start; }
+.sv-an-seg button { white-space: nowrap; }
+.sv-an-i { display: inline-flex; margin-right: 0.25rem; }
+.sv-an-i svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+/* まとめて入力, AIに頼む */
+.sv-an-in { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.8rem 0.9rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.sv-an-area { width: 100%; font-family: var(--font-body); font-size: 1rem; line-height: 1.7; }
+.sv-an-area.mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--step--1); }
+.sv-an-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; padding: 0.55rem 0.8rem; border-radius: var(--radius-sm); background: var(--ok-soft); color: var(--ink); }
+.sv-an-msg.bad { background: var(--warn-soft); }
+.sv-an-msg p { margin: 0; line-height: 1.6; }
+
+/* One row per trial; the names of the trials stay while the conditions scroll sideways */
+.sv-an-gridwrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.sv-an-grid { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--step-0); }
+.sv-an-grid th, .sv-an-grid td { padding: 0.3rem 0.6rem; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--hair); }
+.sv-an-grid tbody tr:last-child > * { border-bottom: 0; }
+.sv-an-grid thead th { vertical-align: bottom; background: var(--soft); font-size: var(--step--1); color: var(--muted); font-weight: 700; padding-block: 0.5rem; }
+.sv-an-grid th:first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); font-weight: 700; max-width: 12rem; }
+.sv-an-short { white-space: nowrap; }
+.sv-an-grid thead th:first-child { background: var(--soft); }
+.sv-an-sub { display: block; font-size: var(--step--1); font-weight: 400; color: var(--muted); line-height: 1.45; }
+.sv-an-grid td .seg { flex-wrap: nowrap; }
+.sv-an-grid td .seg button { padding-inline: 0.7rem; }
+.sv-an-grid td select { min-height: 2.25rem; max-width: 13rem; }
+.sv-an-grid td input { min-width: 9rem; }
+.sv-an-cond { display: flex; flex-direction: column; gap: 0.35rem; min-width: 9rem; }
+.sv-an-cond input { min-height: 2.25rem; padding: 0.25rem 0.6rem; font-size: var(--step-0); font-weight: 400; color: var(--ink); }
+@media (pointer: coarse) { .sv-an-cond input, .sv-an-grid td input, .sv-an-grid td select, .sv-an-field select { font-size: 1rem; } }   /* iPhones zoom in on smaller text */
+/* A phone has no room for the columns: the conditions one below the other, then a line per trial, which may wrap */
+@media (max-width: 40rem) {
+  .sv-an-gridwrap { overflow: hidden; }
+  .sv-an-grid, .sv-an-grid thead, .sv-an-grid tbody { display: block; }
+  .sv-an-grid tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; padding: 0.45rem 0.7rem; }
+  .sv-an-grid tbody tr + tr { border-top: 1px solid var(--hair); }
+  .sv-an-grid thead tr { flex-direction: column; align-items: stretch; gap: 0.7rem; padding-block: 0.6rem; background: var(--soft); border-bottom: 1px solid var(--hair); }
+  .sv-an-grid th, .sv-an-grid td, .sv-an-grid thead th { display: block; padding: 0; border: 0; background: none; }
+  .sv-an-grid thead th.sv-an-h, .sv-an-grid thead.sv-an-bare { display: none; }
+  .sv-an-grid th:first-child { position: static; max-width: none; min-width: 2.4rem; }
+  .sv-an-grid th.sv-an-long { flex: 1 0 100%; }
+  .sv-an-long .sv-an-sub { display: inline; margin-left: 0.5rem; }
+  .sv-an-cond { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 0.3rem 0.5rem; }
+  .sv-an-cond > .row { grid-column: 1 / -1; }
+  .sv-an-grid td select { max-width: 100%; }
+}
+.btn.sv-an-x { min-height: 1.75rem; min-width: 1.75rem; font-size: var(--step-1); line-height: 1; text-decoration: none; color: var(--muted); }
+
 /* ---------- the response list (share.html #people) ---------- */
 .people.sv-people li { align-items: start; }
 .people.sv-people li .t { line-height: 2.25rem; }
