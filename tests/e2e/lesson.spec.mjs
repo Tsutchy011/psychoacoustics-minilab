@@ -130,7 +130,7 @@ test("lesson.html: the code of a survey opens the survey; an unknown code says s
   await page.goto(`lesson.html?p=${sv.sid}`);
   await expect(page).toHaveURL(new RegExp(`/survey/\\?s=${sv.sid}$`));
   await page.goto("lesson.html?p=zzzzzzz");
-  expect(await plainText(page.locator("[data-testid=lesson-message]"))).toContain("この授業パックは見つかりません");
+  await expect.poll(() => plainText(page.locator("[data-testid=lesson-message]"))).toContain("この授業パックは見つかりません");   // after 「読み込んでいます…」
 });
 
 test("見本を試す: the example pack from the top page to the reaction paper, with nothing sent", async ({ page, context }) => {
