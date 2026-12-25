@@ -1532,7 +1532,7 @@ export function createPanel(root, ctx) {
     forget() { destroy(); P.forgotten = true; store.del(STORE + sid); },
     /** Random answers for the trial version's "add samples" (null until the questions have arrived). */
     sample: () => (P.form ? sampleValue(P.form, studentLang()) : null),
-    /** The same questions with corrected wording (js/survey/wording.js): drawn again and counted as before. */
+    /** The same questions with corrected wording: drawn again and counted as before. */
     setForm(form) {
       if (P.dead || !isObj(form)) return;
       P.form = form;
