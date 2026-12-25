@@ -162,7 +162,7 @@ export default {
 
   "share.qrHead": "Share by QR code (for the classroom screen)",
   "share.linkHead": "Share by link (for Moodle or another LMS)",
-  "share.scan": "Students scan the QR code with their phone camera. If that fails, give them the code (they can enter it with Join with code at the top right of the home page).",
+  "share.scan": "Students scan the QR code with their phone camera. If that fails, give them the code (they can enter it with Join with code on the home page).",
   "share.linkNote": "Post it on Moodle or another LMS before class, and students can open the experiment from there during class.",
   "share.big": "Show it large",
   "share.copyLink": "Copy the student URL",
@@ -263,7 +263,7 @@ export default {
   "notice.head": "[Psychoacoustics Minilab] {title}",
   "notice.headClass": "[Psychoacoustics Minilab] {title} ({cls})",
   "notice.url": "Link: {url}",
-  "notice.code": "Code: {code} (you can also enter it with Join with code at the top right of the home page)",
+  "notice.code": "Code: {code} (you can also enter it with Join with code on the home page)",
   "notice.time": "Time: about {n} minutes",
   "notice.needs": "You need: {needs}",
   "notice.send": "Press Send result at the end of the experiment. Your name is not sent.",

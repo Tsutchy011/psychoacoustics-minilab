@@ -67,7 +67,7 @@ test("the notice: the share page's lines in either language, and never the manag
   assert.equal(surveyNotice({ words: ja, quiz: true, title: "第4回 小テスト", classTitle: "1年A組", url, code: "abc2def" }), [
     "【小テスト】第4回 小テスト（1年A組）",
     "参加URL：" + url,
-    "参加コード：abc2def（トップページ右上の［コードで参加］からも入力できます）",
+    "参加コード：abc2def（トップページの［コードで参加］からも入力できます）",
     "各問に解答し、［回答を送信］を押してください。",
   ].join("\n"));
   assert.equal(surveyNotice({ words: ja, title: "", classTitle: "", url, code: "abc2def" }).split("\n")[0], "【アンケート】");

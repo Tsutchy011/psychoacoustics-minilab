@@ -1,4 +1,4 @@
-// The copies of what this browser handed out (過去の配布・控え, js/kept.js), as a folded list with ［もう一度配る］: on the
+// The copies of what this browser handed out (過去の配布・控え, js/kept.js), as a folded list with ［もう一度配布］: on the
 // page that makes a 授業パック (packs only; 授業・マイ教材 lists all copies among the materials, js/workspace-view.js). All
 // copies can be saved to one file and read from it again (another computer, or a browser that has cleared its storage).
 // keepMissing fills in copies of handouts made before copies were kept, or opened from another computer's teacher URL.
@@ -48,7 +48,7 @@ export function keptFiles(draw, testid = "kept") {
 
 /**
  * The folded list. only: which copies it shows; words(): { title, lead, again, none } in the page's language now (none:
- * said when there are none; without it an empty list is hidden); more: added to the address of ［もう一度配る］.
+ * said when there are none; without it an empty list is hidden); more: added to the address of ［もう一度配布］.
  * → { node, draw }: draw() brings it up to date and returns how many copies it shows.
  */
 export function keptList({ only, words, testid = "kept", more: extra = "" }) {

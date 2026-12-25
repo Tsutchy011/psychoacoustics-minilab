@@ -2923,7 +2923,7 @@ function wireDrop() {
 }
 
 // ---- a copy of a survey that this browser handed out (#from=<code>): as it is on the server, or, when its period is
-//      over, as this browser kept it (js/kept.js; もう一度配る)
+//      over, as this browser kept it (js/kept.js; もう一度配布)
 
 async function copyFromSession(raw, then = null) {
   const sid = normalizeCode(raw);

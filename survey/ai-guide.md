@@ -393,7 +393,7 @@ if (r.ok) await api.saveToBrowser();             // 保存したアンケート�
 3. 問題があれば配布せず、`{ ok: false, code, message }` に `problems`（下書きの問題）か `report`（形式の問題）を付けて返します。
 4. `days`（回答できる日数、1〜90。省略すると下書きの設定）、`classTitle`（授業名、80 字まで）、`lang`（学生ページの言語、`"ja"` か `"en"`）を指定できます。
 5. 同じ内容・同じ設定で2分以内にもう一度呼ぶと、新しく発行せず、前の結果を `repeated: true` を付けて返します。
-6. 配布はこのブラウザの配布履歴（トップページの「このブラウザで発行した配布リンク」）に記録され、作成ページにも表示されます。質問の控えもこのブラウザに残り、回答期間が終わった後も、トップページの［もう一度配る］から新しい参加コードで配布できます（学生の回答と鍵は控えに含みません）。
+6. 配布したアンケートは、このブラウザの［授業・マイ教材］（トップページ）に並び、作成ページにも表示されます。質問の控えもこのブラウザに残り、回答期間が終わった後も、［授業・マイ教材］の［もう一度配布］から新しい参加コードで配布できます（学生の回答と鍵は控えに含みません）。
 
 戻り値：
 
@@ -893,7 +893,7 @@ if (r.ok) await api.saveToBrowser();             // saves over the saved copy (d
 3. On a problem nothing is handed out: `{ ok: false, code, message }` with `problems` (the draft's) or `report` (the format's).
 4. `days` (how many days students can answer, 1–90; the draft's setting when left out), `classTitle` (the class name, up to 80 characters) and `lang` (the student page's language, `"ja"` or `"en"`) may be given.
 5. The same survey with the same settings again within 2 minutes gives back the earlier result, with `repeated: true`, instead of a second session.
-6. The session goes into this browser's list (the home page's "Links shared from this browser") and the editor says so. The browser also keeps a copy of the questions, without answers or keys: after the period is over, *Hand out again* on the home page makes a new session from it.
+6. The survey is listed under *My classes* in this browser (the home page), and the editor says so. The browser also keeps a copy of the questions, without answers or keys: after the period is over, *Hand out again* under *My classes* makes a new session from it.
 
 It returns:
 

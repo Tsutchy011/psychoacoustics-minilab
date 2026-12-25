@@ -162,7 +162,7 @@ export default {
 
   "share.qrHead": "QRコードで共有（教室投影用）",
   "share.linkHead": "リンクで共有（Moodle・LMS掲載用）",
-  "share.scan": "学生はスマホのカメラでQRコードを読み取ります。読み取れない場合は、参加コードを伝えてください（トップページ右上の［コードで参加］から入力できます）。",
+  "share.scan": "学生はスマホのカメラでQRコードを読み取ります。読み取れない場合は、参加コードを伝えてください（トップページの［コードで参加］から入力できます）。",
   "share.linkNote": "授業前に Moodle 等に掲載しておくと、学生は授業中にそこから実験ページを開けます。",
   "share.big": "大きく映す",
   "share.copyLink": "学生用URLをコピー",
@@ -264,7 +264,7 @@ export default {
   "notice.head": "【聴覚心理学ミニ実験】{title}",
   "notice.headClass": "【聴覚心理学ミニ実験】{title}（{cls}）",
   "notice.url": "参加URL：{url}",
-  "notice.code": "参加コード：{code}（トップページ右上の［コードで参加］からも入力できます）",
+  "notice.code": "参加コード：{code}（トップページの［コードで参加］からも入力できます）",
   "notice.time": "所要時間：約{n}分",
   "notice.needs": "必要なもの：{needs}",
   "notice.send": "実験の最後に［結果を送信］を押してください。氏名は送信されません。",
