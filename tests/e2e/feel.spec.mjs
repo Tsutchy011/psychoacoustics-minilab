@@ -104,12 +104,14 @@ test("a dialog goes from its place with what was in it, and the page behind it t
     document.querySelector("#buildBtn").click();
     await new Promise(r => setTimeout(r, 450));
     const before = place(), mid = [innerWidth / 2, d.offsetTop + 20], t0 = performance.now();
+    const told = new Promise(r => d.addEventListener("close", r, { once: true }));       // Chrome says so with its next picture: the focus goes back then
     d.querySelector("[data-testid=modal-close]").click();
     await new Promise(r => setTimeout(r));
-    const going = place(), under = document.elementFromPoint(...mid), focus = document.activeElement.id, opacity = Number(getComputedStyle(d).opacity);
+    const going = place(), open = d.open, under = document.elementFromPoint(...mid), opacity = Number(getComputedStyle(d).opacity);
     await frame();
     const later = performance.now() - t0 < 150 ? place() : going;                        // (a slow computer draws the next picture when it is gone)
-    return { before, going, later, open: d.open, reached: d.contains(under), focus, opacity };
+    await told;
+    return { before, going, later, open, reached: d.contains(under), focus: document.activeElement.id, opacity };
   });
   expect(seen.going).toBe(seen.before);
   expect(seen.later).toBe(seen.before);
