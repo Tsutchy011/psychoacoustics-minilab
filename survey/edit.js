@@ -49,6 +49,7 @@
 import { t, tIn, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i18n.js";
 import { $, $$, el, put, param, store, saveBlob } from "../js/util.js";
 import { api, DEMO, CONFIGURED, NO_ITEMS, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks, updateSession } from "../js/api.js";
+import { teacherStorage } from "../js/device.js";
 import { findKept, fixKept, keepHandout, keptForm, readKept } from "../js/kept.js";
 import { PACK } from "../js/lesson-pack.js";
 import { itemBar, newRow, pagesOf, rowWhere } from "../js/item-bar.js";
@@ -2471,9 +2472,9 @@ function appendItems(raw, { quiz = false, msg = "", title = "", after = false } 
 
 // ---- saved copies (this browser), by subject (survey/saved.js)
 
-// localStorage, or storage that forgets on reload where the browser blocks it
+// The browser's storage (js/device.js), or one that forgets on reload where the browser blocks it
 const LS = (() => {
-  try { const s = globalThis.localStorage; s.getItem(LIB_KEY); return s; } catch { return memoryStorage(); }
+  try { const s = teacherStorage(); s.getItem(LIB_KEY); return s; } catch { return memoryStorage(); }
 })();
 let libCache = null;
 let saveWhy = "";      // why the last saveToList failed: "subjects_full" | "subject_full" | "no_room"

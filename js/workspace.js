@@ -22,6 +22,7 @@ import { PACK, END } from "./lesson-pack.js";
 import { KEPT_KEY, findKept, forgetKept } from "./kept.js";
 import { LIB_KEY, MORE_KEY, UNFILED, addSubject, cleanName, dropSubject, findSurvey, moveSurvey, putSurvey, readLibrary, removeSurvey, unfiled, writeLibrary } from "../survey/saved.js";
 import { onlyHere } from "../survey/resume.js";
+import { teacherStorage as local } from "./device.js";
 
 export const WS_KEY = "pc.workspace", DRAFT_KEY = "pc.survey.draft";
 export const TOPICS_MAX = 300, PLANS_MAX = 100;
@@ -31,7 +32,6 @@ const ID_RE = /^[a-z0-9]{1,12}$/, KEY_RE = /^[fsp]:[a-z0-9]{1,12}$/;
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 const isForm = f => isObj(f) && Array.isArray(f.items);
 const str = v => (typeof v === "string" ? v : "");
-const local = () => { try { return globalThis.localStorage; } catch { return null; } };
 
 // ---------------------------------------------------------------- the store
 

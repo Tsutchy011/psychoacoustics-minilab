@@ -188,3 +188,16 @@ test("deleting a subject and keeping what is in it", () => {
   assert.equal(dropSubject(lib, UNFILED), -1);
   assert.equal(lib.surveys.length, 2);
 });
+
+test("the lists of two browsers joined (教員コード): more than PER_SUBJECT and SUBJECTS_MAX are read back whole; nothing more can be added", () => {
+  const st = memoryStorage(), { lib } = readLibrary(st);
+  for (let i = 0; i < SUBJECTS_MAX + 6; i++) lib.subjects.push({ id: `s${i}`, name: `科目 ${i + 1}`, created_at: 1000 + i });
+  for (let i = 0; i < PER_SUBJECT + 30; i++) lib.surveys.push({ id: `e${i}`, subject: "s1", title: `t${i}`, saved_at: 1000 + i, form: form(i) });
+  lib.surveys.push({ id: "last", subject: `s${SUBJECTS_MAX + 5}`, title: "最後の科目", saved_at: 1000, form: form(1) });
+  assert.ok(writeLibrary(lib, st));
+  const back = readLibrary(st).lib;
+  assert.equal(back.subjects.length, SUBJECTS_MAX + 6);
+  assert.deepEqual(back.surveys.map(e => e.id).sort(), lib.surveys.map(e => e.id).sort());
+  assert.equal(putSurvey(back, { subject: "s1", title: "もう1つ", form: form(1) }).code, "subject_full");
+  assert.equal(addSubject(back, "もう1つ").code, "subjects_full");
+});

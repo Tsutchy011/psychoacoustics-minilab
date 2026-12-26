@@ -15,10 +15,11 @@
 
 import { SURVEY, cleanForm } from "./survey/form.js";
 import { PACK, PACK_LIMITS, packConfig, line } from "./lesson-pack.js";
+import { teacherStorage as local } from "./device.js";
 
 export const KEPT_KEY = "pc.kept";
 export const KEPT_FORMAT = "psychoacoustics-minilab/kept";    // the file's "format", as in survey/keepfile.js
-export const KEPT_MAX = 300;                 // entries; the oldest go first
+export const KEPT_MAX = 600;                 // entries; the oldest go first
 export const KEPT_CHARS = 1_200_000;         // characters of JSON (browsers allow about 2.5 to 5 million in all)
 const FILE_ITEMS = 1000;                     // entries read from one file
 const AN_MAX = 20, AN_CHARS = 40_000;        // 条件別の集計 of one survey, and characters of their JSON
@@ -27,7 +28,6 @@ const FIGS_MAX = 30, FIGS_CHARS = 40_000;    // the same for its figures
 const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 const newest = (a, b) => b.at - a.at;
-const local = () => { try { return globalThis.localStorage; } catch { return null; } };
 
 function cleanLink(v) {
   if (!isObj(v)) return null;

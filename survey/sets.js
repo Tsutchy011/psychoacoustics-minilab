@@ -9,11 +9,13 @@
 // the page says so.
 
 import { newId } from "../js/survey/form.js";
+import { teacherStorage } from "../js/device.js";
 
 export const SETS_KEY = "pc.survey.sets";
 export const SETS_V = 1;
 export const SETS_MAX = 30;
 export const TEMPLATES_MAX = 40;
+const SETS_READ = 200, TEMPLATES_READ = 400;            // the sets of several browsers may be joined (js/sync.js): read whole
 export const NAME_MAX = 80;
 
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
@@ -40,21 +42,21 @@ function fixSet(x, taken) {
   const id = typeof x.id === "string" && ID_RE.test(x.id) && !taken.has(x.id) ? x.id : newId(taken, 6);
   taken.add(id);
   const ids = new Set();
-  const templates = x.templates.map(t => fixTemplate(t, ids)).filter(Boolean).slice(0, TEMPLATES_MAX);
+  const templates = x.templates.map(t => fixTemplate(t, ids)).filter(Boolean).slice(0, TEMPLATES_READ);
   return { id, name: cleanName(x.name), created_at: time(x.created_at), updated_at: time(x.updated_at || x.created_at), templates };
 }
 
 /** The sets in this browser (newest change first is up to the caller; stored order is kept). */
-export function readSets(storage = globalThis.localStorage) {
+export function readSets(storage = teacherStorage()) {
   let raw = null;
   try { raw = JSON.parse(storage.getItem(SETS_KEY) || "null"); } catch { raw = null; }
   const list = isObj(raw) && Array.isArray(raw.sets) ? raw.sets : Array.isArray(raw) ? raw : [];
   const taken = new Set();
-  return list.map(s => fixSet(s, taken)).filter(Boolean).slice(0, SETS_MAX);
+  return list.map(s => fixSet(s, taken)).filter(Boolean).slice(0, SETS_READ);
 }
 
 /** Store the sets; false when this browser refuses (storage full, or blocked). */
-export function writeSets(sets, storage = globalThis.localStorage) {
+export function writeSets(sets, storage = teacherStorage()) {
   try {
     storage.setItem(SETS_KEY, JSON.stringify({ v: SETS_V, sets }));
     return true;

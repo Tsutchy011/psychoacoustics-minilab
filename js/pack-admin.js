@@ -820,7 +820,7 @@ function drawNew(root, ctx) {
     } else {
       note = t("pack.pick.surveyNote");
       let sets = [];
-      try { sets = readSets(localStorage); } catch { sets = []; }
+      try { sets = readSets(); } catch { sets = []; }
       const named = (e, form) => e.title || (form && form.title) || "", groups = [], taken = new Set(N.steps.map(s => s.fid).filter(Boolean));
       const saved = d.lib.surveys.filter(e => e.form && !taken.has(e.id)).map(e => { const form = formNow(d, e.id) || e.form; return { fid: e.id, subject: e.subject, title: named(e, form), form, week: inWeek("f:" + e.id) }; });
       // The one that is only in the editor gets an entry of its own when it is added

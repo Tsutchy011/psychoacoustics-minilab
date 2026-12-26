@@ -23,6 +23,7 @@
 import { t, tIn, lang, plain } from "../i18n.js";
 import { el, store, toast, saveBlob } from "../util.js";
 import { api, DEMO, mySessions } from "../api.js";
+import { keysOf, teacherStorage } from "../device.js";
 import {
   questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, isWhole, sendsLive, OTHER_MARK,
 } from "./form.js";
@@ -230,11 +231,8 @@ function loadState(sid) {
 /** Choices kept for sessions that are no longer in this browser's list go away. */
 function dropOld() {
   try {
-    const live = new Set(mySessions().map(s => s.sid));
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith(STORE) && !live.has(k.slice(STORE.length))) localStorage.removeItem(k);
-    }
+    const live = new Set(mySessions().map(s => s.sid)), all = teacherStorage();
+    for (const k of keysOf(all)) if (k.startsWith(STORE) && !live.has(k.slice(STORE.length))) all.removeItem(k);
   } catch { /* storage blocked: nothing was kept */ }
 }
 

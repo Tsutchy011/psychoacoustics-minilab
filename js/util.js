@@ -1,6 +1,7 @@
 // Small helpers shared by every page.
 
 import { breakJa } from "./wrap-ja.js";
+import { storageFor } from "./device.js";
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -53,13 +54,13 @@ export function param(name) {
   return null;
 }
 
-/** localStorage that never throws (private windows, blocked storage). */
+/** Values in the browser's storage (js/device.js says in which), without throwing (private windows, blocked storage). */
 const mem = new Map();
 export const store = {
   get(key, fallback = null) {
     if (mem.has(key)) return mem.get(key);                 // the browser did not take the last one
     try {
-      const s = localStorage.getItem(key);
+      const s = storageFor(key).getItem(key);
       return s == null ? fallback : JSON.parse(s);
     } catch {
       return fallback;
@@ -67,10 +68,10 @@ export const store = {
   },
   /** false: the browser did not take it (full, or blocked); it is kept until the page is closed. */
   set(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); mem.delete(key); return true; } catch { mem.set(key, value); return false; }
+    try { storageFor(key).setItem(key, JSON.stringify(value)); mem.delete(key); return true; } catch { mem.set(key, value); return false; }
   },
   del(key) {
-    try { localStorage.removeItem(key); } catch { /* ignore */ }
+    try { storageFor(key).removeItem(key); } catch { /* ignore */ }
     mem.delete(key);
   },
 };

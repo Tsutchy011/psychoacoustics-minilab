@@ -33,9 +33,6 @@ if (DEMO) {
   addEventListener("error", e => show(String(e.message || e.type) + (e.filename ? ` (${e.filename.split("/").slice(-2).join("/")}:${e.lineno})` : "")));
   addEventListener("unhandledrejection", e => show(String((e.reason && (e.reason.message || e.reason)) || "rejected")));
 }
-// Class codes: 7 characters from 31 (no 0, 1, i, l or o, which are easy to misread).
-export const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
-
 /** A class code as typed or pasted: any case, full-width characters, spaces or hyphens, or the whole student link. */
 export function normalizeCode(v) {
   let s = String(v == null ? "" : v).normalize("NFKC").trim();
@@ -110,38 +107,5 @@ export const api = {
   remove: (sid, key, what) => request("POST", `/v1/sessions/${sid}/delete`, { key, what }),
 };
 
-// ---- the teacher's list of class codes (this browser only) ----
-import { store } from "./util.js";
-const LIST = "pc.sessions";
-export const SESSIONS_MAX = 200;            // the newest ones; every live handout of a year of teaching has room
-// Pages before 2026-12-26 kept 40 and cut off the rest when they write, keys and all, and a page may still be open from
-// then. So the list is stored twice, and what is missing from the first comes back from the second.
-const TWICE = "pc.workspace.sessions";
-const writeList = list => { store.set(LIST, list); store.set(TWICE, list); };
-
-export function mySessions() {
-  const now = Date.now();
-  const ok = s => s && SID_RE.test(s.sid) && s.key && s.expires_at > now;
-  const all = store.get(LIST, []);
-  let live = Array.isArray(all) ? all.filter(ok) : [];
-  const here = new Set(live.map(s => s.sid)), all2 = live.length ? store.get(TWICE, []) : [];      // (an empty list is meant so)
-  const lost = Array.isArray(all2) ? all2.filter(s => ok(s) && !here.has(s.sid)) : [];
-  if (lost.length) live = [...live, ...lost].sort((a, b) => b.created_at - a.created_at);
-  if (lost.length || live.length !== (all || []).length) writeList(live);
-  return live;
-}
-export function rememberSession(s) {
-  const list = mySessions().filter(x => x.sid !== s.sid);
-  list.unshift({ sid: s.sid, key: s.key, exp: s.exp, title: s.title || "", created_at: s.created_at || Date.now(), expires_at: s.expires_at, n: s.n || 0,
-    ...(s.pack ? { pack: s.pack } : {}) });   // pack: the 授業パック this handout is a step of
-  writeList(list.slice(0, SESSIONS_MAX));
-}
-export function updateSession(sid, patch) {
-  const list = mySessions();
-  const i = list.findIndex(x => x.sid === sid);
-  if (i >= 0) { list[i] = { ...list[i], ...patch }; writeList(list); }
-}
-export function forgetSession(sid) {
-  writeList(mySessions().filter(x => x.sid !== sid));
-}
-export const findSession = sid => mySessions().find(x => x.sid === sid) || null;
+// ---- the teacher's list of class codes ----
+export { SID_RE, SESSIONS_MAX, mySessions, rememberSession, updateSession, forgetSession, findSession } from "./sessions.js";

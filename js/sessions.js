@@ -1,0 +1,46 @@
+// The teacher's list of handouts, with their management keys (js/device.js says where it is stored):
+//   pc.sessions = [{ sid, key, kv?, exp, title, created_at, expires_at, n, pack?, closed? }]        the newest first
+//     key   whoever has it sees the answers and can delete them. kv: how often it was renewed (js/renew.js), absent = never
+//     n     how many have answered, when that was last asked        closed   1: not open for answers any more
+//     pack  the 授業パック that this handout is a step of
+// Pages before 2026-12-26 kept 40 and cut off the rest when they write, keys and all, and a page may still be open from
+// then. So the list is stored twice, and what is missing from the first comes back from the second.
+// No DOM code. box: { get, set } (js/util.js store; js/sync-store.js reads and writes other storages with it).
+
+import { store } from "./util.js";
+
+// Class codes: 7 characters from 31 (no 0, 1, i, l or o, which are easy to misread).
+export const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
+export const LIST_KEY = "pc.sessions", TWICE_KEY = "pc.workspace.sessions";
+export const SESSIONS_MAX = 500;            // the newest ones; the live handouts of several browsers have room (js/sync.js)
+
+export const writeSessions = (list, box = store) => { box.set(LIST_KEY, list); box.set(TWICE_KEY, list); };
+
+/** What is handed out now: those whose period is over are gone. */
+export function mySessions(box = store, now = Date.now()) {
+  const ok = s => s && SID_RE.test(s.sid) && s.key && s.expires_at > now;
+  const all = box.get(LIST_KEY, []);
+  let live = Array.isArray(all) ? all.filter(ok) : [];
+  const here = new Set(live.map(s => s.sid)), all2 = live.length ? box.get(TWICE_KEY, []) : [];      // (an empty list is meant so)
+  const lost = Array.isArray(all2) ? all2.filter(s => ok(s) && !here.has(s.sid)) : [];
+  if (lost.length) live = [...live, ...lost].sort((a, b) => b.created_at - a.created_at);
+  if (lost.length || live.length !== (all || []).length) writeSessions(live, box);
+  return live;
+}
+export function rememberSession(s) {
+  const all = mySessions(), was = all.find(x => x.sid === s.sid), list = all.filter(x => x !== was);
+  // Another key than the one known here, and the server took it: it was renewed elsewhere
+  const kv = was ? (was.kv || 0) + (was.key === s.key ? 0 : 1) : 0;
+  list.unshift({ sid: s.sid, key: s.key, ...(kv ? { kv } : {}), exp: s.exp, title: s.title || "", created_at: s.created_at || Date.now(), expires_at: s.expires_at, n: s.n || 0,
+    ...(s.pack ? { pack: s.pack } : {}) });
+  writeSessions(list.slice(0, SESSIONS_MAX));
+}
+export function updateSession(sid, patch) {
+  const list = mySessions();
+  const i = list.findIndex(x => x.sid === sid);
+  if (i >= 0) { list[i] = { ...list[i], ...patch }; writeSessions(list); }
+}
+export function forgetSession(sid) {
+  writeSessions(mySessions().filter(x => x.sid !== sid));
+}
+export const findSession = sid => mySessions().find(x => x.sid === sid) || null;

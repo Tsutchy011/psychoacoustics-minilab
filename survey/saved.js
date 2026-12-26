@@ -11,11 +11,14 @@
 // Pages before 2026-12-26 kept FIRST surveys per subject and would cut off the rest when they write, and a page may still
 // be open from then: the surveys of a subject after the first FIRST are stored under pc.workspace.surveys, which those
 // pages do not know.
+// The lists of several browsers may be joined (教員コード, js/sync.js). So PER_SUBJECT and SUBJECTS_MAX limit what is added, and
+// what is stored already is read whole.
 // No DOM code (the tests run it in Node). The changing functions change the library in place; writeLibrary
 // returns false when this browser refuses (storage full or blocked), and the caller then reads the library
 // again, so that nothing half-done stays.
 
 import { newId } from "../js/survey/form.js";
+import { teacherStorage } from "../js/device.js";
 
 export const LIB_KEY = "pc.survey.library";
 export const OLD_KEY = "pc.survey.saved";
@@ -25,6 +28,7 @@ export const PER_SUBJECT = 100;
 const FIRST = 20;
 export const UNFILED = "none";        // the subject for surveys without one, made when it is needed (js/workspace.js)
 export const SUBJECTS_MAX = 30;
+const SUBJECTS_READ = 300;
 export const NAME_MAX = 80;
 
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
@@ -43,6 +47,8 @@ export function memoryStorage() {
     getItem: k => (m.has(k) ? m.get(k) : null),
     setItem: (k, v) => { m.set(k, String(v)); },
     removeItem: k => { m.delete(k); },
+    key: i => [...m.keys()][i] ?? null,
+    get length() { return m.size; },
   };
 }
 
@@ -77,14 +83,14 @@ function parse(storage, key) {
  * in now; the caller writes the library and then removes the old list). firstName: the name of the subject they
  * go to (「科目 1」); a subject of that name with room is used again.
  */
-export function readLibrary(storage = globalThis.localStorage, { firstName = "科目 1" } = {}) {
+export function readLibrary(storage = teacherStorage(), { firstName = "科目 1" } = {}) {
   const kept = parse(storage, LIB_KEY), rest = parse(storage, MORE_KEY), more = isObj(rest) && Array.isArray(rest.surveys) ? rest.surveys : [];
   const raw = isObj(kept) || !more.length ? kept : { subjects: [], surveys: [] };
   const lib = emptyLibrary();
   const sids = new Set(), eids = new Set();
   if (isObj(raw)) {
     for (const x of Array.isArray(raw.subjects) ? raw.subjects : []) {
-      if (lib.subjects.length >= SUBJECTS_MAX) break;
+      if (lib.subjects.length >= SUBJECTS_READ) break;
       if (!isObj(x)) continue;
       const id = typeof x.id === "string" && ID_RE.test(x.id) && !sids.has(x.id) ? x.id : newId(sids, 6);
       sids.add(id);
@@ -94,10 +100,10 @@ export function readLibrary(storage = globalThis.localStorage, { firstName = "�
     // (A subject that an older page removed took only the surveys along that it knew.)
     const others = more.filter(x => isObj(x) && isForm(x.form) && !there.has(x.id)).map(x => (sids.has(x.subject) ? x : { ...x, subject: UNFILED }));
     if (others.some(x => x.subject === UNFILED)) { unfiled(lib); sids.add(UNFILED); }
-    for (const x of [...listed, ...others]) {
+    for (const [i, x] of [...listed, ...others].entries()) {
       if (!isObj(x) || !isForm(x.form) || typeof x.subject !== "string" || !sids.has(x.subject)) continue;
       const n = counts.get(x.subject) || 0;
-      if (n >= PER_SUBJECT && x.subject !== UNFILED) continue;
+      if (n >= PER_SUBJECT && x.subject !== UNFILED && i < listed.length) continue;       // (more than writeLibrary puts there)
       const id = typeof x.id === "string" && ID_RE.test(x.id) && !eids.has(x.id) ? x.id : newId(eids, 6);
       eids.add(id);
       counts.set(x.subject, n + 1);
@@ -127,7 +133,7 @@ export function readLibrary(storage = globalThis.localStorage, { firstName = "�
 }
 
 /** Store the library; false when this browser refuses (storage full, or blocked). */
-export function writeLibrary(lib, storage = globalThis.localStorage) {
+export function writeLibrary(lib, storage = teacherStorage()) {
   const counts = new Map(), first = [], more = [];
   for (const e of lib.surveys) {
     const n = (counts.get(e.subject) || 0) + 1;
@@ -153,7 +159,7 @@ export function writeLibrary(lib, storage = globalThis.localStorage) {
 }
 
 /** Remove the list of the pages before subjects (once the library holds it). */
-export function removeOld(storage = globalThis.localStorage) {
+export function removeOld(storage = teacherStorage()) {
   try { storage.removeItem(OLD_KEY); } catch { /* blocked: nothing to remove */ }
 }
 
