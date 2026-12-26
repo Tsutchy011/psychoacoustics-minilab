@@ -113,7 +113,7 @@ async function end() {
   sendNow();                                              // (first of all, what is just being typed is written down)
   let go = !unapplied() || (await ask("shared.unsaved", "shared.unsavedText")) === "drop";
   while (go && !(await allSent())) {
-    const how = await ask("shared.lost", "shared.lostText", true);
+    const how = await ask("shared.lost", state().error === "storage" ? "shared.fullText" : "shared.lostText", true);
     if (how === "again") continue;
     go = how === "drop";
     break;

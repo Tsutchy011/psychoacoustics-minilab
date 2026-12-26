@@ -11,7 +11,7 @@ import { add, fmtDate, fmtTime, plain, t } from "./i18n.js";
 import { $$, el, put, store } from "./util.js";
 import { api } from "./api.js";
 import { cleanName, NAME_MAX } from "../survey/saved.js";
-import { OVER_KEY, isShared, onTeacherChange, sharedNote, teacherStorage } from "./device.js";
+import { OVER_KEY, isShared, isTeacherKey, onTeacherChange, sharedNote, teacherStorage } from "./device.js";
 import { teacherSync } from "./sync.js";
 import { PASSES, delayFor, syncRunner } from "./sync-runner.js";
 
@@ -49,14 +49,16 @@ const LOCK_MS = 5000;                   // another tab of this browser syncs: so
 let leaving = false, mute = 0;
 const sizeOf = body => Object.values(body.parts || {}).reduce((n, s) => n + s.length, 0);
 const flush = () => dispatchEvent(new Event("pc:flush"));
+/** What fn writes is no change that has to be sent: it comes from the server, or was heard of before. */
+function quiet(fn) { mute++; try { return fn(); } finally { mute--; } }
 
 export const sync = teacherSync({
   storage: teacherStorage,
   server: { box: (action, body) => api.box(action, body, { keepalive: leaving && sizeOf(body) < KEEP_MAX }), rekey: api.rekey },
   words: () => { const device = deviceName(); return { device, version: title => version(title, device) }; },
-  before() { flush(); runner.reading(); },
+  before() { flush(); quiet(store.retry); runner.reading(); },
   after(detail) { heardOf(detail); tellTabs(detail); },
-  quiet(fn) { mute++; try { return fn(); } finally { mute--; } },
+  quiet,
 });
 
 /** What a sync has changed in the stores: the page takes it in at once, before it writes there itself. */
@@ -84,7 +86,7 @@ async function alone(fn) {
 let how = { on: false, at: 0, sent: true, busy: false, error: "", why: "" }, since = 0, told = false;       // since: when it began to be busy
 const ears = new Set();
 const runner = syncRunner({
-  sync, alone, hidden: () => document.hidden,
+  sync, alone, hidden: () => document.hidden, full: () => store.holds(key => isTeacherKey(key) && !key.startsWith("pc.teacher.")),
   delay: key => (isShared() ? Math.min(delayFor(key), 5000) / 2.5 : delayFor(key)),           // the tab may be closed any moment
   tell(s) {
     const busy = s.busy || !s.sent;

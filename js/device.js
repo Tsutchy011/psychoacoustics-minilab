@@ -57,7 +57,8 @@ function withEars(s) {
   if (!w) {
     w = {
       getItem: key => s.getItem(key),
-      setItem(key, value) { if (s.getItem(key) !== String(value)) { s.setItem(key, value); tell(key); } },
+      // (Told as well when the browser refuses: the page goes on with it, js/util.js store)
+      setItem(key, value) { if (s.getItem(key) !== String(value)) try { s.setItem(key, value); } finally { tell(key); } },
       removeItem(key) { if (s.getItem(key) != null) { s.removeItem(key); tell(key); } },
       key: i => s.key(i),
       get length() { return s.length; },

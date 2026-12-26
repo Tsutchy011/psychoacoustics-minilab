@@ -14,6 +14,8 @@
 import { t, tIn, lang, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
 import { $, el, put, param, store, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
 import { api, DEMO, HOME, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, updateSession, forgetSession, fixHomeLinks } from "./api.js";
+import { unstored } from "./sessions.js";
+import { isShared } from "./device.js";
 import { KEPT_KEY, findKept, keepHandout, keptForm } from "./kept.js";
 import { keptDate, daysOf } from "./kept-list.js";
 import { initThemeButton } from "./theme.js";
@@ -51,7 +53,7 @@ const loadPanel = () => (panelModule ||= import("./survey/panel.js"));
 const PACK = "pack";
 let packModule = null;
 const loadPack = () => (packModule ||= import("./pack-admin.js"));
-const packCtx = () => ({ showOnly, message, errorText, copyFrom, openBig, bar });
+const packCtx = () => ({ showOnly, message, errorText, copyFrom, openBig, bar, sayStored });
 // The top of the page: where the material is, its name, and its pages 編集｜配布・QR｜集計
 const bar = itemBar($("#itemBar"), { titleId: "liveTitle", stick: true });
 const MY = HOME + "#my";
@@ -67,8 +69,10 @@ async function route() {
   closePanel();
   Object.assign(S, { auto: [], note: "", words: null, wordsUi: { edit: false } });
   message("");
+  onlyHere = null;
   // The teacher's own link: keep the key in this browser, then take it out of the address bar.
-  const ls = normalizeCode(param("s")), lk = param("k");
+  const own = !findSession(normalizeCode(param("open"))) && ownLink(), from = k => (own ? own.get(k) : param(k));
+  const ls = normalizeCode(from("s")), lk = from("k");
   if (ls && lk && SID_RE.test(ls)) {
     const known = findSession(ls);
     try {
@@ -76,7 +80,7 @@ async function route() {
       const title = r.exp === SURVEY ? r.config.title || (r.form && r.form.title) || "" : r.config.title;
       rememberSession({ sid: ls, key: lk, exp: r.exp, title, expires_at: r.expires_at, created_at: known ? known.created_at : Date.now() });
       // A pack's teacher URL carries its steps' keys too (after #, never sent anywhere)
-      if (r.exp === PACK) (await loadPack()).rememberStepKeys(ls, r.config, r.expires_at, param("sk"));
+      if (r.exp === PACK) (await loadPack()).rememberStepKeys(ls, r.config, r.expires_at, from("sk"));
       // The answers first, once there are some; before that the QR code
       history.replaceState(null, "", location.pathname + "#open=" + ls + (r.devices ? "" : "&view=qr"));
     } catch (e) {
@@ -125,8 +129,43 @@ function showOnly(id) {
 function message(text, kind = "", more = null) {
   const m = $("#pageMsg");
   m.hidden = !text;
-  put(m, text, more && [" ", more]);
+  put(m, text, more && [" ", ...[more].flat()]);
   m.className = "banner" + (kind ? " " + kind : "");
+}
+
+// ---- a browser that takes nothing more (its storage is full, or blocked)
+
+let onlyHere = null;                                      // { rows: of the list that are on this page only, link }, while it says so
+/** Has this browser taken what is open into its list? (sids: a pack comes with its steps) If not, its key is on this page
+ *  only: the page says so, with the management link to keep. The tab's own history has it as well, so that a reload finds it
+ *  (not on a shared PC, where nothing is to stay). */
+function sayStored(sids, link) {
+  const rows = sids.map(findSession).filter(Boolean);
+  if (onlyHere) {
+    // Another tab has written the list since: they go in again
+    for (const s of onlyHere.rows) if (!rows.some(r => r.sid === s.sid)) { rememberSession(s); rows.push(s); }
+    if (unstored(rows)) return;
+    onlyHere = null;                                                 // there is room again
+    message("");
+    history.replaceState(null, "");
+    return;
+  }
+  if (!unstored(rows)) return;
+  onlyHere = { rows, link };
+  if (!isShared()) history.replaceState({ own: link().split("#")[1] }, "");
+  sayOnlyHere();
+}
+function sayOnlyHere() {
+  const { link } = onlyHere, url = el("span", { class: "url", hidden: true });
+  message(t("share.unstored"), "warn", [el("button", { class: "btn", type: "button", "data-testid": "unstored-copy", onclick: async () => {
+    url.textContent = link();
+    if (!(await copyFrom(url))) { url.hidden = false; selectText(url); }
+  } }, t("share.unstoredCopy")), url]);
+}
+/** The management link in this entry of the tab's history, when it is of what the address says. */
+function ownLink() {
+  const p = new URLSearchParams(String((history.state || {}).own || ""));
+  return p.get("s") && p.get("s") === normalizeCode(param("open")) ? p : null;
 }
 
 function tagsFor(x) {
@@ -582,6 +621,7 @@ async function poll(now = false) {
     if (S.survey && r.form && !S.form) S.form = r.form;
     const title = S.survey ? r.config.title || (S.form && S.form.title) || "" : r.config.title;
     updateSession(S.sid, { title, expires_at: r.expires_at, n: r.devices, closed: r.open ? 0 : 1 });
+    sayStored([S.sid], adminLink);
     if (!S.kept && (S.form || !S.survey)) {
       // Its copy for another year, once each time the page is opened (js/kept.js)
       const m = findSession(S.sid);
@@ -952,6 +992,7 @@ $("#demoBanner").hidden = !DEMO;
 addEventListener("hashchange", route);
 addEventListener("langchange", () => {
   refreshTexts();
+  if (onlyHere) sayOnlyHere();
   S.words = null;   // made anew in this language
   draw();
   if (S.view === "pack" && packModule) packModule.then(m => m.onLang()).catch(() => {});

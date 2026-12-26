@@ -54,26 +54,35 @@ export function param(name) {
   return null;
 }
 
-/** Values in the browser's storage (js/device.js says in which), without throwing (private windows, blocked storage). */
-const mem = new Map();
+/** Values in the browser's storage (js/device.js says in which), without throwing (private windows, blocked storage). What the
+ *  browser does not take is held here until the page is closed, or until something else is written in its place (by another
+ *  tab, or by the sync of a teacher code): that counts then. */
+const mem = new Map();                                    // key → { value, was: what is stored, as it was then }
+const raw = key => { try { return storageFor(key).getItem(key) ?? null; } catch { return null; } };
+const held = key => { const m = mem.get(key); if (m && raw(key) !== m.was) mem.delete(key); return mem.get(key); };
 export const store = {
-  get(key, fallback = null) {
-    if (mem.has(key)) return mem.get(key);                 // the browser did not take the last one
+  get(key, fallback = null) { const m = held(key); return m ? m.value : store.stored(key, fallback); },
+  /** What the browser has, whatever is held here. */
+  stored(key, fallback = null) {
     try {
-      const s = storageFor(key).getItem(key);
+      const s = raw(key);
       return s == null ? fallback : JSON.parse(s);
     } catch {
       return fallback;
     }
   },
-  /** false: the browser did not take it (full, or blocked); it is kept until the page is closed. */
+  /** false: the browser did not take it (full, or blocked). */
   set(key, value) {
-    try { storageFor(key).setItem(key, JSON.stringify(value)); mem.delete(key); return true; } catch { mem.set(key, value); return false; }
+    try { storageFor(key).setItem(key, JSON.stringify(value)); mem.delete(key); return true; } catch { mem.set(key, { value, was: raw(key) }); return false; }
   },
   del(key) {
     try { storageFor(key).removeItem(key); } catch { /* ignore */ }
     mem.delete(key);
   },
+  /** Is anything only held here? test(key): of this kind */
+  holds: (test = () => true) => [...mem.keys()].some(key => test(key) && held(key)),
+  /** What is held here is written once more: there may be room for it now. */
+  retry() { for (const key of [...mem.keys()]) { const m = held(key); if (m) store.set(key, m.value); } },
 };
 
 /** Random URL-safe id (base64url of n random bytes). */

@@ -153,6 +153,7 @@ export default {
   "shared.elsewhere": "A teacher code is in use in another tab on this computer. Use \u201cMy classes\u201d in that tab.",
   "shared.lost": "Some changes have not been sent yet",
   "shared.lostText": "The changes made here could not be sent to the server. Check the connection and try again. If you finish now, they are lost.",
+  "shared.fullText": "This browser has no room left, so some of the changes made here could not be sent to the server. Before you finish, keep the teacher URL of what you handed out, and save the survey you are writing with “Save to file”. If you finish now, the changes are lost.",
   "shared.again": "Try again",
   "shared.drop": "Finish without them",
   "shared.unsaved": "Some changes to a live material have not been applied yet",

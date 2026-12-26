@@ -435,6 +435,7 @@ async function drawPack(root, p, ctx, at, end = false) {
   if (end) { confirmBox.hidden = false; confirmBox.scrollIntoView({ block: "center" }); }
   keepCopy();
   again();
+  ctx.sayStored([p, ...pack.steps.map(s => s.sid)], () => packAdminUrl(p, (findSession(p) || mine).key, pack.steps));
 }
 
 // ---------------------------------------------------------------- making or changing a pack

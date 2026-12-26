@@ -251,6 +251,8 @@ export default {
   "share.renewed": "This handout has a new management key: the teacher code was renewed. Type the new teacher code to go on.",
   "share.renewed.go": "Type the teacher code",
   "share.connLost": "Cannot reach the server. Results will load again when the connection is back.",
+  "share.unstored": "This browser could not store the management key of this handout (it has no room left, or storing is not allowed). My classes cannot open it, so keep the teacher URL before you close this tab.",
+  "share.unstoredCopy": "Copy the teacher URL",
   "share.noServer": "This copy of the site has no results server set up (config.js). The option below without the server still works.",
   "share.pasteEyebrow": "Paste collected results",
   "share.pasteHow": "Copy the result column (or the whole table) from your form's response spreadsheet and paste it below. Several answers with the same student ID count once (the last one).",

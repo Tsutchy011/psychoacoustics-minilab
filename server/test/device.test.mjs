@@ -7,7 +7,7 @@ import {
   teacherStorage, usedShared,
 } from "../../js/device.js";
 import { memoryStorage, readLibrary, addSubject, writeLibrary, LIB_KEY } from "../../survey/saved.js";
-import { mySessions, rememberSession, updateSession, findSession, forgetSession, endedSessions, LIST_KEY, TWICE_KEY } from "../../js/sessions.js";
+import { mySessions, rememberSession, updateSession, findSession, forgetSession, endedSessions, unstored, LIST_KEY, TWICE_KEY } from "../../js/sessions.js";
 import { store } from "../../js/util.js";
 
 beforeEach(() => { globalThis.localStorage = memoryStorage(); globalThis.sessionStorage = memoryStorage(); endShared(); });
@@ -220,6 +220,66 @@ test("a browser that refuses to store anything breaks nothing", () => {
     for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: memoryStorage() });
   }
   assert.equal(teacherStorage().getItem(LIB_KEY), null);
+});
+
+/** A browser that has room for `room` characters. */
+function small(room) {
+  const s = memoryStorage(), size = () => keysOf(s).reduce((n, k) => n + k.length + s.getItem(k).length, 0);
+  const box = { ...s, room, size, getItem: k => s.getItem(k), removeItem: k => s.removeItem(k), key: i => s.key(i), get length() { return s.length; },
+    setItem(k, v) {
+      const was = s.getItem(k);
+      if (size() - (was == null ? 0 : k.length + was.length) + k.length + String(v).length > box.room) throw new Error("QuotaExceededError");
+      s.setItem(k, v);
+    } };
+  return (globalThis.localStorage = box);
+}
+
+test("a browser that is full: what is handed out is on this page, which knows that it is not stored, until there is room", () => {
+  const box = small(Infinity), heard = [], stop = onTeacherChange(k => heard.push(k));
+  assert.equal(rememberSession(handout("k7m3x9p")), true);
+  box.room = box.size() + 20;
+  heard.length = 0;
+  // Its second copy of the list gives way first (js/sessions.js)
+  assert.equal(rememberSession(handout("abc2345")), true);
+  assert.deepEqual([JSON.parse(box.getItem(LIST_KEY)).map(s => s.sid), JSON.parse(box.getItem(TWICE_KEY))], [["abc2345", "k7m3x9p"], []]);
+  assert.equal(store.holds(), false);
+
+  box.room = box.size() + 20;
+  heard.length = 0;
+  assert.equal(rememberSession(handout("n8w8w8w")), false);
+  assert.ok(heard.includes(LIST_KEY), "it is told as well: the page goes on with it");
+  assert.equal(findSession("n8w8w8w").key, "k".repeat(22));
+  assert.deepEqual(JSON.parse(box.getItem(LIST_KEY)).map(s => s.sid), ["abc2345", "k7m3x9p"]);
+  assert.deepEqual([[findSession("n8w8w8w")], [findSession("abc2345")], []].map(unstored), [true, false, false]);
+  assert.deepEqual([store.holds(), store.holds(k => k === LIST_KEY), store.holds(k => k === "pc.kept")], [true, true, false]);
+  store.retry();
+  assert.equal(store.holds(), true, "still no room");
+
+  box.room = Infinity;
+  store.retry();
+  assert.equal(store.holds(), false);
+  assert.deepEqual(JSON.parse(box.getItem(LIST_KEY)).map(s => s.sid), ["n8w8w8w", "abc2345", "k7m3x9p"]);
+  assert.equal(unstored([findSession("n8w8w8w")]), false);
+  stop();
+});
+
+test("what a full browser did not take does not hide, or overwrite, what somebody else has written since", () => {
+  const box = small(Infinity);
+  store.set("pc.kept", { v: 1, n: 1 });
+  box.room = box.size();
+  assert.equal(store.set("pc.kept", { v: 1, n: 1, more: "x" }), false);
+  assert.deepEqual([store.get("pc.kept"), store.stored("pc.kept")], [{ v: 1, n: 1, more: "x" }, { v: 1, n: 1 }]);
+  box.setItem("pc.kept", '{"v":1,"n":2}');                                 // another tab, or what came from another device
+  assert.equal(store.holds(), false);
+  assert.deepEqual(store.get("pc.kept"), { v: 1, n: 2 });
+  box.room = Infinity;
+  store.retry();
+  assert.equal(box.getItem("pc.kept"), '{"v":1,"n":2}');
+  // … and what was taken away since is gone
+  box.room = box.size();
+  assert.equal(store.set("pc.kept", { v: 1, n: 2, more: "x" }), false);
+  box.removeItem("pc.kept");
+  assert.deepEqual([store.get("pc.kept"), store.holds()], [null, false]);
 });
 
 test("a handout's key: renewed elsewhere, its number goes up by one; the same key again keeps it", () => {

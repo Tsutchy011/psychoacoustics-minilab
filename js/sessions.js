@@ -18,7 +18,19 @@ export const LIST_KEY = "pc.sessions", TWICE_KEY = "pc.workspace.sessions", ENDE
 export const SESSIONS_MAX = 500;            // the newest ones; the live handouts of several browsers have room (js/sync.js)
 const ENDED_MAX = 200;
 
-export const writeSessions = (list, box = store) => { box.set(LIST_KEY, list); box.set(TWICE_KEY, list); };
+/** → false: the browser takes no more. The list is in the memory of this page then (js/util.js store), keys and all. */
+export function writeSessions(list, box = store) {
+  const put = (key, v) => box.set(key, v) !== false;
+  if (put(LIST_KEY, list) && put(TWICE_KEY, list)) return true;
+  put(TWICE_KEY, []);                       // no room for both: the keys of what is handed out come first
+  return put(LIST_KEY, list);
+}
+/** Has the browser refused the list as it is on this page, so that one of these handouts (as in the list) is not in the one it has? */
+export function unstored(rows) {
+  if (!store.holds(key => key === LIST_KEY)) return false;
+  const has = store.stored(LIST_KEY, []);
+  return !Array.isArray(has) || rows.some(s => !has.some(x => x && x.sid === s.sid && x.key === s.key));
+}
 
 /** What is handed out now: those whose period is over are gone. */
 export function mySessions(box = store, now = Date.now()) {
@@ -31,15 +43,16 @@ export function mySessions(box = store, now = Date.now()) {
   if (lost.length || live.length !== (all || []).length) writeSessions(live, box);
   return live;
 }
+/** → false: the browser did not take it: its key is on this page only (writeSessions). */
 export function rememberSession(s) {
   const all = mySessions(), was = all.find(x => x.sid === s.sid), list = all.filter(x => x !== was);
   // Another key than the one known here, and the server took it: it was renewed elsewhere
   const kv = was ? (was.kv || 0) + (was.key === s.key ? 0 : 1) : 0;
   list.unshift({ sid: s.sid, key: s.key, ...(kv ? { kv } : {}), ...(was && was.next && was.key === s.key ? { next: was.next } : {}), exp: s.exp, title: s.title || "", created_at: s.created_at || Date.now(), expires_at: s.expires_at, n: s.n || 0,
     ...(s.pack ? { pack: s.pack } : {}) });
-  writeSessions(list.slice(0, SESSIONS_MAX));
-  const ended = endedSessions();
+  const stored = writeSessions(list.slice(0, SESSIONS_MAX)), ended = endedSessions();
   if (ended.includes(s.sid)) store.set(ENDED_KEY, ended.filter(x => x !== s.sid));
+  return stored;
 }
 export function updateSession(sid, patch) {
   const list = mySessions();

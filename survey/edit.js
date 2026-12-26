@@ -840,7 +840,7 @@ function renderStructure() {
 
 function renderDraftState() {
   const box = $("#draftState");
-  box.textContent = S.savedAt ? t("sve.draft.auto", { time: fmtTime(S.savedAt) }) : "";
+  box.textContent = S.savedAt && stored ? t("sve.draft.auto", { time: fmtTime(S.savedAt) }) : "";      // (else the band says so)
   const lib = readLib(), e = findSurvey(lib, S.savedId), sub = e && findSubject(lib, e.subject);
   box.title = e ? p(JSON.stringify(S.form) === S.base ? "sve.draft.of" : "sve.draft.ofChanged", { title: e.title, subject: sub ? subjName(sub) : "" }) : "";
 }
@@ -3175,6 +3175,10 @@ function isOut(sid, form) {
   persist();
 }
 
+/** The page with the QR code of what was handed out just now. (stored: false: this browser had no room for its key, so that
+ *  goes along, and that page says what to do: js/share.js sayStored) */
+const outUrl = ({ sid, key }, stored) => `../share.html#${stored ? `open=${sid}&view=qr` : `s=${sid}&k=${key}`}`;
+
 async function distribute() {
   if (S.busy) return;
   showDistErr("");
@@ -3192,10 +3196,10 @@ async function distribute() {
   renderDist();
   try {
     const r = await api.create(SURVEY, config, S.days, form);
-    rememberSession({ sid: r.sid, key: r.key, exp: SURVEY, title: config.title || form.title, expires_at: r.expires_at, created_at: Date.now() });
+    const stored = rememberSession({ sid: r.sid, key: r.key, exp: SURVEY, title: config.title || form.title, expires_at: r.expires_at, created_at: Date.now() });
     keepHandout({ sid: r.sid, exp: SURVEY, title: config.title, lang: config.lang, days: S.days, at: Date.now(), form });
     isOut(r.sid, form);
-    location.href = `../share.html#open=${r.sid}&view=qr`;
+    location.href = outUrl(r, stored);
     return;                                               // the button stays busy while the page changes
   } catch (e) {
     if (e.code === "bad_form") {
@@ -3288,10 +3292,10 @@ async function publishForAgent(form, s) {
   if (!CONFIGURED) throw Object.assign(new Error("no_server"), { code: "no_server" });
   const config = { title: s.classTitle, lang: s.lang, link: { mode: "none" } };
   const r = await api.create(SURVEY, config, s.days, form);
-  rememberSession({ sid: r.sid, key: r.key, exp: SURVEY, title: config.title || form.title, expires_at: r.expires_at, created_at: Date.now() });
+  const stored = rememberSession({ sid: r.sid, key: r.key, exp: SURVEY, title: config.title || form.title, expires_at: r.expires_at, created_at: Date.now() });
   keepHandout({ sid: r.sid, exp: SURVEY, title: config.title, lang: config.lang, days: s.days, at: Date.now(), form });
   if (markOf(S.form) === markOf(form)) isOut(r.sid, form);  // the draft itself, not a survey given with the call
-  notify(t("sve.agent.distributed", { title: form.title || p("sve.untitled"), code: r.sid }), { link: { href: `../share.html#open=${r.sid}&view=qr`, text: t("sve.agent.openShare") } });
+  notify(t("sve.agent.distributed", { title: form.title || p("sve.untitled"), code: r.sid }), { link: { href: outUrl(r, stored), text: t("sve.agent.openShare") } });
   return r;
 }
 /** The words of the notice for the class (survey/publish.js surveyNotice): the share page's ("svp." is not in this page). */

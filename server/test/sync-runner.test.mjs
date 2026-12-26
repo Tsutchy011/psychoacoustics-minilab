@@ -5,10 +5,10 @@ import { DRAFT_KEY } from "../../js/workspace.js";
 import { syncRunner } from "../../js/sync-runner.js";
 
 const LIST = "pc.workspace", T0 = 1_800_000_000_000;
-let sync, rounds, told, looked, runner, wait;           // wait: the running round goes on when it is called
+let sync, rounds, told, looked, full, runner, wait;     // wait: the running round goes on when it is called
 beforeEach(() => {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 });
-  rounds = []; told = []; looked = true; wait = null;
+  rounds = []; told = []; looked = true; full = false; wait = null;
   sync = {
     code: { code: "x" }, at: 0, fail: null, held: false, left: 0,
     mine() { return this.code; },
@@ -24,7 +24,7 @@ beforeEach(() => {
     due() { return !!this.code && !!this.code.renew; },
     async catchUp() { rounds.push(["catch up", (Date.now() - T0) / 1000]); delete this.code.renew; runner.changed(LIST); },
   };
-  runner = syncRunner({ sync, tell: s => told.push(s), hidden: () => !looked });
+  runner = syncRunner({ sync, tell: s => told.push(s), hidden: () => !looked, full: () => full });
 });
 afterEach(() => mock.timers.reset());
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
@@ -163,6 +163,27 @@ test("the page is left: at once what is not sent, also what is written while lea
   mock.timers.tick(0); await settle();
   assert.equal(since().length, 1);
   assert.equal(runner.state().sent, true);
+});
+
+test("this browser has not taken something that is on the page: all is not the same, until there is room", async () => {
+  await runner.open(); since();
+  full = true;
+  runner.changed(LIST);
+  await later(3);
+  assert.deepEqual(since(), [["send", 3]], "what it has taken goes");
+  assert.deepEqual([runner.state().sent, runner.state().error], [false, "storage"]);
+  await later(600);
+  assert.deepEqual(since(), [], "not tried again and again");
+  assert.equal(await runner.leave(), false, "the page is left, or a shared PC finished with: not everything is sent");
+  assert.equal(await runner.now(), false);
+  since();
+  full = false;
+  assert.equal(await runner.back(), true);
+  assert.deepEqual([runner.state().sent, runner.state().error], [true, ""]);
+  // Without a teacher code nothing is said here (js/share.js does)
+  sync.code = null; full = true;
+  assert.equal(await runner.leave(), true);
+  assert.equal(runner.state().error, "");
 });
 
 test("the place is gone, or there is no code: nothing runs", async () => {

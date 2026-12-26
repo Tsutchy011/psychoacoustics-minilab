@@ -25,15 +25,16 @@ export const PASSES = new Set(["network", "timeout", "server", "too_fast", "busy
  *               on: this browser has a teacher code   at: when all was the same last   sent: nothing waits to be sent
  *               busy: a round is running   error: why the last one failed (.code of the error; "": it did not), why: its .why
  * hidden()    nobody looks at the page
+ * full()      the page has something that this browser has not taken, as there is no room: it is not sent, so all is not the same
  */
-export function syncRunner({ sync, alone = fn => fn(), tell = () => {}, hidden = () => false, delay = delayFor, clock = () => Date.now() }) {
+export function syncRunner({ sync, alone = fn => fn(), tell = () => {}, hidden = () => false, full = () => false, delay = delayFor, clock = () => Date.now() }) {
   let n = 1, read = 0, done = 0;                        // the changes so far; those that were there when the stores were read; those sent
   let ask = false, more = false, running = null, timer = 0, due = 0;       // ask: what is new there is still to be asked for
   let error = "", why = "", fails = 0;
 
   const on = () => !!sync.mine();
   const lastAt = () => (sync.base() || {}).at || 0;
-  const state = () => ({ on: on(), at: lastAt(), sent: n === done, busy: !!running, error, why });
+  const state = () => ({ on: on(), at: lastAt(), sent: n === done && !full(), busy: !!running, error, why });
   const say = () => tell(state());
   const stale = ms => { const at = lastAt(), now = clock(); return !at || now < at || now - at > ms; };
 
@@ -68,6 +69,7 @@ export function syncRunner({ sync, alone = fn => fn(), tell = () => {}, hidden =
       });
       if (wanted) ask = false;
       worked();
+      if (on() && full()) failed({ code: "storage" });
     } catch (e) { failed(e); }
   }
 
@@ -102,7 +104,7 @@ export function syncRunner({ sync, alone = fn => fn(), tell = () => {}, hidden =
       say();
     },
     /** The page is left: what is not sent yet goes at once. → true: everything has been sent */
-    leave() { unplan(); return on() && n !== done ? go() : Promise.resolve(true); },
+    leave() { unplan(); return on() && (n !== done || full()) ? go() : Promise.resolve(true); },
     /** The stores are read now: every change so far is in this round. */
     reading() { read = n; },
     /** Now, with everything that is new there. → true: all is the same */
