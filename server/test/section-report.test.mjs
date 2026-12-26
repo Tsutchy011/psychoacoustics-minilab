@@ -5,12 +5,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIGHT } from "../../js/charts.js";
-import { cleanForm } from "../../js/survey/form.js";
-import { cleanFig, firstFig } from "../../js/survey/figure.js";
+import { cleanForm, namedPages, sectionsOf } from "../../js/survey/form.js";
+import { cleanFig, firstFig, seriesOf } from "../../js/survey/figure.js";
 import { sourceWords } from "../../js/survey/figure-text.js";
 import { cleanSheet, colsOf, figsIn, sheetScale, sheetsOf, sheetSvg } from "../../js/survey/section-report.js";
 import { FORM, ROWS, RIGHT, PLAYED } from "./fixtures/sound-class.mjs";
 import { FORM as CLASS, ROWS as CLASS_ROWS, QUIZ, QUIZ_ROWS } from "./fixtures/figure-class.mjs";
+import { combineTemplates } from "../../survey/combine.js";
 import { wordsOf, ODD } from "./words.mjs";
 
 const T = { ja: await wordsOf("ja"), en: await wordsOf("en") };
@@ -73,6 +74,30 @@ test("a section with headings can be parted into one sheet for each of them", ()
   const form = cleanForm({ title: "T", items: [q("a"), { id: "h1", type: "text", title: "見出し1" }, { id: "w", type: "paragraph", title: "感想" }, { id: "h2", type: "text", title: "見出し2" }, q("b")] }), c = ctxOf([]);
   assert.deepEqual(keys(sheetsOf(form, [], c, { split: true })), [["T", "q:a"], ["T　見出し2", "q:b"]]);
   assert.deepEqual(sheetsOf(form, [], c)[0].figs.map(f => f.head), ["", "見出し2"]);
+});
+
+test("a survey put together from templates: its first section is called by the heading that it begins with", () => {
+  const q = (id, title) => ({ id, type: "radio", title, options: [{ id: "x", label: "はい" }, { id: "y", label: "いいえ" }] }), text = (id, title) => ({ id, type: "text", title });
+  const tpl = (title, ...items) => ({ form: { title, items } });
+  const form = cleanForm(combineTemplates([
+    tpl("まず聴いてみる（第11回）", q("a", "1番"), q("b", "2番")), tpl("音韻修復（第11回）", q("c", "聞こえましたか")),
+    tpl("環境音クイズ（第11回）", text("t1", "①"), q("d", "3番"), text("t2", "②"), q("e", "4番")),
+  ], { name: "第11回 聴覚心理学" }).form), c = ctxOf([]);
+  assert.equal(sectionsOf(form)[0].title, "第11回 聴覚心理学", "for students: the title of the survey, with a heading under it");
+  assert.deepEqual(namedPages(form).map(s => [s.title, s.own, s.items.length]), [["まず聴いてみる（第11回）", true, 2], ["音韻修復（第11回）", true, 1], ["環境音クイズ（第11回）", true, 4]]);
+  const list = sheetsOf(form, [], c);
+  assert.deepEqual(keys(list), [["まず聴いてみる（第11回）", "q:a q:b"], ["音韻修復（第11回）", "q:c"], ["環境音クイズ（第11回）", "q:d q:e"]]);
+  assert.deepEqual(list[0].figs.map(f => f.head), ["", ""], "its name does not stand over the figures once more");
+  assert.deepEqual(keys(sheetsOf(form, [], c, { split: true })).map(s => s[0]), ["まず聴いてみる（第11回）", "音韻修復（第11回）", "環境音クイズ（第11回）　①", "環境音クイズ（第11回）　②"]);
+  assert.deepEqual(seriesOf(form).map(s => s.section.title), ["まず聴いてみる（第11回）", "環境音クイズ（第11回）"]);
+
+  // One heading among others, or the only page: then it is a heading on that page, and the page goes by the title of the survey
+  const names = (...items) => sheetsOf(cleanForm({ title: "T", items }), [], c).map(s => [s.title, s.figs.map(f => f.head).join("|")]), sec = { id: "s", type: "section", title: "S" };
+  assert.deepEqual(names(text("t", "A"), q("a", "1"), text("u", "B"), q("b", "2"), sec, q("c", "3")), [["T", "A|B"], ["S", ""]]);
+  assert.deepEqual(names(text("t", "A"), q("a", "1"), q("b", "2")), [["T", "A|"]]);
+  assert.deepEqual(names(text("t", "A"), text("u", "B"), q("a", "1"), text("v", "C"), q("b", "2"), sec, q("c", "3")), [["A", "B|C"], ["S", ""]], "over all of its page");
+  assert.deepEqual(names(q("a", "1"), text("t", "A"), q("b", "2"), sec, q("c", "3")), [["T", "|A"], ["S", ""]]);
+  assert.deepEqual(names(sec, q("c", "3")), [["S", ""]]);
 });
 
 test("the sheet of the quiz with sounds: names, sounds, how many were right, in two columns and in both languages", () => {

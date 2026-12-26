@@ -2,6 +2,7 @@
 // a survey answered while sounds are played, in three parts, the last one with eight questions that have the same choices,
 // under two headings; and the answers of 24 people, with how many gave each of them written below.
 import { cleanForm } from "../../../js/survey/form.js";
+import { combineTemplates } from "../../../survey/combine.js";
 
 export const NAMES = ["足音", "ガラスが割れる", "教会の鐘", "缶を開ける", "時計", "鳥のさえずり", "ニワトリ", "水を注ぐ", "わからない"];
 const opts = l => l.map((label, i) => ({ id: "o" + i, label }));
@@ -23,6 +24,13 @@ const RAW = {
   ],
 };
 export const FORM = cleanForm(RAW);
+/** The same questions as a survey put together from three templates, each with 「（第11回）」 in its title: the first one has
+ *  no section of its own, but a heading. */
+export const COMBINED = (() => {
+  const { items } = FORM, at = [...items.flatMap((it, i) => (it.type === "section" ? [i] : [])), items.length];
+  const templates = at.slice(0, -1).map((a, k) => ({ form: { title: `${items[a].title}（第11回）`, items: items.slice(a + 1, at[k + 1]) } }));
+  return cleanForm(combineTemplates(templates, { name: "第11回 聴覚心理学" }).form);
+})();
 
 /** How many of the 24 gave each answer (place among the choices: people). */
 export const COUNTS = {

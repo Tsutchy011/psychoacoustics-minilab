@@ -519,6 +519,21 @@ export function sectionsOf(form) {
   return list;
 }
 
+/**
+ * The same pages for the results, where each of them is called something: [{ …, own }]; own: it has a name of its own. The
+ * first one has none, but the title of the survey. In a survey put together from templates (survey/combine.js) it begins
+ * with a heading that stands over all of it, as the titles of the sections stand over the others: that is its name then,
+ * and not a heading within it any more.
+ */
+export function namedPages(form) {
+  const named = s => !!String(s.title || "").trim(), [first, ...rest] = sectionsOf(form).map((s, i) => ({ ...s, own: i > 0 && named(s) }));
+  const heads = it => it.type === "text" && named(it), [top, ...items] = first.items;
+  if (!top || !heads(top) || !rest.some(named)) return [first, ...rest];
+  const next = items.findIndex(heads);
+  // Another heading after some questions: then both are parts of this page
+  return next > 0 && items.slice(0, next).some(isQuestion) ? [first, ...rest] : [{ ...first, title: top.title, own: true, items }, ...rest];
+}
+
 /** The pages a student passes through for these answers (indexes into sectionsOf), following jumps.
  *  A page that would be shown twice ends the form (no loops). */
 export function pathOf(form, answers = {}) {

@@ -31,7 +31,7 @@
 //           (stimulus: what was played, under the figure; note: how to read it, in the figure)
 // No DOM code (the tests run it in Node).
 
-import { questions, sectionsOf, isOther, isRight, scoreOf, isWhole, cleanLine, cleanBlock, cleanStimulus, normAnswer } from "./form.js";
+import { questions, namedPages, isOther, isRight, scoreOf, isWhole, cleanLine, cleanBlock, cleanStimulus, normAnswer } from "./form.js";
 import { toNumber, isNumeric, isTextual } from "./aggregate.js";
 import { keywords, wordsOf } from "./text-tools.js";
 import { asked } from "./analysis.js";
@@ -751,7 +751,7 @@ function choicesOf(q) {
  */
 export function seriesOf(form, { by = "section" } = {}) {
   const nos = new Map(questions(form).map((q, i) => [q.id, i + 1])), out = [];
-  for (const sec of sectionsOf(form)) {
+  for (const sec of namedPages(form)) {
     const sets = new Map();
     let part = 0, head = "";
     for (const it of sec.items) {

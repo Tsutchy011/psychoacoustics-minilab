@@ -14,7 +14,7 @@ import { LIGHT } from "../charts.js";
 import { chartRoom, reportSvg } from "../report.js";
 import { widthOf } from "../svg-text.js";
 import { plain } from "../wrap-ja.js";
-import { questions, sectionsOf } from "./form.js";
+import { namedPages, questions } from "./form.js";
 import { FAMILY, drawsItself, figureOf, firstFig, seriesOf } from "./figure.js";
 import { figSvg, roomFor } from "./figure-chart.js";
 import { aboutText, figWords, howText, playedText, shortText, tableOf } from "./figure-text.js";
@@ -41,7 +41,7 @@ export function cleanSheet(raw) {
 const questionOf = id => id.replace(/[.#].*$/, "");
 
 export function sheetsOf(form, defs, ctx, { split = false } = {}) {
-  const secs = sectionsOf(form), secOf = new Map(secs.flatMap((s, i) => s.items.map(it => [it.id, i]))), nos = new Map(questions(form).map((q, i) => [q.id, i + 1]));
+  const secs = namedPages(form), secOf = new Map(secs.flatMap((s, i) => s.items.map(it => [it.id, i]))), nos = new Map(questions(form).map((q, i) => [q.id, i + 1]));
   // Where a figure of the page belongs: with the last of its questions (before and after: where both have been asked); the
   // points of a quiz come at the end
   const own = secs.map(() => []);
