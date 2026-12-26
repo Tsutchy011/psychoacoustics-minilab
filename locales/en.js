@@ -661,6 +661,7 @@ export default {
   "pack.pics.tellOf": "Add what was played to the questions of “{name}”",
   "pack.pics.busy": "Making the picture…",
   "pack.pics.noFigs": "No question here can be drawn as a figure.",
+  "pack.pics.written": "All questions here are written ones, so there is no picture yet. You can choose the questions for it under “Layout and contents”.",
   "pack.pics.before": "When responses arrive, you can save pictures (PNG) to hand out from here.",
   "pack.refresh": "Update the numbers",
   "pack.count": ({ n }) => `${n} ${plural(n, "response", "responses")}`,

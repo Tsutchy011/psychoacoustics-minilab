@@ -24,9 +24,9 @@ import { SURVEY } from "./survey/form.js";
 import { PANEL_KEY, resultsOf, stateOf } from "./survey/answers.js";
 import { notesNow } from "./survey/figure.js";
 import { sourceWords } from "./survey/figure-text.js";
-import { cleanSheet, figsIn } from "./survey/section-report.js";
+import { cleanSheet } from "./survey/section-report.js";
 import { fill, w } from "./survey/figure-set.js";
-import { openSheets, saveSheets, sheetsNow } from "./survey/section-card.js";
+import { canPick, inIt, openSheets, saveSheets, sheetsNow } from "./survey/section-card.js";
 
 const FRESH = 30_000;                   // while answers keep coming, those of a step are read again at most so often
 const today = () => { const d = new Date(); return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`; };
@@ -135,19 +135,18 @@ export function packPictures(node, { steps, pack, errorText }) {
 
   function survey(x) {
     if (!x.items || !x.form) return el("ul", { class: "pack-pic-list" }, failed(x));
-    const src = srcOf(x), options = cleanSheet(src.get()), sheets = sheetsNow(src), n = sheets.filter(s => s.ready).length, alone = sheets.length === 1, name = plain(x.name);
+    // Those with written questions alone are not in the list; what is in them can be chosen
+    const src = srcOf(x), options = cleanSheet(src.get()), all = sheetsNow(src), sheets = all.filter(s => s.figs.length), n = sheets.filter(s => s.ready).length, can = all.some(canPick), alone = sheets.length === 1, name = plain(x.name);
     const told = [...notesNow(x.form, src.defs()).values()];
     return el("div", { class: "pack-pic-step", role: "group", "aria-label": full(x) },
       alone ? null : el("p", { class: "pack-pic-name" }, called(x.mark, x.name)),
-      !sheets.length ? el("p", { class: "hint", text: t("pack.pics.noFigs") }) : el("ul", { class: "pack-pic-list" }, sheets.map((s, i) => {
-        const figs = figsIn(s, options).length;
-        return saves(alone ? x.mark : "", alone ? x.name : s.title, figs ? w("c.sheet.n", { n: figs }) : w("c.sheet.noAnswer"), `pack-pic-${x.no}-${i + 1}`, s.ready, () => saveSurvey(x, s.id));
-      })),
-      n ? el("div", { class: "row pack-pic-more" },
+      !sheets.length ? el("p", { class: "hint", text: t(can ? "pack.pics.written" : "pack.pics.noFigs") }) : el("ul", { class: "pack-pic-list" }, sheets.map((s, i) =>
+        saves(alone ? x.mark : "", alone ? x.name : s.title, inIt(s, options), `pack-pic-${x.no}-${i + 1}`, s.ready, () => saveSurvey(x, s.id)))),
+      can ? el("div", { class: "row pack-pic-more" },
         n > 1 ? other(x, "all", "button", { type: "button", class: "btn", "aria-label": plain(t("pack.pics.allOf", { name, n })), text: t("pack.pics.all", { n }), onclick: () => saveSurvey(x) }) : null,
         other(x, "choose", "button", { type: "button", class: "btn quiet", "aria-label": plain(t("pack.pics.chooseOf", { name })), text: t("pack.pics.choose"), onclick: () => choose(x) }),
         // Nothing is said of the sounds yet: on its results page, 統計の図 has the button for it at the top
-        told.length && !told.some(o => o.text) ? other(x, "tell", "a", { class: "btn quiet", href: `#open=${x.sid}&pack=${pack}`, "aria-label": plain(t("pack.pics.tellOf", { name })), text: t("pack.pics.tell"), onclick: () => { keep(x, { tab: "figs" }); } }) : null) : null);
+        n && told.length && !told.some(o => o.text) ? other(x, "tell", "a", { class: "btn quiet", href: `#open=${x.sid}&pack=${pack}`, "aria-label": plain(t("pack.pics.tellOf", { name })), text: t("pack.pics.tell"), onclick: () => { keep(x, { tab: "figs" }); } }) : null) : null);
   }
   function experiment(x) {
     if (!x.items || !x.spec) return failed(x);

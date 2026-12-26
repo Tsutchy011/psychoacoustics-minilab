@@ -5,7 +5,9 @@
 //     data(): { rows, ctx, made }: the answers that count, what figureOf needs, and whether they are made up (before class);
 //     defs(): the figures that the teacher has made; about(): { title, survey, day } for the pictures and their names;
 //     get(), set(): the choices of the dialog, kept by the page; hold(): a press has begun, nothing may be replaced until its end
-//   sheetsNow(src) → the sheets as the choices say; ready: there are answers in it, so that it can be saved
+//   sheetsNow(src) → the sheets as the choices say, with the written questions that the teacher can add (more; there may be
+//     nothing else); ready: there are answers in it, so that it can be saved
+//   inIt(sheet, options) → 「図8個」; canPick(sheet) → is there something to choose from?
 //   saveSheets(src, sheets, { svg, step }) → how many were saved; step(i, n): the i-th of n is next (false: stop here)
 //   openSheets(src, { id, closed }) → { update(), close() }; id: the sheet that is open at first
 // Styles: .sv-sheet-* in css/survey-panel.css.
@@ -23,7 +25,13 @@ import { w, p, field, fill, flag, seg, without } from "./figure-set.js";
 
 export function sheetsNow(src) {
   const { ctx, made } = src.data(), options = cleanSheet(src.get());
-  return sheetsOf(src.form, src.defs(), ctx, { split: options.split }).map(s => ({ ...s, ready: !made && figsIn(s, options).length > 0 }));
+  return sheetsOf(src.form, src.defs(), ctx, { split: options.split, take: options.take, offer: true }).map(s => ({ ...s, ready: !made && figsIn(s, options).length > 0 }));
+}
+const drawn = f => !!f.R.kind && f.R.people > 0, allOf = s => [...s.figs, ...s.more], answered = s => allOf(s).some(f => f.R.people || f.R.answered);
+export const canPick = s => allOf(s).some(drawn);
+export function inIt(s, options) {
+  const n = figsIn(s, options).length;
+  return w(n ? "c.sheet.n" : answered(s) ? "c.sheet.none" : "c.sheet.noAnswer", { n });
 }
 
 function pictureOf(src, s) {
@@ -52,14 +60,13 @@ export async function saveSheets(src, sheets, { svg = false, step = () => true }
 
 /** The headings in as few letters as they are told apart by: ①・②, or nothing where that takes too long. */
 function headNames(sheets) {
-  const heads = [...new Set(sheets.map(s => s.head).filter(Boolean))], marks = heads.map(h => (h.match(/^[\u2460-\u2473]/) || [h])[0]);
+  const heads = [...new Set(sheets.flatMap(s => s.heads).filter(Boolean))], marks = heads.map(h => (h.match(/^[\u2460-\u2473]/) || [h])[0]);
   return marks.join("").length <= 12 ? marks.join(p("dot")) : "";
 }
 
 export function openSheets(src, { id = null, closed = () => {} } = {}) {
   let list = [], at = id, seen = "", wasMade = false, busy = false, open = true;
   const options = () => cleanSheet(src.get()), change = next => { src.set(cleanSheet({ ...options(), ...next })); draw(); };
-  const parted = sheetsOf(src.form, src.defs(), src.data().ctx, { split: true }), canSplit = parted.length > new Set(parted.map(x => x.section.id)).size, heads = canSplit ? headNames(parted) : "";
   const now = () => list.find(s => s.id === at) || (at == null ? null : list.find(s => s.section.id === String(at).split("/")[0])) || list.find(s => s.ready) || list[0];
 
   const secs = el("div", { class: "sv-sheet-secs" }), opts = el("div", { class: "sv-sheet-opts" });
@@ -83,12 +90,11 @@ export function openSheets(src, { id = null, closed = () => {} } = {}) {
   function draw(live = false) {
     const o = options(), { made } = src.data();
     list = sheetsNow(src);
-    const s = now();
-    const count = x => { const n = figsIn(x, o).length; return n ? w("c.sheet.n", { n }) : w(x.figs.some(f => f.R.people) ? "c.sheet.none" : "c.sheet.noAnswer"); };
+    const s = now(), canSplit = list.some(x => x.heads.length), heads = canSplit ? headNames(list) : "";
     fill(secs, () => (list.length < 2 ? [] : [field(w("c.sheet.secs"), el("div", { class: "sv-sheet-list", role: "radiogroup", "aria-label": p("c.sheet.secs"), "data-top": "secs", "data-testid": "sheet-sections" }, list.map(x =>
       el("label", { class: "sv-sheet-row" + (x === s ? " on" : "") },
         el("input", { type: "radio", name: "sheet-section", checked: x === s, "data-fk": "s:" + x.id, onchange: () => { at = x.id; put(say); draw(); } }),
-        el("span", { class: "ugc", text: breakJa(x.title) }), el("small", {}, count(x))))))]), live);
+        el("span", { class: "ugc", text: breakJa(x.title) }), el("small", {}, inIt(x, o))))))]), live);
     fill(opts, () => [
       field(w("c.sheet.cols"), seg("sheet-cols", ["0", "1", "2"].map(x => ({ id: x, label: w("c.sheet.cols." + x) })), String(o.cols), x => change({ cols: Number(x) }), p("c.sheet.cols")),
         el("p", { class: "hint" }, w("c.sheet.cols.note")),
@@ -102,20 +108,22 @@ export function openSheets(src, { id = null, closed = () => {} } = {}) {
     picture(s, made);
     buttons();
   }
-  /** Which figures of the sheet are in it: folded, for those who want to leave some out. */
+  /** Which figures of the sheet are in it: folded, for those who want to leave some out, or to add what students wrote. */
   function figuresOf(s, o) {
-    const n = figsIn(s, o).length, box = el("details", { class: "more sv-sheet-figs", "data-testid": "sheet-figs" },
-      el("summary", {}, w("c.sheet.figs", { n, all: s.figs.length })),
-      el("div", { class: "stack tight", "data-top": "figs" }, s.figs.map(f => {
-        const has = f.R.kind && f.R.people > 0, i = f.made ? src.defs().indexOf(f.def) + 1 : 0;
+    const all = allOf(s).sort((a, b) => (a.no || Infinity) - (b.no || Infinity)), n = figsIn(s, o).length;
+    // What is in by itself can be left out; what students wrote is only in when it has been chosen
+    const pick = (f, yes) => { const key = f.written ? "take" : "skip"; change({ [key]: yes === f.written ? [...o[key], f.key] : without(o[key], [f.key]) }); };
+    const noteOn = f => (!drawn(f) ? w(f.written && f.R.answered ? "c.sheet.noWords" : "c.sheet.noAnswer") : f.written ? w(f.def.of[0].endsWith("#") ? "c.of.cats" : "c.of.words") : f.made ? w("c.no", { n: src.defs().indexOf(f.def) + 1 }) : null);
+    const box = el("details", { class: "more sv-sheet-figs", "data-testid": "sheet-figs" },
+      el("summary", { onclick: () => { figsOpen = !box.open; } }, w("c.sheet.figs", { n, all: all.length })),
+      el("div", { class: "stack tight", "data-top": "figs" }, all.map(f => {
+        const note = noteOn(f);
         return el("label", { class: "choice" },
-          el("input", { type: "checkbox", checked: has && !o.skip.includes(f.key), disabled: !has, "data-fk": "f:" + f.key, "data-testid": "sheet-fig", onchange: e => change({ skip: e.target.checked ? without(o.skip, [f.key]) : [...o.skip, f.key] }) }),
-          el("span", {}, f.no ? el("span", { class: "sv-qno", text: p("q", { n: f.no }) }) : null, el("span", { class: "ugc", text: breakJa(titleOf(f.R, f.def, t)) }),
-            i || !has ? el("small", {}, has ? w("c.no", { n: i }) : w("c.sheet.noAnswer")) : null));
+          el("input", { type: "checkbox", checked: drawn(f) && !s.more.includes(f) && !o.skip.includes(f.key), disabled: !drawn(f), "data-fk": "f:" + f.key, "data-testid": "sheet-fig", onchange: e => pick(f, e.target.checked) }),
+          el("span", {}, f.no ? el("span", { class: "sv-qno", text: p("q", { n: f.no }) }) : null, el("span", { class: "ugc", text: breakJa(titleOf(f.R, f.def, t)) }), note ? el("small", {}, note) : null));
       })));
-    box.open = figsOpen;
-    box.addEventListener("toggle", () => { figsOpen = box.open; });
-    return box;
+    box.open = figsOpen || (!n && canPick(s));              // nothing is in the picture: the list is what comes next
+    return el("div", { class: "stack tight" }, box, s.more.some(drawn) ? el("p", { class: "hint", "data-testid": "sheet-written" }, w("c.sheet.written")) : null);
   }
   let figsOpen = false;
   function picture(s, made) {
@@ -124,7 +132,7 @@ export function openSheets(src, { id = null, closed = () => {} } = {}) {
     wasMade = made;
     if (has && key === seen) return;
     if (has) { pre.innerHTML = key; pre.setAttribute("role", "img"); pre.setAttribute("aria-label", p("c.sheet.pic", { title: s.title })); }
-    else { put(pre, el("p", { class: "hint" }, w(s && s.figs.some(f => f.R.people) ? "c.sheet.pickOne" : "c.sheet.empty"))); pre.removeAttribute("role"); pre.removeAttribute("aria-label"); }
+    else { put(pre, el("p", { class: "hint" }, w(!s || !answered(s) ? "c.sheet.empty" : canPick(s) ? "c.sheet.pickOne" : "c.sheet.nothing"))); pre.removeAttribute("role"); pre.removeAttribute("aria-label"); }
     seen = key;
   }
   async function save(sheets, asSvg = false) {

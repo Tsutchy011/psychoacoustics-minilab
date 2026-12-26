@@ -177,6 +177,42 @@ test("words of students get on a sheet only by a figure that the teacher made, a
   assert.ok(!svg.includes("<b>"));
 });
 
+test("written questions: offered to the teacher, and on the sheet once they are chosen", () => {
+  const heard = ["みかん", "じかん", "みかん", "じかん。", "みかん", "わたしだけが書いたこと"], rows = ROWS.map((r, i) => ({ ...r, answers: { ...r.answers, a2: heard[i % 5], ...(i ? {} : { a2: heard[5] }) } })), c = ctxOf(rows);
+  const [, sheet] = sheetsOf(FORM, [], c, { offer: true });
+  assert.deepEqual([sheet.figs.map(f => f.key), sheet.more.map(f => [f.key, f.no, f.written, f.R.people])], [["q:a1"], [["q:a2", 3, true, 24]]]);
+  assert.ok(!("more" in sheetsOf(FORM, [], c)[1]) && !draw(sheet, {}, { rows }).includes("かん"));
+  // In its place, with the words that several people wrote and how many; what one person wrote stays out
+  const [, chosen] = sheetsOf(FORM, [], c, { take: ["q:a2"], offer: true }), svg = draw(chosen, { take: ["q:a2"], every: true, parts: { table: true } }, { rows }), words = wordsIn(svg);
+  assert.deepEqual([chosen.figs.map(f => f.key), chosen.more], [["q:a1", "q:a2"], []]);
+  wellFormed(svg);
+  assert.ok(words.includes("聞こえた文を書いてください。") && words.includes("最も多くの人が書いた言葉は「みかん」"), words);
+  assert.ok(words.includes("じかん") && !words.includes("わたし") && !words.includes("書いたこと"), words);
+  assert.ok(!draw(chosen, { take: ["q:a2"], skip: ["q:a2"] }, { rows }).includes("みかん"));
+  // The teacher's categories come first; a question with a figure on the page is not offered; one without a common word is, but has nothing to draw
+  const sorted = { ...c, cats: id => (id === "a2" ? { list: [{ id: "m", name: "ミカンと聞こえた" }], of: r => (/みかん/.test(r.answers.a2) ? "m" : null) } : null) };
+  assert.ok(wordsIn(sheetSvg(FORM, sheetsOf(FORM, [], sorted, { take: ["q:a2"] })[1], T.ja, { ctx: sorted, options: cleanSheet({}) })).includes("ミカンと聞こえた"));
+  assert.deepEqual(sheetsOf(FORM, figs([{ of: ["a2"] }], FORM, rows), c, { take: ["q:a2"], offer: true })[1].figs.map(f => f.key), ["q:a1", "f:g1"]);
+  const apart = ROWS.map((r, i) => ({ ...r, answers: { a2: "こたえ" + "アイウエオカキクケコサシスセソタチツテトナニヌネ"[i] } })), lone = sheetsOf(FORM, [], ctxOf(apart), { offer: true })[1].more[0].R;
+  assert.deepEqual([lone.people, lone.answered], [0, 24]);
+  // A section of written questions alone: only where they are offered
+  const form = cleanForm({ title: "T", items: [{ id: "a", type: "rating", title: "a" }, { id: "s2", type: "section", title: "感想" }, { id: "b", type: "paragraph", title: "b" }] }), x = ctxOf([]);
+  assert.deepEqual([sheetsOf(form, [], x), sheetsOf(form, [], x, { offer: true }), sheetsOf(form, [], x, { take: ["q:b"] })].map(l => l.map(s => s.title)), [["T"], ["T", "感想"], ["T", "感想"]]);
+});
+
+test("one sheet per heading: those to save are the same, whether written questions are offered or not", () => {
+  const head = (id, title) => ({ id, type: "text", title }), write = id => ({ id, type: "short", title: id }), pick = id => ({ id, type: "rating", title: id });
+  const ids = (items, opts) => { const form = cleanForm({ title: "T", items }); return sheetsOf(form, [], ctxOf([]), { split: true, ...opts }).map(s => [s.title, s.figs.map(f => f.key).join(" "), (s.more || []).map(f => f.key).join(" "), s.heads.length, s.id]); };
+  const two = [head("h1", "①"), pick("a"), write("b"), head("h2", "②"), write("c")], [one] = ids(two), [same, ...none] = ids(two, { offer: true });
+  assert.deepEqual([one.slice(0, 4), same.slice(0, 4), none], [["T", "q:a", "", 0], ["T", "q:a", "q:b q:c", 0], []], "only one heading has a figure: nothing to split");
+  assert.equal(one[4], same[4]);
+  // Chosen under the other heading: now there are two
+  assert.deepEqual(ids(two, { take: ["q:c"], offer: true }).map(s => s.slice(0, 4)), [["T　①", "q:a", "q:b", 2], ["T　②", "q:c", "", 2]]);
+  const three = [...two, head("h3", "③"), pick("d")], all = ids(three, { offer: true });
+  assert.deepEqual(all.map(s => s.slice(0, 4)), [["T　①", "q:a", "q:b", 2], ["T　②", "", "q:c", 2], ["T　③", "q:d", "", 2]]);
+  assert.deepEqual(ids(three).map(s => s[4]), all.filter(s => s[1]).map(s => s[4]));
+});
+
 test("equal shares are equally long bars all over the sheet", () => {
   const svg = draw(sheetsOf(FORM, EIGHT, ctxOf())[2]), bars = [...svg.matchAll(/<path d="M(-?[\d.]+) (-?[\d.]+)h(-?[\d.]+)q([\d.]+) 0[^"]*" fill="([^"]+)"/g)].map(m => ({ x: Number(m[1]), w: Number(m[3]) + Number(m[4]), fill: m[5] }));
   const right = bars.filter(b => b.fill === LIGHT.cats[0]);
@@ -196,10 +232,10 @@ test("made-up numbers are marked, and the picture is large enough without being 
 });
 
 test("the choices of the dialog, from storage: what is not known goes", () => {
-  const plain = { cols: 0, split: false, every: false, parts: { title: true, stimulus: true, text: true, table: false }, skip: [] };
+  const plain = { cols: 0, split: false, every: false, parts: { title: true, stimulus: true, text: true, table: false }, skip: [], take: [] };
   for (const raw of [undefined, null, 3, "x", [], {}]) assert.deepEqual(cleanSheet(raw), plain);
-  assert.deepEqual(cleanSheet({ cols: 3, split: "yes", parts: { title: 0, table: 1 }, skip: "f:g1" }), plain);
-  const own = { cols: 2, split: true, every: true, parts: { title: false, stimulus: false, text: false, table: true }, skip: ["f:g1", "q:e1", "q:$score"] };
-  assert.deepEqual(cleanSheet({ ...own, more: 1, skip: [...own.skip, "f:g1", "<b>", 3, "x:g1"] }), own);
+  assert.deepEqual(cleanSheet({ cols: 3, split: "yes", parts: { title: 0, table: 1 }, skip: "f:g1", take: { 0: "q:a2" } }), plain);
+  const own = { cols: 2, split: true, every: true, parts: { title: false, stimulus: false, text: false, table: true }, skip: ["f:g1", "q:e1", "q:$score"], take: ["q:a2"] };
+  assert.deepEqual(cleanSheet({ ...own, more: 1, skip: [...own.skip, "f:g1", "<b>", 3, "x:g1"], take: [...own.take, "q:a2", "f:g1", "<b>", null] }), own);
   assert.deepEqual(cleanSheet(own), own);
 });

@@ -99,6 +99,54 @@ test("the surveys, one picture for each section, and the experiments, one for ea
   expect(own.bytes.equals(exp.bytes)).toBe(true);
 });
 
+test("a written question that the teacher has chosen is in the picture of its section, saved from here at one press", async ({ page, baseURL }) => {
+  const sv = await survey(page, baseURL, SHORT, ["残響の話", "残響が印象に残りました", "聴力のこと"].map((r2, i) => ({ r1: i + 3, r2 }))), steps = [sv];
+  await openPack(page, await packOf(page, baseURL, steps), steps);
+  await expect.poll(() => rows(page, "survey")).toEqual(["①授業のふりかえり | 図1個 | 画像を保存"]);
+  const before = await file(page, "pack-pic-1-1");
+  await byId(page, "pack-pic-1-choose").click();
+  await reads(byId(page, "sheet-written"), "記述式の設問は、選んだときだけ入ります。よく使われる言葉か分類の図になり、1人だけが書いた言葉は出ません。");
+  await byId(page, "sheet-figs").locator("summary").click();
+  await byId(page, "sheet-fig").nth(1).check();
+  await expect.poll(() => picture(page)).toContain("残響");
+  await byId(page, "sheet-close").click();
+  await expect.poll(() => rows(page, "survey")).toEqual(["①授業のふりかえり | 図2個 | 画像を保存"]);
+  const after = await file(page, "pack-pic-1-1");
+  expect(after.bytes.readUInt32BE(20)).toBeGreaterThan(before.bytes.readUInt32BE(20));
+
+  // Everything taken out: the way back stays, and the list of the questions is open
+  await byId(page, "pack-pic-1-choose").click();
+  await expect(byId(page, "sheet-fig").nth(0)).toBeHidden();
+  await byId(page, "sheet-figs").locator("summary").click();
+  for (const i of [0, 1]) await byId(page, "sheet-fig").nth(i).uncheck();
+  await reads(byId(page, "sheet-picture"), "入れる設問を1つ以上選んでください。");
+  await expect(byId(page, "sheet-save")).toBeDisabled();
+  await byId(page, "sheet-close").click();
+  await expect.poll(() => rows(page, "survey")).toEqual(["①授業のふりかえり | 入れる図なし | 画像を保存"]);
+  await expect(byId(page, "pack-pic-1-1")).toBeDisabled();
+  await byId(page, "pack-pic-1-choose").click();
+  await expect(byId(page, "sheet-fig").nth(0)).toBeVisible();
+});
+
+test("a survey of written questions alone: what can be done is said, and its picture is there once a question is chosen", async ({ page, baseURL }) => {
+  const form = cleanForm({ title: "リアクションペーパー", items: [{ id: "r1", type: "paragraph", title: "印象に残ったこと" }, { id: "r2", type: "short", title: "お名前" }] });
+  const sv = await survey(page, baseURL, form, ["残響の話", "残響が印象に残りました", "聴力のこと"].map((r1, i) => ({ r1, r2: ["あおき", "いのうえ", "うえだ"][i] }))), steps = [sv];
+  await openPack(page, await packOf(page, baseURL, steps), steps);
+  await reads(byId(page, "pack-pics-survey").locator(".hint"), "記述式の設問だけのため、画像はまだありません。「並べ方や内容を選ぶ」で、入れる設問を選べます。");
+  expect(await rows(page, "survey")).toEqual([]);
+  await byId(page, "pack-pic-1-choose").click();
+  await expect(byId(page, "sheet-fig")).toHaveCount(2);                                    // the list is open: there is nothing in the picture yet
+  await expect(byId(page, "sheet-fig").nth(0)).toBeVisible();
+  await reads(byId(page, "sheet-figs").locator("label").nth(1), "Q2お名前2人以上が書いた言葉なし");
+  await expect(byId(page, "sheet-fig").nth(1)).toBeDisabled();
+  await byId(page, "sheet-fig").nth(0).check();
+  await expect.poll(() => picture(page)).toContain("残響");
+  expect(await picture(page)).not.toMatch(/あおき|いのうえ|うえだ|聴力/);
+  await byId(page, "sheet-close").click();
+  await expect.poll(() => rows(page, "survey")).toEqual(["①リアクションペーパー | 図1個 | 画像を保存"]);
+  expect((await file(page, "pack-pic-1-1")).name).toMatch(/_リアクションペーパー_\d{8}\.png$/);
+});
+
 test("what the teacher sets on a step's own page counts here, and the layout chosen here counts there", async ({ page, baseURL }) => {
   const sv = await survey(page, baseURL, FORM, ROWS.map(r => r.answers)), ex = await experiment(page, baseURL, "srm", 14), steps = [sv, ex];
   await openPack(page, await packOf(page, baseURL, steps), steps);

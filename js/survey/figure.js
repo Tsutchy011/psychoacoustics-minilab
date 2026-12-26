@@ -718,8 +718,11 @@ export function suggestions(form, ctx = {}, most = 10) {
  *  into a picture only where the teacher has made a figure of them. */
 export const drawsItself = (form, id) => questions(form).some(q => q.id === id && !isTextual(q));
 /** The figure that a question without one starts with. Where another question with the same choices has a figure (of its own
- *  answers alone), it is one in the same style; else the usual kind. In a quiz the right answer is picked out. */
+ *  answers alone), it is one in the same style; else the usual kind. In a quiz the right answer is picked out. Of answers in
+ *  words: the categories that the teacher has sorted them into; else their frequent words. */
 export function firstFig(form, id, defs, ctx = {}) {
+  const sorted = ctx.cats ? ctx.cats(id) : null;
+  if (sorted && sorted.list.length) return cleanFig(form, { of: [id + "#"] }, ctx);
   const def = cleanFig(form, { of: [id], mark: rightOf(form, id) }, ctx), set = seriesOf(form).find(s => s.ids.includes(id));
   const like = set && defs.find(d => d.of.length === 1 && d.of[0] !== id && set.ids.includes(d.of[0]) && !d.by && !d.where.length);
   return like ? withStyle(form, def, styleOf(like, figureOf(form, like, ctx.rows || [], ctx).kind), ctx).def : def;

@@ -2,10 +2,14 @@
 // played and the result in a few words under each of them, in one or two columns (js/report.js, reportSvg with cols).
 // A question that has figures on the page of 統計の図 stands here as the teacher has made them; the others get the usual figure
 // without one being made for them on that page (those with the same choices in the style of the one that is there). Answers in
-// words are only shown where the teacher has made a figure of them: what students wrote is not handed out by itself.
-//   sheetsOf(form, defs, ctx, { split }) → [{ id, title, section, head, figs: [{ key, def, R, no, made, head }] }]
-//     one sheet for each section with something to show; split: one for each heading (a text item with a title) in it
-//     key: "f:g1", a figure of the page; "q:e1", the usual one of a question; made: it is one of the page
+// words are only shown where the teacher has made a figure of them, or has chosen the question for the sheet: what students
+// wrote is not handed out by itself.
+//   sheetsOf(form, defs, ctx, { split, take, offer }) → [{ id, title, section, head, heads, figs: [{ key, def, R, no, made, written, head }], more }]
+//     one sheet for each section with something to show; split: one for each heading (a text item with a title) in it;
+//     heads: those of its section that it can be split by, [] where it cannot
+//     key: "f:g1", a figure of the page; "q:e1", the usual one of a question; made: it is one of the page; written: of answers
+//     in words; take: the keys of those that the teacher has chosen; offer: more has the others, and there is a sheet, too,
+//     for a section (or a heading) that has nothing else
 //   sheetSvg(form, sheet, t, { ctx, defs?, options, eyebrow, day, made }) → "<svg …>"
 //     options: cleanSheet(); day: when it was answered; made: a line that says that the numbers are made up
 // No DOM code (the tests run it in Node).
@@ -26,21 +30,21 @@ const say = (t, key, vars) => plain(t("svf." + key, vars));
 export const SHEET_PARTS = ["title", "stimulus", "text", "table"];
 /**
  * The choices of the dialog. cols: 0 (by the number of figures) | 1 | 2; split: one picture per heading; every: also the
- * choices that nobody made; parts; skip: the keys of figures that are left out.
+ * choices that nobody made; parts; skip: the keys of figures that are left out; take: of written questions that are in it.
  */
 export function cleanSheet(raw) {
-  const r = isObj(raw) ? raw : {}, p = isObj(r.parts) ? r.parts : {};
+  const r = isObj(raw) ? raw : {}, p = isObj(r.parts) ? r.parts : {}, keys = (l, form) => (Array.isArray(l) ? [...new Set(l.filter(k => typeof k === "string" && form.test(k)))].slice(0, 200) : []);
   return {
     cols: [1, 2].includes(r.cols) ? r.cols : 0, split: r.split === true, every: r.every === true,
     parts: { title: p.title !== false, stimulus: p.stimulus !== false, text: p.text !== false, table: p.table === true },
-    skip: Array.isArray(r.skip) ? [...new Set(r.skip.filter(k => typeof k === "string" && /^[fq]:[\w$#.~-]{1,40}$/.test(k)))].slice(0, 200) : [],
+    skip: keys(r.skip, /^[fq]:[\w$#.~-]{1,40}$/), take: keys(r.take, /^q:[\w-]{1,40}$/),
   };
 }
 
 /** The question that a figure's variable belongs to: "q6" of "q6.r1", "q9" of "q9#". */
 const questionOf = id => id.replace(/[.#].*$/, "");
 
-export function sheetsOf(form, defs, ctx, { split = false } = {}) {
+export function sheetsOf(form, defs, ctx, { split = false, take = [], offer = false } = {}) {
   const secs = namedPages(form), secOf = new Map(secs.flatMap((s, i) => s.items.map(it => [it.id, i]))), nos = new Map(questions(form).map((q, i) => [q.id, i + 1]));
   // Where a figure of the page belongs: with the last of its questions (before and after: where both have been asked); the
   // points of a quiz come at the end
@@ -51,17 +55,21 @@ export function sheetsOf(form, defs, ctx, { split = false } = {}) {
   }
   const work = def => figureOf(form, def, ctx.rows, ctx), out = [];
   secs.forEach((sec, i) => {
-    const covered = new Set(own[i].flatMap(o => o.qs)), parts = [{ head: "", id: "", figs: [] }], part = () => parts[parts.length - 1], placed = new Set();
-    const add = (key, def, no, made) => part().figs.push({ key, def, R: work(def), no, made, head: part().figs.length ? "" : part().head });
+    const covered = new Set(own[i].flatMap(o => o.qs)), parts = [{ head: "", id: "", figs: [], more: [] }], part = () => parts[parts.length - 1], placed = new Set();
+    const fig = (key, def, no, made, written = false) => ({ key, def, R: work(def), no, made, written }), add = f => part().figs.push({ ...f, head: part().figs.length ? "" : part().head });
     for (const it of sec.items) {
-      if (it.type === "text" && plain(it.title || "").trim()) parts.push({ head: plain(it.title).trim(), id: it.id, figs: [] });
-      for (const o of own[i]) if (!placed.has(o) && o.qs.includes(it.id)) { placed.add(o); add("f:" + o.d.id, o.d, nos.get(it.id), true); }
-      if (nos.has(it.id) && !covered.has(it.id) && drawsItself(form, it.id)) add("q:" + it.id, firstFig(form, it.id, defs, ctx), nos.get(it.id), false);
+      if (it.type === "text" && plain(it.title || "").trim()) parts.push({ head: plain(it.title).trim(), id: it.id, figs: [], more: [] });
+      for (const o of own[i]) if (!placed.has(o) && o.qs.includes(it.id)) { placed.add(o); add(fig("f:" + o.d.id, o.d, nos.get(it.id), true)); }
+      if (!nos.has(it.id) || covered.has(it.id)) continue;
+      const key = "q:" + it.id, written = !drawsItself(form, it.id), usual = () => fig(key, firstFig(form, it.id, defs, ctx), nos.get(it.id), false, written);
+      if (!written || take.includes(key)) add(usual()); else if (offer) part().more.push(usual());
     }
-    for (const o of own[i]) if (!placed.has(o)) add("f:" + o.d.id, o.d, 0, true);
-    const section = { id: sec.id, title: plain(sec.title || "").trim() }, some = parts.filter(p => p.figs.length);
-    if (split && some.length > 1) for (const p of some) out.push({ id: `${sec.id}/${p.id}`, section, head: p.head, figs: p.figs.map(f => ({ ...f, head: "" })) });
-    else if (some.length) out.push({ id: String(sec.id || ""), section, head: "", figs: some.flatMap(p => p.figs) });
+    for (const o of own[i]) if (!placed.has(o)) add(fig("f:" + o.d.id, o.d, 0, true));
+    const section = { id: sec.id, title: plain(sec.title || "").trim() }, full = parts.filter(p => p.figs.length), heads = full.length > 1 ? full.map(p => p.head) : [];
+    const sheet = (id, head, list) => out.push({ id, section, head, heads, figs: list.flatMap(p => (head ? p.figs.map(f => ({ ...f, head: "" })) : p.figs)), ...(offer ? { more: list.flatMap(p => p.more) } : {}) });
+    const some = offer ? parts.filter(p => p.figs.length || p.more.length) : full;
+    if (split && heads.length) for (const p of some) sheet(`${sec.id}/${p.id}`, p.head, [p]);
+    else if (some.length) sheet(String(sec.id || ""), "", some);
   });
   return out.map(s => ({ ...s, title: [s.section.title || plain(form.title || "").trim(), s.head].filter(Boolean).join("\u3000") }));
 }

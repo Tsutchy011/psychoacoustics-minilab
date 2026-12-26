@@ -110,6 +110,8 @@ export function createFigures({
     const real = anyone(), list = real ? rows() : madeUp();
     D = { rows: list, ctx: ctxOf(form, list, { lang: lang(), words: sourceWords(t), ...(real ? { cats, hide } : {}) }), made: !real && list.length > 0 };
   }
+  /** The figure that this question starts with. The answers may have come while this tab was out of sight. */
+  const firstOf = id => { if (stale) read(); return firstFig(form, id, defs, D.ctx); };
   const work = def => figureOf(form, def, D.rows, D.ctx);
   const wordsFor = (R, def) => { const x = figWords(R, def, t); if (D.made) x.made = p("c.madeMark"); return x; };
 
@@ -132,8 +134,7 @@ export function createFigures({
     const node = el("button", { type: "button", class: "btn pill sv-fig-make", "data-testid": "fig-make-" + id, onclick: () => {
       const d = own(id);
       if (d) { open(); if (!cards.has(d.id)) drawList(); cards.get(d.id).show(); return; }
-      const sorted = cats(id);
-      make(sorted && sorted.list.length ? { of: [id + "#"] } : firstFig(form, id, defs, D.ctx));
+      make(firstOf(id));
     } });
     buttons.set(id, { node, q });
     nameButton(id);
@@ -193,7 +194,7 @@ export function createFigures({
   /** A figure for each of these questions, as many as there is room for; `more` may add something to each. */
   function makeEach(ids, more = d => d) {
     return ids.slice(0, Math.max(0, FIG_LIMITS.figs - defs.length)).map(id => {
-      const def = more(clean({ ...firstFig(form, id, defs, D.ctx), stimulus: heard([id]), id: freshId() }));
+      const def = more(clean({ ...firstOf(id), stimulus: heard([id]), id: freshId() }));
       ui.delete(def.id);
       defs.splice(placeOf(id), 0, def);
       return def;

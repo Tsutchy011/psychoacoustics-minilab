@@ -255,6 +255,8 @@ export default {
   "c.sheet.table": "数値の表",
   "c.sheet.less": "だれも選ばなかった選択肢を省く",
   "c.sheet.figs": "入れる設問を選ぶ（{all}問中{n}問）",
+  "c.sheet.written": "記述式の設問は、選んだときだけ入ります。よく使われる言葉か分類の図になり、1人だけが書いた言葉は出ません。",
+  "c.sheet.noWords": "2人以上が書いた言葉なし",
   "c.sheet.pic": "「{title}」のまとめ画像の見本",
   "c.sheet.one": "この1枚を保存（PNG）",
   "c.sheet.save": "画像を保存（PNG）",
@@ -267,6 +269,7 @@ export default {
   "c.sheet.made": "まだ回答がないため、見本の数値で表示しています。回答が届くと保存できます。",
   "c.sheet.empty": "このセクションには、まだ回答がありません。",
   "c.sheet.pickOne": "入れる設問を1つ以上選んでください。",
+  "c.sheet.nothing": "2人以上が書いた言葉がないため、図にできません。",
 
   // 同じ選択肢の設問（環境音クイズの1番〜8番など）
   "c.alike": "同じ選択肢の設問が{n}問あります",

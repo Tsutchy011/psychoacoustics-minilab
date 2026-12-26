@@ -220,6 +220,51 @@ test("one picture for each section, without a single figure made before: layout,
   await expect(pick(byId(page, "sheet-dialog"), "sheet-cols", 2)).toHaveAttribute("aria-pressed", "true");
 });
 
+test("what students wrote is in a picture only when the teacher chooses it: the words of several people, with how many", async ({ page, baseURL }) => {
+  const heard = ["みかん", "じかん", "みかん。", "じかん", "みかん"], one = "わたしだけが書いた文です";
+  const sv = await handOut(page, baseURL, { rows: ROWS.map((r, i) => ({ ...r, answers: { ...r.answers, a2: i ? heard[i % 5] : one } })) });
+  await openFigures(page, sv);
+  await byId(page, "fig-sheets").click();
+  const pic = byId(page, "sheet-picture"), row = byId(page, "sheet-sections").locator("label").nth(1), list = byId(page, "sheet-figs"), note = byId(page, "sheet-written");
+  await expect(note).toHaveCount(0);                                                      // (the first section has no written question)
+  await row.click();
+  await reads(note, "記述式の設問は、選んだときだけ入ります。よく使われる言葉か分類の図になり、1人だけが書いた言葉は出ません。");
+  await reads(list.locator("summary"), "入れる設問を選ぶ（2問中1問）");
+  expect((await words(pic)).join("")).not.toMatch(/みかん|じかん|わたし/);
+
+  await list.locator("summary").click();
+  const box = byId(page, "sheet-fig").nth(1);
+  await expect(box).not.toBeChecked();
+  await reads(list.locator("label").nth(1), "Q3聞こえた文を書いてください。よく使われる言葉");
+  await box.focus();
+  await page.keyboard.press("Space");
+  await reads(row, "音韻修復図2個");
+  await expect(note).toHaveCount(0);
+  await expect(box).toBeChecked();
+  await expect(box).toBeFocused();                                                        // still there for the next key, though the list is drawn anew
+  const said = await words(pic);
+  // 24 people: ten wrote じかん, which browsers cut into two pieces, thirteen みかん, and one a sentence
+  for (const s of ["A と B のうち、音が消えていたのは、どちらだと", "聞こえた文を書いてください。", "みかん", "じかん"]) expect(said.join("\n")).toContain(s);
+  expect(said.join("")).toMatch(/最も多くの人が書いた言葉は「みかん」（1[345]人/);
+  expect(said.join("")).not.toContain("わたし");
+  const f = await file(page, () => byId(page, "sheet-save").click());
+  expect(f.name).toMatch(/_音韻修復_\d{8}\.png$/);
+
+  // Kept for the next time, without a figure on the page; and taken out again
+  await byId(page, "sheet-close").click();
+  await expect.poll(() => stored(page, sv).then(st => st.sheet && st.sheet.take)).toEqual(["q:a2"]);
+  await page.reload();
+  await expect(byId(page, "figures")).toBeVisible();
+  await expect(cards(page)).toHaveCount(0);
+  await byId(page, "fig-sheets").click();
+  await reads(row, "音韻修復図2個");
+  await row.click();
+  await list.locator("summary").click();
+  await box.uncheck();
+  await reads(row, "音韻修復図1個");
+  expect((await words(pic)).join("")).not.toMatch(/みかん|じかん/);
+});
+
 test("eight questions with the same choices: their figures at one press, one style for all, back at a press", async ({ page, baseURL }) => {
   const sv = await handOut(page, baseURL);
   await openFigures(page, sv);

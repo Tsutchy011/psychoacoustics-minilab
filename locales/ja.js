@@ -667,6 +667,7 @@ export default {
   "pack.pics.tellOf": "「{name}」の設問に音の説明を入れる",
   "pack.pics.busy": "画像を作っています…",
   "pack.pics.noFigs": "図にできる設問がありません。",
+  "pack.pics.written": "記述式の設問だけのため、画像はまだありません。「並べ方や内容を選ぶ」で、入れる設問を選べます。",
   "pack.pics.before": "回答が届くと、そのまま配布できる画像（PNG）を、ここから保存できます。",
   "pack.count": "{n}名が回答",
   "pack.openResults": "集計を見る",

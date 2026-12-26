@@ -252,6 +252,8 @@ export default {
   "c.sheet.table": "Tables of values",
   "c.sheet.less": "Leave out choices that nobody made",
   "c.sheet.figs": "Choose the questions ({n} of {all})",
+  "c.sheet.written": "Written questions are in the picture only when you choose them: as a figure of the frequent words, or of your categories. Words that only one person wrote are not shown.",
+  "c.sheet.noWords": "No word written by two or more people",
   "c.sheet.pic": "Preview of the picture “{title}”",
   "c.sheet.one": "Save this picture (PNG)",
   "c.sheet.save": "Save the picture (PNG)",
@@ -264,6 +266,7 @@ export default {
   "c.sheet.made": "There are no answers yet, so this preview shows made-up numbers. It can be saved when answers have arrived.",
   "c.sheet.empty": "This section has no answers yet.",
   "c.sheet.pickOne": "Please choose at least one question.",
+  "c.sheet.nothing": "There is nothing to draw: no word was written by two or more people.",
 
   // Questions with the same choices
   "c.alike": "{n} questions have the same choices",
