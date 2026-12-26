@@ -75,7 +75,7 @@ function fakeStimuli(user, ja) {
   const memo = user.split(ja ? "■ 教員のメモ" : "## The teacher's notes")[1].split(ja ? "■ きまり" : "## Rules")[0];
   return [...user.matchAll(/^(Q\d+)[：:] ?([^［[\n]*)/gm)].flatMap(([, q, title]) => {
     const n = (title.match(/\d+/g) || []).pop(), m = n && memo.match(new RegExp(`(?:^|\\D)${n}${ja ? "番" : ""}[\\s：:.]*([^、,\\n（(]+)`));
-    return m ? [{ q, row: "", stimulus: m[1].trim() + (ja ? "（試験用）" : " (test)"), answer: m[1].trim() }] : [];
+    return m ? [{ q, row: "", from: `${n}${ja ? "番" : ""} ${m[1].trim()}`, stimulus: m[1].trim() + (ja ? "（試験用）" : " (test)"), answer: m[1].trim() }] : [];
   });
 }
 const ctx = { waitUntil() {}, passThroughOnException() {} };

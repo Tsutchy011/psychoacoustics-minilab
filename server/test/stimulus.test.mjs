@@ -202,8 +202,16 @@ test("the request has the questions as they stand on the page, the notes and the
     assert.ok(copied.includes("```json"), "a code block can be copied at one press in the usual chats");
     assert.equal(/[\u3040-\u30ff]/.test(system.content), lang === "ja");
   }
-  // the names of the fields that it asks for are those of the form of the reply
-  assert.deepEqual(REPLY.json_schema.properties.stimuli.items.required, ["q", "row", "stimulus", "answer"]);
+  // the names of the fields that it asks for are those of the form of the reply; only the model of this server has to say what each text rests on
+  const { properties, required } = REPLY.json_schema.properties.stimuli.items;
+  assert.deepEqual([required, Object.keys(properties)], [["q", "row", "from", "stimulus", "answer"], ["q", "row", "from", "stimulus", "answer"]]);
+  for (const lang of ["ja", "en"]) {
+    const asked = aiMessages(sound.FORM, MEMO, lang)[1].content, sample = JSON.parse(asked.slice(asked.lastIndexOf('{\n  "stimuli"')));
+    assert.deepEqual(sample.stimuli.map(x => Object.keys(x)), [required, required]);
+    assert.ok(/^- from[：:]/m.test(asked) && !/from[：:]|"from"/.test(askText(sound.FORM, MEMO, lang)));
+    assert.deepEqual(readReply(cleanForm({ title: "", items: ["a", "b", "c", "d"].map(id => ({ id, type: "short", title: id })).concat({ id: "g", type: "grid", title: "g", rows: opt("1番", "No. 1"), cols: opt("x", "y") }) }), sample,
+      { memo: sample.stimuli.map(x => x.from).join("\n"), strict: true }).items.length, 2, "its example obeys the rule itself");
+  }
   assert.match(askText(sound.FORM, "", "ja"), /ここにメモを書いてください/, "copied without notes, it says where they go");
   // it has an example in the form of a reply: pasted back in place of the reply, it is known
   for (const lang of ["ja", "en"]) {
@@ -236,9 +244,14 @@ test("an answer is only what the choices have; “I don't know” is never one, 
   assert.deepEqual(answer("Q4", "水を注ぐ"), ["o7"]);
   assert.deepEqual(answer("Q4", "「水を注ぐ」音"), ["o7"]);
   assert.deepEqual(answer("Q4", "鐘"), ["o2"], "a part of one choice only");
+  assert.deepEqual(answer("Q4", "音"), [], "not 足音");
   for (const a of ["わからない", "I don't know", "", null, "カナリア", "足音か時計", 7, {}]) assert.deepEqual(answer("Q4", a), [], String(a));
   assert.deepEqual(answer("Q2", "B"), ["o1"]);
   assert.deepEqual(answer("Q3", "天気"), [], "an answer in words has no choices");
+  // in other words, or in another language: the choice that the text names. Not where it does not know, or names two
+  const beside = (stimulus, a) => readReply(sound.FORM, [{ q: "Q4", stimulus, answer: a }]).items[0].answer;
+  assert.deepEqual([beside("水を注ぐ音", "pouring water"), beside("鳥のさえずり（ウグイス）", "ウグイス"), beside("水を注ぐ音", ""), beside("水を注ぐ音", "わからない"), beside("水を注ぐ音", "足音か時計"), beside("水の流れる音", "water")],
+    [["o7"], ["o5"], [], [], [], []]);
   const several = cleanForm({ title: "", items: [{ id: "c", type: "checkbox", title: "手がかり", options: opt("ITD", "ILD", "スペクトル") }] });
   assert.deepEqual(readReply(several, [{ q: "Q1", stimulus: "雑音", answer: "ITD、ILD" }]).items[0].answer, ["o0", "o1"]);
   assert.deepEqual(readReply(several, [{ q: "Q1", stimulus: "雑音", answer: ["ILD", "ITD"] }]).items[0].answer, ["o1", "o0"]);
@@ -258,6 +271,39 @@ test("what a reply says beyond the notes is pointed out", () => {
   assert.deepEqual(readReply(sound.FORM, [{ q: "Q6", stimulus: "コップ" }]).items[0].fresh, [], "without notes there is nothing to compare with");
 });
 
+test("the model of this server: what it did not find in the notes, it has made up from the choices, and that is left out", () => {
+  const read = (memo, ...stimuli) => readReply(sound.FORM, { stimuli }, { memo, strict: true }).items.map(i => [i.id, i.stimulus, ...i.answer]), one = (q, from, stimulus, answer = "", row = "") => ({ q, row, from, stimulus, answer });
+  // As it happened in the trials: notes about one sound, and a text with a right answer for every question
+  const memo = "5番だけ差しかえました。教会の鐘ではなく、お寺の鐘です。", quote = "5番だけ差しかえました";
+  assert.deepEqual(read(memo, one("Q4", quote, "足音", "足音"), one("Q6", "お寺の鐘", "お寺の鐘"), one("Q7", "5番 お寺の鐘", "お寺の鐘"), one("Q8", "5番だけ…お寺の鐘です", "お寺の鐘"), one("Q9", "", "鳥のさえずり（雑音を重ねたもの）", "鳥のさえずり"),
+    one("Q1", quote, "「ピー」という音（雑音なし・途切れなし）", "", "1番")), [["e3", "お寺の鐘"], ["e5", "お寺の鐘"]], "without a number in what it quotes, the place cannot be checked: the teacher sees the text");
+  const spoken = "最初は水をコップに注ぐ音、4つめが鳥（ウグイス）でした。後半は8チャンネルの雑音駆動音声です。";
+  assert.deepEqual(read(spoken, one("Q4", "最初は水をコップに注ぐ音", "水をコップに注ぐ音", "水を注ぐ"), one("Q7", "4つめが鳥（ウグイス）", "ウグイスのさえずり", "鳥のさえずり"), one("Q1", "後半は8チャンネルの雑音駆動音声", "「ピー」という音（雑音なし・途切れあり）", "", "3番")),
+    [["e1", "水をコップに注ぐ音", "o7"], ["e4", "ウグイスのさえずり", "o5"]]);
+  // short notes, said in a whole sentence; and what it copied, not quite word by word
+  assert.deepEqual(read("1番 水、2番 缶、3番 ガラス", one("Q4", "1番 水", "水を注ぐ音", "水を注ぐ"), one("Q5", "2番：缶", "缶を開ける音", "缶を開ける"), one("Q6", "3番ガラス", "ガラスが割れる音", "ガラスが割れる")).map(i => i[0]), ["e1", "e2", "e3"]);
+  // notes in another language than the texts
+  assert.deepEqual(read("1 pouring water, 2 opening a can", one("Q4", "1 pouring water", "水を注ぐ音", "水を注ぐ"), one("Q5", "2 opening a can", "缶を開ける音", "缶を開ける")).map(i => i[0]), ["e1", "e2"]);
+  // the number it quotes has to be that of the question: its own, that with a Q, or its place under the ring
+  assert.deepEqual(read("4番 鐘", one("Q4", "4番 鐘", "鐘の音")), [], "Q4 is called ① 1番");
+  assert.deepEqual(read("Q4 鐘", one("Q4", "Q4 鐘", "鐘の音")), [["e1", "鐘の音"]]);
+  assert.deepEqual(read("② 1番 鐘", one("Q8", "② 1番 鐘", "鐘の音"), one("Q4", "② 1番 鐘", "鐘の音")), [["e5", "鐘の音"]], "under another ring");
+  // what it copied from the list of the questions, or nothing at all, where it says so of others
+  assert.deepEqual(read("②は4チャンネルの雑音駆動音声。5番 鐘", one("Q4", "①（そのままの音）", "そのままの音"), one("Q8", "5番 鐘", "鐘（雑音駆動音声）"), one("Q5", "", "そのままの音")), [["e5", "鐘（雑音駆動音声）"]]);
+  assert.deepEqual(read("1番と2番は純音", one("Q1", "1番と2番は純音", "純音", "", "2番"), one("Q1", "1番と2番は純音", "純音", "", "3番")), [["g1.r1", "純音"]]);
+  assert.deepEqual(read("3番は純音", one("Q1", "3番は純音", "純音")), [["g1", "純音"]], "a question with rows may have a text on one of them");
+  // what it copied belongs to another question, by the numbers in the notes: 「②の1番」 is ② 5番, and not ① 1番
+  const later = "まず聴いてみる：1番と2番は1000 Hzの純音、3番と4番はスイープ音。1番と3番は途中が無音。\n環境音クイズの後半（②）は、1番 鐘、2番 足音、3番 ニワトリ、4番 時計。4チャンネルの雑音駆動音声。";
+  assert.deepEqual(read(later, one("Q1", "1番と3番は途中が無音", "1000 Hzの純音（途中が無音）", "", "1番"), one("Q1", "3番と4番はスイープ音", "スイープ音", "", "4番"), one("Q4", "1番 鐘", "教会の鐘", "教会の鐘"), one("Q9", "2番 足音", "足音（4チャンネルの雑音駆動音声）", "足音")),
+    [["g1.r0", "1000 Hzの純音（途中が無音）"], ["g1.r3", "スイープ音"], ["e6", "足音（4チャンネルの雑音駆動音声）", "o0"]]);
+  assert.deepEqual(read("環境音クイズ\n1番 鳥のさえずり、4番も同じ", one("Q4", "1番 鳥のさえずり", "鳥のさえずり"), one("Q7", "4番も同じ", "鳥のさえずり")).map(i => i[0]), ["e1", "e4"], "said to be the same: that is no other place");
+  // the name of the section again, and nothing about the sound
+  const none = "音韻修復は、Bのほうがなめらかに聞こえた人が多かった。Aは無音、Bは雑音。";
+  assert.deepEqual(read(none, one("Q2", "音韻修復は、Bのほうがなめらかに聞こえた人が多かった", "音韻修復の音"), one("Q3", "Aは無音、Bは雑音", "音韻修復の音（Aは無音、Bは雑音）")), [["a2", "音韻修復の音（Aは無音、Bは雑音）"]]);
+  // another AI may have had the slides, too: then the words are only pointed out
+  assert.deepEqual(readReply(sound.FORM, [one("Q4", "", "犬の声")], { memo }).items, [{ id: "e1", stimulus: "犬の声", answer: [], fresh: ["犬"] }]);
+});
+
 test("numbered notes give a first draft without an AI; where a number is not clear, nothing", () => {
   const draft = memo => Object.fromEntries(draftFrom(sound.FORM, memo).map(i => [i.id, [i.stimulus, ...i.answer]]));
   const all = draft(MEMO);
@@ -274,6 +320,18 @@ test("numbered notes give a first draft without an AI; where a number is not cle
   assert.deepEqual(draft("7番はニワトリ、8番は 時計"), { e7: ["ニワトリ", "o6"], e8: ["時計", "o4"] });
   assert.deepEqual(draft("1番 はと"), {}, "two questions have this number, and nothing says which");
   assert.deepEqual(draft("今日は水の音や鐘の音を流しました"), {});
+  // a sentence about a number is no text for it
+  assert.deepEqual(draft("5番だけ差しかえました。"), {});
+  assert.deepEqual(draft("5番の音は教会の鐘、6番の音量を下げました"), { e5: ["教会の鐘", "o2"] });
+  // a sentence after a list is not about its last number; it is about all of them, if it says so
+  assert.deepEqual(draft("5番 教会の鐘、6番 足音。4チャンネルの雑音駆動音声。"), { e5: ["教会の鐘", "o2"], e6: ["足音", "o0"] });
+  assert.deepEqual(draft("5番 教会の鐘、6番 足音。すべて4チャンネルの雑音駆動音声です。"), { e5: ["教会の鐘（4チャンネルの雑音駆動音声）", "o2"], e6: ["足音（4チャンネルの雑音駆動音声）", "o0"] });
+  assert.deepEqual(draft("5番 教会の鐘。遠くで鳴っています。"), { e5: ["教会の鐘。遠くで鳴っています", "o2"] }, "alone on its line, it is");
+  // counted from one again under a ring; a ring that is not there changes nothing
+  assert.deepEqual(draft("① 1番 水を注ぐ ② 1番 教会の鐘、2番 足音"), { e1: ["水を注ぐ", "o7"], e5: ["教会の鐘", "o2"], e6: ["足音", "o0"] });
+  assert.deepEqual(draft("② 5番 教会の鐘、1番 水を注ぐ"), { e1: ["水を注ぐ", "o7"], e5: ["教会の鐘", "o2"] });
+  assert.deepEqual(draft("③ 5番 教会の鐘"), { e5: ["教会の鐘", "o2"] });
+  assert.deepEqual(draft("環境音クイズの後半（②）は、1番 教会の鐘、2番 足音"), { e5: ["教会の鐘", "o2"], e6: ["足音", "o0"] });
   assert.deepEqual(draftFrom(sound.FORM, ""), []);
   for (const i of draftFrom(sound.FORM, MEMO)) assert.deepEqual(Object.keys(i), ["id", "stimulus", "answer", "fresh"], "of the same shape as the proposals of an AI");
 });
@@ -314,6 +372,8 @@ test("what is said of several numbers at once goes to each of them, beside its o
     assert.deepEqual(draft(memo), { e5: "教会の鐘（雑音駆動音声、8チャンネル）", e6: "雑音駆動音声（8チャンネル）", e7: "雑音駆動音声（8チャンネル）", e8: "時計（雑音駆動音声、8チャンネル）" }, memo);
   }
   assert.deepEqual(draft("まず聴いてみる\n1番と3番は純音です。2番・4番は純音と雑音です。"), { "g1.r0": "純音", "g1.r1": "純音と雑音", "g1.r2": "純音", "g1.r3": "純音と雑音" });
+  assert.deepEqual(draft("まず聴いてみる\n1番と2番は純音、3番と4番は複合音。1番と3番は途中が無音、2番と4番は途中が雑音。"), { "g1.r0": "純音（途中が無音）", "g1.r1": "純音（途中が雑音）", "g1.r2": "複合音（途中が無音）", "g1.r3": "複合音（途中が雑音）" });
+  assert.deepEqual(draft("5番と7番は無音を、6番と8番は雑音を入れた音"), { e6: "雑音を入れた音", e8: "雑音を入れた音" }, "half a sentence is no text");
   assert.deepEqual(draft("5番は雑音駆動音声の鐘です\n5番と6番は雑音駆動音声"), { e5: "雑音駆動音声の鐘", e6: "雑音駆動音声" }, "not said twice");
   assert.deepEqual(draft("1-2番 缶を開ける"), {}, "the second one of the first set, perhaps");
   assert.deepEqual(draft("Sounds 5-8 are noise-vocoded.\nSound 5: a church bell"), { e5: "a church bell (noise-vocoded)", ...all(late.slice(1), "noise-vocoded") });
@@ -332,7 +392,7 @@ test("a list copied from a table, and one whose words are not those of the choic
 // ---------------------------------------------------------------- the same by the AI of the server
 
 const aiOf = reply => ({ calls: [], async run(model, input) { this.calls.push({ model, input }); return typeof reply === "function" ? reply(model) : reply; } });
-const REPLIED = { response: { stimuli: [{ q: "Q4", row: "", stimulus: "水を注ぐ音", answer: "水を注ぐ" }, { q: "Q6", row: "", stimulus: "ガラスのコップが割れる音", answer: "ガラスが割れる" }, { q: "Q40", row: "", stimulus: "犬", answer: "" }] } };
+const REPLIED = { response: { stimuli: [{ q: "Q4", row: "", stimulus: "水を注ぐ音", answer: "水を注ぐ" }, { q: "Q6", row: "", stimulus: "ガラスのコップが割れる音", answer: "ガラスが割れる" }, { q: "Q11", row: "", from: "", stimulus: "犬の声", answer: "足音" }, { q: "Q40", row: "", stimulus: "犬", answer: "" }] } };
 
 test("server: the notes go to the AI with the questions, never with an answer of a student, and are not kept", async () => {
   const ai = aiOf(REPLIED), env = await makeEnv({ AI: ai });
@@ -341,7 +401,7 @@ test("server: the notes go to the AI with the questions, never with an answer of
   assert.equal(sent.status, 200, sent.text);
   const r = await onWorker(env, "POST", `/sessions/${sid}/stimuli`, { key, memo: MEMO, lang: "ja" });
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json.items, [{ id: "e1", stimulus: "水を注ぐ音", answer: ["o7"], fresh: [] }, { id: "e3", stimulus: "ガラスのコップが割れる音", answer: ["o1"], fresh: ["コップ"] }]);
+  assert.deepEqual(r.json.items, [{ id: "e1", stimulus: "水を注ぐ音", answer: ["o7"], fresh: [] }, { id: "e3", stimulus: "ガラスのコップが割れる音", answer: ["o1"], fresh: ["コップ"] }], "without what it has made up about Q11");
   assert.equal(r.json.left, 19);
   const asked = JSON.stringify(ai.calls[0].input);
   assert.ok(asked.includes("② 8番") && asked.includes("8チャンネルの雑音駆動音声"));

@@ -243,7 +243,9 @@ AES-GCM 256, which is never sent. What the parts hold and how two devices are br
   or a retired one, is skipped). Workers AI retires models from time to time; check the catalog if summaries stop.
 - `stimuli`: what was played in each question, and the right answers, from the teacher's notes (`memo`, 4,000 characters).
   The model gets the notes and the questions of the survey as it was handed out, never an answer of a student; nothing is
-  stored. What it says is checked against the questions (`readReply` in `js/survey/stimulus.js`): `fresh` has the words
-  that are not in the notes, `unknown` the questions that are not in the survey. Same models, limits and errors as `summarize`.
+  stored. What it says is checked against the questions and the notes (`readReply` in `js/survey/stimulus.js`): the model
+  has to copy the part of the notes that each text rests on, and a text that rests on nothing there, or on a part that is
+  about another question, is left out. `fresh` has the words that are not in the notes, `unknown` the questions that are
+  not in the survey. Same models, limits and errors as `summarize`.
 - Body limits (bytes): `create` 80,000, `form` 160,000, `submit` 32,000, `publish` 160,000, `summarize` 64,000, `stimuli` 16,000, others 2,048
   (teacher codes: `create` and `write` 3,060,000).

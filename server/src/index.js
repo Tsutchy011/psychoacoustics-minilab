@@ -748,8 +748,8 @@ async function stimuli(sid, body, env) {
   if (!memo) BAD();
   const { form } = await loadSurvey(env, sid);
   const left = await countAi(env, sid, now);
-  const { model, res } = await runAi(env, aiMessages(form, memo, body.lang === "en" ? "en" : "ja"), { max_tokens: 3000, temperature: 0.1, response_format: REPLY });
-  const read = readReply(form, aiJson(aiText(res)), { memo });
+  const { model, res } = await runAi(env, aiMessages(form, memo, body.lang === "en" ? "en" : "ja"), { max_tokens: 4000, temperature: 0.1, response_format: REPLY });
+  const read = readReply(form, aiJson(aiText(res)), { memo, strict: true });
   if (!read) fail(502, "ai_failed");
   return ok({ items: read.items, unknown: read.unknown, model, left });
 }
