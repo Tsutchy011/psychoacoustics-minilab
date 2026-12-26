@@ -521,7 +521,7 @@ function paint() {
   if (box) box.update();
 }
 
-const setTitle = () => { document.title = plain(`${t("exp.srm.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.srm.title")} | ${t("site.page")}`); };
 setTitle();
 buildBlocks();
 fetchBank(nextLang());

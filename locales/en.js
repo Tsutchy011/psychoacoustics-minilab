@@ -4,7 +4,10 @@
 const plural = (n, one, many) => (Number(n) === 1 ? one : many);
 
 export default {
-  "site.name": "Psychoacoustics Minilab",
+  "site.name": "MiniLab",
+  "site.sub": "Psychoacoustics Minilab",
+  "site.full": "MiniLab — Psychoacoustics Minilab",
+  "site.page": "MiniLab (Psychoacoustics Minilab)",
   "nav.list": "← All experiments",
   "nav.label": "Pages for teachers",
   "nav.my": "My classes",
@@ -204,7 +207,7 @@ export default {
   "rep.kept": "An edited text does not change when more answers arrive.",
   "rep.file": "summary",
   "rep.how": "How to read the chart",
-  "rep.foot": "Class results from Psychoacoustics Minilab. No names or student numbers are included.",
+  "rep.foot": "Class results from MiniLab (Psychoacoustics Minilab). No names or student numbers are included.",
   "share.saveCsv": "Save table (CSV)",
   "share.saved": "Saved",
   "share.chartAria": ({ n }) => `Chart of class results (${n} ${plural(n, "person", "people")})`,
@@ -262,8 +265,8 @@ export default {
   "share.pasteDup": "{n} older answers with the same {id}",
   "share.pasteNoId": "No student ID column, so repeated answers from one person were not merged.",
 
-  "notice.head": "[Psychoacoustics Minilab] {title}",
-  "notice.headClass": "[Psychoacoustics Minilab] {title} ({cls})",
+  "notice.head": "[MiniLab] {title}",
+  "notice.headClass": "[MiniLab] {title} ({cls})",
   "notice.url": "Link: {url}",
   "notice.code": "Code: {code} (you can also enter it with Join with code on the home page)",
   "notice.time": "Time: about {n} minutes",

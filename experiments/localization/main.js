@@ -716,7 +716,7 @@ $("#clearYes").addEventListener("click", () => {
   paint();
 });
 
-const setTitle = () => { document.title = plain(`${t("exp.localization.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.localization.title")} | ${t("site.page")}`); };
 setTitle();
 paintAnsLabels();
 paintToggle();

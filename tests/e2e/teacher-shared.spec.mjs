@@ -101,7 +101,7 @@ test("without a connection: what is not sent yet is not lost without a question"
   await press(pc, "shared-drop");
   await isOver(pc, "終了しました");
   expect(await pc.evaluate(() => document.documentElement.outerHTML)).not.toContain("質問");
-  expect(await pc.title()).toBe("聴覚心理学ミニ実験");
+  expect(await pc.title()).toBe("MiniLab｜聴覚心理学 ミニ実験サイト");
   expect(await inBrowser(pc)).toEqual(own);
   await pc.context().setOffline(false);
 });

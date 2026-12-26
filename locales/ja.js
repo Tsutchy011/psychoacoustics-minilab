@@ -2,7 +2,11 @@
 // {name} の所に値が入る。<b> <i> <sub> <sup> <br> だけ使える（data-i18n-html の欄）。
 // 文体：大学の講義で使う落ち着いた書き方（専門用語はそのまま使い、くだけた言い方はしない）。
 export default {
-  "site.name": "聴覚心理学ミニ実験",
+  // サイトの名前。ヘッダーは site.name と site.sub を並べる。site.full はトップページの題名、site.page はほかのページの題名の終わり
+  "site.name": "MiniLab",
+  "site.sub": "聴覚心理学 ミニ実験サイト",
+  "site.full": "MiniLab｜聴覚心理学 ミニ実験サイト",
+  "site.page": "MiniLab（聴覚心理学 ミニ実験サイト）",
   "nav.list": "← 実験一覧",
   "nav.label": "教員用のページ",
   "nav.my": "授業・マイ教材",
@@ -204,7 +208,7 @@ export default {
   "rep.kept": "直した文は、回答が増えても変わりません。",
   "rep.file": "結果のまとめ",
   "rep.how": "グラフの見方",
-  "rep.foot": "聴覚心理学ミニ実験のクラス集計。氏名や学籍番号は含みません。",
+  "rep.foot": "MiniLab（聴覚心理学 ミニ実験サイト）のクラス集計。氏名や学籍番号は含みません。",
   "share.saveCsv": "表を保存（CSV）",
   "share.saved": "保存しました",
   "share.chartAria": "クラスの結果のグラフ（{n}人）",
@@ -263,8 +267,8 @@ export default {
   "share.pasteNoId": "学籍番号の列がないため、同一人物の回答をまとめていません。",
 
   // Moodle 等に貼る案内文（学生画面の言語で作る）
-  "notice.head": "【聴覚心理学ミニ実験】{title}",
-  "notice.headClass": "【聴覚心理学ミニ実験】{title}（{cls}）",
+  "notice.head": "【MiniLab】{title}",
+  "notice.headClass": "【MiniLab】{title}（{cls}）",
   "notice.url": "参加URL：{url}",
   "notice.code": "参加コード：{code}（トップページの［コードで参加］からも入力できます）",
   "notice.time": "所要時間：約{n}分",

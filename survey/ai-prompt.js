@@ -162,7 +162,7 @@ function promptJa(kind) {
   const parts = [
     `# ${set ? "アンケート・小テストのテンプレートセット" : "アンケート・小テスト"}の JSON の作成`,
     "",
-    `あなたは、大学の授業で使う${set ? "アンケート・小テストを、複数回分まとめて" : "アンケートまたは小テストを"}作成します。作成したものは、聴覚心理学の授業用サイト「Psychoacoustics Minilab」のアンケート作成ページ（${EDITOR_URL}）に JSON として取り込みます。質問の形式は Google フォームと同じで、さらに、ページ上で合成する純音を質問に付けられます。`,
+    `あなたは、大学の授業で使う${set ? "アンケート・小テストを、複数回分まとめて" : "アンケートまたは小テストを"}作成します。作成したものは、聴覚心理学の授業用サイト「MiniLab（聴覚心理学 ミニ実験サイト）」のアンケート作成ページ（${EDITOR_URL}）に JSON として取り込みます。質問の形式は Google フォームと同じで、さらに、ページ上で合成する純音を質問に付けられます。`,
     "",
     "この指示の後に、教員の依頼が続きます。依頼が書かれていない場合や、対象・問数・難易度などが分からない場合は、作成する前に教員に確認してください。",
     "",
@@ -259,7 +259,7 @@ function promptEn(kind) {
   const parts = [
     `# Writing ${set ? "a template set of surveys and quizzes" : "a survey or quiz"} as JSON`,
     "",
-    `You are writing ${set ? "surveys or quizzes for several class sessions at once" : "a survey or a quiz"} for a university class. The result is imported as JSON into the survey editor of "Psychoacoustics Minilab", a website for psychoacoustics classes (${EDITOR_URL}). The question types are those of Google Forms; questions may also carry pure tones that the page synthesizes.`,
+    `You are writing ${set ? "surveys or quizzes for several class sessions at once" : "a survey or a quiz"} for a university class. The result is imported as JSON into the survey editor of "MiniLab" (Psychoacoustics Minilab), a website for psychoacoustics classes (${EDITOR_URL}). The question types are those of Google Forms; questions may also carry pure tones that the page synthesizes.`,
     "",
     "The teacher's request follows these instructions. If there is no request, or if the audience, the number of questions or the level is unclear, ask the teacher before writing.",
     "",

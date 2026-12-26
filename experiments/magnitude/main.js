@@ -276,7 +276,7 @@ function paint() {
   if (box) box.update();
 }
 
-const setTitle = () => { document.title = plain(`${t("exp.magnitude.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.magnitude.title")} | ${t("site.page")}`); };
 setTitle();
 buildTrials();
 box = sendBox($("#send"), cls, value, { expId: "magnitude" });

@@ -362,7 +362,7 @@ export default {
   "kf.min": "min",
   "kf.hours": "h",
   "kf.s": "s",
-  "kf.foot": "Saved from the survey editor of Psychoacoustics Minilab.",
+  "kf.foot": "Saved from the survey editor of MiniLab (Psychoacoustics Minilab).",
 
   // Toolbar and tabs (second version)
   "tb.new": "＋ New",

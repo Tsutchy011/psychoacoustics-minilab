@@ -360,7 +360,7 @@ function paint() {
   if (box) box.update();
 }
 
-const setTitle = () => { document.title = plain(`${t("exp.ptc.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.ptc.title")} | ${t("site.page")}`); };
 setTitle();
 countButtons($("#countsP"), recordProbe);
 countButtons($("#counts"), recordMask);

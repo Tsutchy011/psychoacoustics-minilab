@@ -1008,7 +1008,7 @@ function drawBar() {
       drawBar();
     },
   });
-  document.title = plain(`${w(d ? "share" : "edit")} | ${nameOfRow(as)}`);
+  document.title = plain(`${w(d ? "share" : "edit")} | ${nameOfRow(as)} | ${t("site.page")}`);
 }
 
 const setValue = (input, v) => { if (input.value !== v) input.value = v; };

@@ -183,13 +183,13 @@ function refreshTexts() {
     $("#offText").textContent = S.meta.collect ? t("share.offlineText") : t("share.noCollect");
     for (const b of document.querySelectorAll("#optLang button")) b.setAttribute("aria-pressed", String(b.dataset.v === optLang));
     const eyebrow = S.meta.collect ? t("share.eyebrow") : t("home.shareOnly");
-    document.title = plain(`${eyebrow} | ${t(`exp.${S.exp}.title`)}`);
+    document.title = plain(`${eyebrow} | ${t(`exp.${S.exp}.title`)} | ${t("site.page")}`);
     drawBar();
   }
   if (S.view === "live") fillLive();
   if (S.view === "paste" && S.meta) {
     $("#pasteTitle").textContent = t(`exp.${S.exp}.title`);
-    document.title = plain(`${t("share.pasteEyebrow")} | ${t(`exp.${S.exp}.title`)}`);
+    document.title = plain(`${t("share.pasteEyebrow")} | ${t(`exp.${S.exp}.title`)} | ${t("site.page")}`);
   }
 }
 
@@ -528,7 +528,7 @@ function fillLive() {
   const told = [name, cfg.title, open, S.at, S.kept, lang()].join("\n");
   if (told !== S.told) {
     S.told = told;
-    document.title = plain(`${w(S.at === "share" ? "share" : "bar.results")} ${S.sid} | ${cfg.title || name}`);
+    document.title = plain(`${w(S.at === "share" ? "share" : "bar.results")} ${S.sid} | ${cfg.title || name} | ${t("site.page")}`);
     $("#stepTitle").textContent = plain(name);
     drawBar();
   } else if (!S.pack) bar.count(n);

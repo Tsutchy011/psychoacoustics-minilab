@@ -198,7 +198,7 @@ async function drawPack(root, p, ctx, at, end = false) {
   const drawBar = () => {
     const row = rowWhere(r => r.sid === p && r.state === "live") || newRow({ kind: PACK, exp: PACK, state: "live", sid: p, title: (findSession(p) || {}).title || "" });
     ctx.bar.draw({ row, view: here.at, to: pagesOf(row), ids: { edit: "pack-change" }, n: most, moved: drawBar });
-    document.title = plain(`${ws(here.at === "share" ? "share" : "bar.results")} ${p} | ${nameOf(row)}`);
+    document.title = plain(`${ws(here.at === "share" ? "share" : "bar.results")} ${p} | ${nameOf(row)} | ${t("site.page")}`);
   };
   here.turn = to => {
     here.at = root.dataset.at = to;
@@ -705,7 +705,7 @@ function drawNew(root, ctx) {
     const row = formRow(), pages = pagesOf(row);
     ctx.bar.draw({ row, view: N.view, moved: at => { N.place = at; drawTop(); },
       to: N.edit ? { edit: pages.edit, share: () => leave(pages.share), results: () => leave(pages.results) } : { edit: () => turn("edit"), share: () => turn("share"), results: "" } });
-    document.title = plain(`${ws(N.view === "share" ? "share" : "edit")} | ${nameOf(row)}`);
+    document.title = plain(`${ws(N.view === "share" ? "share" : "edit")} | ${nameOf(row)} | ${t("site.page")}`);
     bandText.replaceChildren(N.failed ? `${N.failed} ${ws("band.notKept")}` : ws(N.edit ? "band.livePack" : N.gone ? "band.gone" : "band.draft"));
     band.classList.toggle("bad", !!N.failed);
     band.classList.toggle("warn", N.gone);

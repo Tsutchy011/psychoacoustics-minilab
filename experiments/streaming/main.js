@@ -272,7 +272,7 @@ function paint() {
   if (box) box.update();
 }
 
-const setTitle = () => { document.title = plain(`${t("exp.streaming.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.streaming.title")} | ${t("site.page")}`); };
 setTitle();
 box = sendBox($("#send"), cls, value, { expId: "streaming" });
 paintTest();

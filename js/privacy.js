@@ -8,7 +8,7 @@ import { OPERATOR } from "../config.js";
 import { initThemeButton } from "./theme.js";
 
 function fill() {
-  document.title = plain(`${t("privacy.title")} | ${t("site.name")}`);
+  document.title = plain(`${t("privacy.title")} | ${t("site.page")}`);
   // A value may differ by language: { ja: "…", en: "…" }.
   const pick = v => (v && typeof v === "object" ? v[lang()] || v.en || v.ja || "" : v || "");
   const who = pick(OPERATOR && OPERATOR.name);

@@ -74,8 +74,9 @@ Run every command below in a terminal, inside this `server` folder.
 7. **Start it:** `npx wrangler deploy`
    It prints an address like `https://psychoacoustics-minilab.your-subdomain.workers.dev`.
 8. **Check it:** open `https://…workers.dev/v1/health` in a browser. You should see `{"ok":true,"version":"0.2.0"}`.
-9. **Connect the site:** put that address into `config.js` (`API_BASE`) at the repository root,
-   then commit and push. GitHub Pages updates within a few minutes.
+9. **Connect the site:** put that address into `config.js` (`API_BASE`) at the repository root. In `index.html`, put the
+   address of your site into `og:url` and `og:image` (the card that shows where the site is shared). Then commit and push.
+   GitHub Pages updates within a few minutes.
 
 After changing `wrangler.toml` or the code, run `npx wrangler deploy` again.
 

@@ -1,6 +1,6 @@
 # アンケート・小テストの JSON 形式（AI 向けガイド）
 
-聴覚心理学の授業用サイト「Psychoacoustics Minilab」のアンケート作成ページに取り込む、アンケート・小テスト・テンプレートセットの JSON 形式です。AI（チャットまたはエージェント）がこのガイドを読んで JSON を作成し、教員がそれを作成ページに取り込みます。
+聴覚心理学の授業用サイト「MiniLab（聴覚心理学 ミニ実験サイト）」のアンケート作成ページに取り込む、アンケート・小テスト・テンプレートセットの JSON 形式です。AI（チャットまたはエージェント）がこのガイドを読んで JSON を作成し、教員がそれを作成ページに取り込みます。
 
 - 作成ページ：https://tsutchy011.github.io/psychoacoustics-minilab/survey/edit.html
 - このガイド：https://tsutchy011.github.io/psychoacoustics-minilab/survey/ai-guide.md
@@ -569,7 +569,7 @@ console.log("教員用（教員にだけ伝える）：", SITE + "share.html#s="
 
 ## English
 
-The JSON format for surveys, quizzes and template sets that the survey editor of "Psychoacoustics Minilab" (a website for psychoacoustics classes) imports. An AI chat or agent reads this guide and writes the JSON; the teacher imports it in the editor.
+The JSON format for surveys, quizzes and template sets that the survey editor of "MiniLab" (Psychoacoustics Minilab, a website for psychoacoustics classes) imports. An AI chat or agent reads this guide and writes the JSON; the teacher imports it in the editor.
 
 - Editor: https://tsutchy011.github.io/psychoacoustics-minilab/survey/edit.html
 - This guide: https://tsutchy011.github.io/psychoacoustics-minilab/survey/ai-guide.md

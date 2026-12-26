@@ -35,7 +35,7 @@ const hasRiape = () => S.pack.riape.mode !== "none";
 
 function setTitle() {
   const name = (S.pack && S.pack.title) || plain(t("lesson.pageTitle"));
-  document.title = plain(`${name} | ${t("site.name")}`);
+  document.title = plain(`${name} | ${t("site.page")}`);
 }
 
 /** Pages without a pack: loading, a wrong code, an ended pack, no connection. */
@@ -98,7 +98,7 @@ function drawWait(i) {
   const n = S.pack.steps.length, first = firstLeft();
   mountBar(P, S.pack, null);
   S.waiting = i;
-  document.title = plain(`${t("lesson.wait.title")} | ${S.pack.title || t("lesson.pageTitle")}`);
+  document.title = plain(`${t("lesson.wait.title")} | ${S.pack.title || t("lesson.pageTitle")} | ${t("site.page")}`);
   const note = holdAt(S.pack, i).note;
   const name = i < n ? `${markOf(i)} ${stepName(S.pack, i)}` : endName(S.pack);
   // A step before this one is still open to answer: the time to do it is now.

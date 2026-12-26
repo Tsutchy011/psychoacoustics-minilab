@@ -359,7 +359,7 @@ function paint() {
   if (box) box.update();
 }
 
-const setTitle = () => { document.title = plain(`${t("exp.masking_pattern.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.masking_pattern.title")} | ${t("site.page")}`); };
 setTitle();
 box = sendBox($("#send"), cls, () => resultString(st), { expId: "masking_pattern" });
 paint();

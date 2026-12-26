@@ -85,6 +85,7 @@ Windows などで Python の名前が `python3` でないときは、先に `PYT
 8. **動いているか確かめる**：ブラウザで `https://…workers.dev/v1/health` を開きます。
    `{"ok":true,"version":"0.2.0"}` と出れば動いています。
 9. **サイトとつなぐ**：リポジトリのいちばん上にある `config.js` の `API_BASE` に、7 のアドレスを書きます。
+   `index.html` の `og:url` と `og:image`（サイトのアドレスを共有したときに出るカード）も、自分のサイトのアドレスにします。
    GitHub に push すると、数分で GitHub Pages に反映されます。
 
 `wrangler.toml` やプログラムを書きかえたときは、もう一度 `npx wrangler deploy` を打ちます。

@@ -259,7 +259,7 @@ function paint() {
   if (box) box.update();
 }
 
-const setTitle = () => { document.title = plain(`${t("exp.equal_loudness.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.equal_loudness.title")} | ${t("site.page")}`); };
 setTitle();
 box = sendBox($("#send"), cls, () => resultString(st), { expId: "equal_loudness" });
 say("equal_loudness.pick");

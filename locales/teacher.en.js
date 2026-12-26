@@ -80,9 +80,9 @@ export default {
   "made.go": "Start",
   "made.hint": "A device that is in use can always show it. If you lose the code and all devices in use, the list cannot be recovered.",
   "made.safari": "Safari may delete the list of this browser when you do not open this site for 7 days. The teacher code brings it back.",
-  "user": "Teacher code (Psychoacoustics Minilab)",
-  "file.name": "teacher-code_psychoacoustics-minilab",
-  "file.text": "Teacher code for the Psychoacoustics Minilab\n\n{code}\n\nHow to use it: open this page, and type the code under “I have a teacher code”.\n{url}\n\nMade on: {date}\n\nAnyone who knows this code can open the list, and see or delete results. Keep it like a password.\n",
+  "user": "Teacher code (MiniLab)",
+  "file.name": "teacher-code_minilab",
+  "file.text": "Teacher code for MiniLab (Psychoacoustics Minilab)\n\n{code}\n\nHow to use it: open this page, and type the code under “I have a teacher code”.\n{url}\n\nMade on: {date}\n\nAnyone who knows this code can open the list, and see or delete results. Keep it like a password.\n",
 
   // in use
   "use.code": "Teacher code",

@@ -274,7 +274,7 @@ function page({ ja, title, sheets, data, c, quiz, editorUrl, noteKey }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="Psychoacoustics Minilab survey editor">
+<meta name="generator" content="MiniLab (Psychoacoustics Minilab) survey editor">
 <title>${esc(title)}</title>
 <style>${CSS}</style>
 </head>

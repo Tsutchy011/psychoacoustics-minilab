@@ -1,4 +1,4 @@
-# psychoacoustics-minilab（聴覚心理学ミニ実験）
+# MiniLab｜聴覚心理学 ミニ実験サイト
 
 [![tests](https://github.com/Tsutchy011/psychoacoustics-minilab/actions/workflows/test.yml/badge.svg)](https://github.com/Tsutchy011/psychoacoustics-minilab/actions/workflows/test.yml)
 

@@ -399,7 +399,7 @@ function paint() {
   if (box) box.update();
 }
 
-const setTitle = () => { document.title = plain(`${t("exp.reverb.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.reverb.title")} | ${t("site.page")}`); };
 setTitle();
 buildSnrs();
 fetchBank(lang());

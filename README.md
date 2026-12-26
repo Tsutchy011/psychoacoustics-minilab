@@ -1,4 +1,4 @@
-# psychoacoustics-minilab
+# MiniLab — Psychoacoustics Minilab
 
 [![tests](https://github.com/Tsutchy011/psychoacoustics-minilab/actions/workflows/test.yml/badge.svg)](https://github.com/Tsutchy011/psychoacoustics-minilab/actions/workflows/test.yml)
 
@@ -48,6 +48,7 @@ GitHub runs the tests for every push (the badge above). AI agents that change th
 | `js/survey/` | Survey format and checks (`form.js`), counting (`aggregate.js`), result drawing (`charts.js`), the teacher's panel and text tools; figures (`figure.js` settings and data, `figure-stats.js`, `figure-chart.js`, `figure-text.js`, `figure-card.js`); analyses by condition (`analysis.js`, `analysis-*.js`) |
 | `teacher.html` | The teacher code (`js/teacher.js`): make one, type it on another device, show, renew or delete it |
 | `privacy.html` | How data is handled (operator from `config.js`) |
+| `assets/icon.svg` | The icon (`favicon.svg` is a copy). `node tools/brand-images.mjs` makes the picture for home screens (`apple-touch-icon.png`) and the card for shared links (`ogp.png`) from it; the card's address is written out in `index.html`, so a copy of the site puts its own there |
 | `assets/hrir/` | HRIRs of 24 horizontal directions (every 15°) from the SADIE II database (KU100), Apache-2.0 — see its README |
 | `assets/speech/` | Word recordings for SRM and the reverberation experiment (Gemini TTS, Japanese and English), CC BY 4.0 — see its README |
 | `experiments/<id>/` | One folder per experiment (`spec.js` reads results and defines the chart) |

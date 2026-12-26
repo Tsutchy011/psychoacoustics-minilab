@@ -326,7 +326,7 @@ function askRemove() {
 
 function draw({ top = false } = {}) {
   const own = sync.mine(), shared = isShared(), made = own && !shared && store.get(UNNOTED_KEY), at = document.activeElement && document.activeElement.dataset.testid;
-  document.title = plain(`${w("title")} | ${t("site.name")}`);
+  document.title = plain(`${w("title")} | ${t("site.page")}`);
   const head = el("div", { class: "tc-head" }, el("div", { class: "tc-h" }, el("h1", { tabindex: "-1" }, w("title")), own ? syncSign() : null), own ? null : el("p", { class: "lead" }, w("lead")));
   const body = DEMO || (!own && !canSeal()) ? [el("div", { class: "band warn", "data-testid": "tc-cannot" }, el("p", {}, w(DEMO ? "demo" : "cannot"))), whatCard()]
     : shared && own ? [troubleBand(), el("section", { class: "card", "data-testid": "tc-shared-use" }, el("h2", {}, w("shared.title")), el("p", {}, w("shared.text")), el("p", { class: "hint" }, w("shared.no")))]

@@ -5,7 +5,8 @@ in a browser, or make surveys from the command line, read [survey/ai-guide.md](s
 
 ## What this is
 
-- A static site (plain ES modules: no build step, no runtime dependencies) and a small Cloudflare Worker with D1
+- MiniLab (聴覚心理学 ミニ実験サイト / Psychoacoustics Minilab): a static site (plain ES modules: no build step, no
+  runtime dependencies) and a small Cloudflare Worker with D1
   (`server/`). The site is served by GitHub Pages: https://tsutchy011.github.io/psychoacoustics-minilab/ ; the
   Worker's address is in `config.js`.
 - It is used in real classes: students answer on their phones, teachers hand out links. A push to `main` reaches the
@@ -41,6 +42,8 @@ the result shows next to each commit. Deploying the Worker needs Node 22.12+ (`s
 - **Japanese line breaks:** no word may break in the middle in any browser, Safari and iPhone included. Use
   `js/wrap-ja.js` (it joins phrases; WebKit gets `nowrap` spans) rather than breaks made by hand, and check at
   phone width.
+- **Pages:** every HTML page has the icon, `theme-color` and a title that ends in the name of the site (`site.page` in
+  `locales/`, also where a script writes the title); `server/test/pages.test.mjs` checks it.
 - **No new runtime dependencies or build steps:** the pages are plain files that work as they are. Development
   tools (`devDependencies`) only where tests need them.
 - **Agent-facing UI:** buttons and fields say what they act on (`aria-label`) and carry `data-testid`; keep both

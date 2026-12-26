@@ -395,7 +395,7 @@ $("#clearYes").addEventListener("click", () => {
   paint();
 });
 
-const setTitle = () => { document.title = plain(`${t("exp.reverb_time.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.reverb_time.title")} | ${t("site.page")}`); };
 setTitle();
 setUi("idle");
 paint();

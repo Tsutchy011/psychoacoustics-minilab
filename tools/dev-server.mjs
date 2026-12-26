@@ -179,7 +179,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Psychoacoustics Minilab (local): http://${HOST}:${PORT}/`);
+  console.log(`MiniLab (local): http://${HOST}:${PORT}/`);
   console.log("Class results are kept in tools/.dev/minilab.sqlite. Stop with Ctrl+C.");
 });
 

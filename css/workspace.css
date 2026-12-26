@@ -245,7 +245,10 @@
   .steps3, .start3 { grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
 }
 @media (max-width: 34rem) {
-  .ws-head .brand { font-size: var(--step-0); gap: 0.4rem; }
+  .ws-head .brand { gap: 0.5rem; }
+  .ws-head .brand .names { flex-direction: column; }
+  .ws-head .brand b { font-size: var(--step-1); }
+  .ws-head .brand small { font-size: 0.6875rem; }
   .ws-head .seg button { padding-inline: 0.6rem; }
   .ws-head .seg .long { display: none; }
   .ws-head .seg .short { display: inline; }
@@ -272,7 +275,8 @@
 }
 @media (max-width: 22rem) {
   .ws-head { column-gap: 0.4rem; }
-  .ws-head .brand { font-size: var(--step--1); }
+  .ws-head .brand { gap: 0.4rem; }
+  .ws-head .brand img { width: 1.75rem; height: 1.75rem; }
   .ws-head .seg button { padding-inline: 0.45rem; }
   .ws-tabs a { padding-inline: 0.25rem; font-size: var(--step--1); }
 }

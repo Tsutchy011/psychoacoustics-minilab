@@ -355,7 +355,7 @@ $("#clearYes").addEventListener("click", () => {
   paint();
 });
 
-const setTitle = () => { document.title = plain(`${t("exp.gap_detection.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.gap_detection.title")} | ${t("site.page")}`); };
 setTitle();
 buildConds();
 box = sendBox($("#send"), cls, () => resultString(st), { expId: "gap_detection" });

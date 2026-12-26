@@ -229,7 +229,7 @@ function draw(opts = {}) {
 
 function setTitle() {
   const name = S.form ? S.form.title || t("sva.untitled") : t("sva.pageTitle");
-  document.title = plain(`${name} | ${t("site.name")}`);
+  document.title = plain(`${name} | ${t("site.page")}`);
 }
 
 /** The orange notice at the top (like classBanner in js/exp-client.js, in survey words). Not inside a 授業パック:

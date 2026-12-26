@@ -326,7 +326,7 @@ $("#clearYes").addEventListener("click", () => {
   paint();
 });
 
-const setTitle = () => { document.title = plain(`${t("exp.freq_dl.title")} | ${t("site.name")}`); };
+const setTitle = () => { document.title = plain(`${t("exp.freq_dl.title")} | ${t("site.page")}`); };
 setTitle();
 buildConds();
 box = sendBox($("#send"), cls, () => resultString(st), { expId: "freq_dl" });

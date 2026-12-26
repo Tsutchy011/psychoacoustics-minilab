@@ -61,8 +61,7 @@ async function route() {
   if (turned && !p.get("item") && !(to === "my" && p.get("at"))) scrollTo(0, scrolls[to] || 0);
 }
 function titles() {
-  const site = plain(t("site.name"));
-  document.title = first && tab === "catalog" ? site : `${plain(t("nav." + tab))} | ${site}`;
+  document.title = plain(first && tab === "catalog" ? t("site.full") : `${t("nav." + tab)} | ${t("site.page")}`);
 }
 
 function render() {

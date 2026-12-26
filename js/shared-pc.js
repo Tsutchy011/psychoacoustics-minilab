@@ -77,7 +77,7 @@ function finish(why, first = true) {
   if (navigator.onLine !== false) { location.replace(HOME); return; }
   // No connection: the top page would not come, so this one becomes empty
   document.body.replaceChildren(el("main", { class: "wrap", style: "padding-top: 1.5rem" }, band));
-  document.title = plain(t("site.name"));
+  document.title = plain(t("site.full"));
   history.replaceState(null, "", HOME);
   said(why, true);
   root.classList.remove("put-away");
