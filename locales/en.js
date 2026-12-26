@@ -401,7 +401,7 @@ export default {
   "privacy.services.1": "The pages are served by GitHub Pages. Access records there are handled under GitHub's privacy statement.",
   "privacy.services.2": "The results server runs on Cloudflare Workers and D1. Network handling (such as protection against abuse) is under Cloudflare's privacy policy.",
   "privacy.services.3": "When the site is used without the server (pasting collected results to make a chart), no data leaves the browser.",
-  "privacy.services.4": "Only when a teacher presses \"Summarize with AI\" or \"Group with AI\" on a survey's results page are that question's written answers (up to 300) sent to Cloudflare Workers AI for processing. Cloudflare states that content processed by Workers AI is not used to train AI models and is kept only as long as needed to process it.",
+  "privacy.services.4": "Only when a teacher presses \"Summarize with AI\" or \"Group with AI\" on a survey's results page are that question's written answers (up to 300) sent to Cloudflare Workers AI for processing. \"Assign with AI\" (to fill in what was played) sends only the teacher's notes and the questions of the survey, no answers of students. Cloudflare states that content processed by Workers AI is not used to train AI models and is kept only as long as needed to process it.",
   "privacy.h.contact": "Contact",
   "privacy.contact.by": "This copy of the site is run by {name}.",
   "privacy.contact.ask": "Questions:",

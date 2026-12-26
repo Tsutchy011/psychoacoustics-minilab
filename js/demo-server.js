@@ -6,6 +6,7 @@ import { COLLECT_IDS, isResult } from "./formats.js";
 import { store, sleep } from "./util.js";
 import { SURVEY, FormError, cleanForm, studentForm, receive, answerKey, itemById, shapeChange } from "./survey/form.js";
 import { PUB_MAX } from "./survey/aggregate.js";
+import { cleanMemo, draftFrom } from "./survey/stimulus.js";
 import { PACK, PackError, cleanPack, packConfig, setWait } from "./lesson-pack.js";
 
 const KEY = "pc.demo.db";
@@ -175,6 +176,12 @@ export async function handle(method, path, body = {}) {
       }
       return { ok: true, task: "summary", model: "demo", count: texts.length, left: 19,
         summary: ja ? `・（試用版の要約）${texts.length}件の回答がありました。` : `- (trial summary) ${texts.length} answers.` };
+    }
+    if (action === "stimuli") {
+      const memo = isSurvey(s) ? cleanMemo(body.memo) : "";
+      if (!memo) fail("bad_request", 400);
+      await sleep(500);
+      return { ok: true, model: "demo", left: 19, items: draftFrom(s.form, memo) };   // no AI here: it goes by the numbers in the notes
     }
     if (action === "update") {
       if (body.config) {

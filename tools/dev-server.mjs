@@ -55,6 +55,7 @@ function fakeAi() {
       const user = String(input.messages.at(-1).content);
       const lines = user.split("\n").filter(l => /^\d+\. /.test(l)).map(l => l.replace(/^\d+\. /, ""));
       const ja = /[\u3040-\u30ff\u4e00-\u9fff]/.test(input.messages[0].content);
+      if (input.response_format && input.response_format.json_schema.properties.stimuli) return { response: { stimuli: fakeStimuli(user, ja) } };
       if (input.response_format) {
         const half = Math.ceil(lines.length / 2);
         const nums = (a, b) => Array.from({ length: Math.max(0, b - a) }, (_, i) => a + i + 1);
@@ -68,6 +69,14 @@ function fakeAi() {
       return { response: [head, first].filter(Boolean).join("\n") };
     },
   };
+}
+/** Notes put into their places: what stands after 「1番」 (or "1") in them goes to the question with that number in its name. */
+function fakeStimuli(user, ja) {
+  const memo = user.split(ja ? "■ 教員のメモ" : "## The teacher's notes")[1].split(ja ? "■ きまり" : "## Rules")[0];
+  return [...user.matchAll(/^(Q\d+)[：:] ?([^［[\n]*)/gm)].flatMap(([, q, title]) => {
+    const n = (title.match(/\d+/g) || []).pop(), m = n && memo.match(new RegExp(`(?:^|\\D)${n}${ja ? "番" : ""}[\\s：:.]*([^、,\\n（(]+)`));
+    return m ? [{ q, row: "", stimulus: m[1].trim() + (ja ? "（試験用）" : " (test)"), answer: m[1].trim() }] : [];
+  });
 }
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 await worker.scheduled({ scheduledTime: Date.now(), cron: "dev" }, env, ctx);   // tidy expired classes on start

@@ -150,6 +150,7 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 | `GET /v1/sessions/{sid}/view?since=` | student (surveys) | – | `{same: true, pub_at, open, opened}` or `{pub_at, open, opened, pub}` |
 | `POST /v1/sessions/{sid}/form` | teacher (surveys) | `{key, form, was?}` | `{now, form}`: the same questions with corrected wording only (else 400 `bad_form`, `why: "shape"`, `at`: the item) |
 | `POST /v1/sessions/{sid}/summarize` | teacher (surveys) | `{key, qid, task: "summary" \| "groups", texts:[…], lang?}` | `{summary}` or `{groups:[{name, items}]}`, with `model`, `count`, `left` |
+| `POST /v1/sessions/{sid}/stimuli` | teacher (surveys) | `{key, memo, lang?}` | `{items:[{id, stimulus, answer:[…], fresh:[…]}], unknown, model, left}` |
 | `POST /v1/sessions/{sid}/rekey` | teacher | `{key, next}` | `{}`: `next` is the teacher's key from now on, `key` stops working |
 | `POST /v1/box/create` | teacher code | `{id, key, by, parts, old?}` | 201 `{rev: 1, size, born, now}` |
 | `POST /v1/box/read` | teacher code | `{id, key, since}` | `{rev, by:[…], from, size, born, now, parts}` |
@@ -240,5 +241,9 @@ AES-GCM 256, which is never sent. What the parts hold and how two devices are br
   Models are tried in order: `AI_MODEL` (if set), `@cf/mistralai/mistral-small-3.1-24b-instruct`, `@cf/openai/gpt-oss-20b`,
   `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `@cf/meta/llama-3.1-8b-instruct-fast` (a model the account cannot use,
   or a retired one, is skipped). Workers AI retires models from time to time; check the catalog if summaries stop.
-- Body limits (bytes): `create` 80,000, `form` 160,000, `submit` 32,000, `publish` 160,000, `summarize` 64,000, others 2,048
+- `stimuli`: what was played in each question, and the right answers, from the teacher's notes (`memo`, 4,000 characters).
+  The model gets the notes and the questions of the survey as it was handed out, never an answer of a student; nothing is
+  stored. What it says is checked against the questions (`readReply` in `js/survey/stimulus.js`): `fresh` has the words
+  that are not in the notes, `unknown` the questions that are not in the survey. Same models, limits and errors as `summarize`.
+- Body limits (bytes): `create` 80,000, `form` 160,000, `submit` 32,000, `publish` 160,000, `summarize` 64,000, `stimuli` 16,000, others 2,048
   (teacher codes: `create` and `write` 3,060,000).

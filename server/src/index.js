@@ -13,6 +13,8 @@
 //   student  GET  /v1/sessions/{sid}/view       → those results, if newer than ?since=, and what the teacher opened
 //                                                 (sections of the survey that students wait for, as well)
 //   teacher  POST /v1/sessions/{sid}/summarize  → an AI summary of free-text answers (Workers AI, optional)
+//   teacher  POST /v1/sessions/{sid}/stimuli    → what was played in each question, from the teacher's notes (the same AI;
+//                                                 js/survey/stimulus.js)
 //   teacher  POST /v1/sessions/{sid}/form       → the questions with corrected wording (the same questions, choices
 //                                                 and settings: js/survey/form.js shapeChange)
 // 授業パック (exp = "pack", js/lesson-pack.js): the codes of several surveys and experiments behind one student
@@ -28,11 +30,12 @@ import {
   SURVEY, FormError, cleanForm, studentForm, receive, answerKey, LIMITS, itemById, shapeChange,
 } from "../../js/survey/form.js";
 import { PUB_MAX } from "../../js/survey/aggregate.js";
+import { MEMO_MAX, REPLY, aiMessages, cleanMemo, readReply } from "../../js/survey/stimulus.js";
 import { PACK, PackError, cleanPack, packConfig, setWait } from "../../js/lesson-pack.js";
 import { BAD, DAY_MS, HttpError, KEY_RE, fail, limitOf, ok, readBody, sameText, sha256hex } from "./http.js";
 import { box, cleanBoxes } from "./box.js";
 
-export const VERSION = "0.7.0";
+export const VERSION = "0.8.0";
 
 const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character); the others: readBody
   create: 80_000,                                       // a survey's questions (≤ 64,000 bytes as JSON) and settings
@@ -40,6 +43,7 @@ const BODY_LIMIT = {                                    // bytes (UTF-8: Japanes
   submit: LIMITS.submitBytes,                           // a survey's answers (≤ 8,000 characters)
   publish: 160_000,                                     // class results for students (≤ 48,000 characters)
   summarize: 64_000,                                    // free-text answers for the AI summary (≤ 12,000 characters)
+  stimuli: 4 * MEMO_MAX,                                // a teacher's notes on what was played (≤ 4,000 characters)
 };
 const PACK_BODY = 16_000;                               // an update that carries a pack: step names, lines of waiting pages
 const SID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"; // 31 characters, no 0/1/i/l/o
@@ -55,7 +59,7 @@ const MAX_EXCLUDE = 500;
 const SQL_CHUNK = 50;                                   // D1 allows 100 bound values per statement
 const PUBLISH_GAP_MS = 2_000;                           // the teacher's page sends student results at most this often
 
-// AI summaries (Workers AI). Without an [ai] binding in wrangler.toml the button answers "no_ai".
+// AI summaries, and notes put into their places (Workers AI). Without an [ai] binding in wrangler.toml the buttons answer "no_ai".
 // Tried in this order (checked on the free plan, 2026-12-11: good Japanese summaries and JSON groups,
 // about 10 Neurons for 6 short answers with the first one). A model the account cannot use is skipped.
 const AI_MODELS = [
@@ -144,7 +148,7 @@ function corsHeaders(request, env) {
 
 // ---------------------------------------------------------------- routing
 
-const ACTIONS = { submit, results, update, exclude, delete: remove, rekey, publish, summarize, form: fixWording };
+const ACTIONS = { submit, results, update, exclude, delete: remove, rekey, publish, summarize, stimuli, form: fixWording };
 
 async function route(request, env) {
   const url = new URL(request.url);
@@ -583,7 +587,7 @@ async function pubView(sid, sinceRaw, env) {
   return ok({ pub_at: row.pub_at, open: !!row.open, opened, pub });
 }
 
-// ---------------------------------------------------------------- surveys: AI summary (optional)
+// ---------------------------------------------------------------- surveys: AI summary, what was played (optional)
 
 const today = now => new Date(now).toISOString().slice(0, 10);
 
@@ -625,13 +629,16 @@ function aiText(res) {
   return String(r == null ? "" : r).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 }
 
+/** The JSON of a reply that may have text around it; null: there is none. */
+function aiJson(out) {
+  if (typeof out !== "string") return out || null;
+  const m = out.match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try { return JSON.parse(m[0]); } catch { return null; }
+}
+
 function readGroups(out, count) {
-  let obj = out;
-  if (typeof out === "string") {
-    const m = out.match(/\{[\s\S]*\}/);
-    if (!m) return null;
-    try { obj = JSON.parse(m[0]); } catch { return null; }
-  }
+  const obj = aiJson(out);
   if (!obj || !Array.isArray(obj.groups)) return null;
   const used = new Set();
   const groups = [];
@@ -678,6 +685,19 @@ async function runAi(env, messages, opts) {
   fail(502, "ai_failed");
 }
 
+/** Count a request to the AI, which stops at the limits, and → how many are left for this survey today. It is counted first,
+ *  so that two quick clicks cannot both slip under the limits. */
+async function countAi(env, sid, now) {
+  const day = today(now), most = limitOf(env, "AI_PER_SURVEY", AI_PER_SURVEY);
+  const n = await env.DB
+    .prepare("INSERT INTO ai_uses (day, sid, n) VALUES (?, ?, 1) ON CONFLICT(day, sid) DO UPDATE SET n = n + 1 RETURNING n")
+    .bind(day, sid).first("n");
+  if (n > most) fail(429, "ai_limit", { per: "survey" });
+  const all = await env.DB.prepare("SELECT COALESCE(SUM(n), 0) AS t FROM ai_uses WHERE day = ?").bind(day).first("t");
+  if (all > limitOf(env, "AI_PER_DAY", AI_PER_DAY)) fail(429, "ai_limit", { per: "day" });
+  return Math.max(0, most - n);
+}
+
 async function summarize(sid, body, env) {
   const now = Date.now();
   const s = await loadOwned(env, sid, body, now);
@@ -699,15 +719,7 @@ async function summarize(sid, body, env) {
   }
   if (!texts.length) BAD();
 
-  // Count first, so that two quick clicks cannot both slip under the limits.
-  const day = today(now);
-  const n = await env.DB
-    .prepare("INSERT INTO ai_uses (day, sid, n) VALUES (?, ?, 1) ON CONFLICT(day, sid) DO UPDATE SET n = n + 1 RETURNING n")
-    .bind(day, sid).first("n");
-  if (n > limitOf(env, "AI_PER_SURVEY", AI_PER_SURVEY)) fail(429, "ai_limit", { per: "survey" });
-  const all = await env.DB.prepare("SELECT COALESCE(SUM(n), 0) AS t FROM ai_uses WHERE day = ?").bind(day).first("t");
-  if (all > limitOf(env, "AI_PER_DAY", AI_PER_DAY)) fail(429, "ai_limit", { per: "day" });
-
+  const left = await countAi(env, sid, now);
   const lang = body.lang === "en" ? "en" : "ja";
   const messages = aiPrompt(task, lang, q.title, texts);
   const opts = task === "groups"
@@ -715,7 +727,6 @@ async function summarize(sid, body, env) {
     : { max_tokens: 700, temperature: 0.3 };
   const { model, res } = await runAi(env, messages, opts);
   const out = aiText(res);
-  const left = Math.max(0, limitOf(env, "AI_PER_SURVEY", AI_PER_SURVEY) - n);
   if (task === "summary") {
     const text = typeof out === "string" ? out.slice(0, 2000) : "";
     if (!text) fail(502, "ai_failed");
@@ -724,4 +735,21 @@ async function summarize(sid, body, env) {
   const groups = readGroups(out, texts.length);
   if (!groups) fail(502, "ai_failed");
   return ok({ task, groups, model, count: texts.length, left });
+}
+
+/** What was played in each question, from the teacher's notes: proposals, which the teacher checks on the results page. The model
+ *  gets the notes and the questions, never an answer of a student; neither the notes nor the reply is kept. */
+async function stimuli(sid, body, env) {
+  const now = Date.now();
+  const s = await loadOwned(env, sid, body, now);
+  if (s.exp !== SURVEY) BAD();
+  if (!env.AI || typeof env.AI.run !== "function") fail(501, "no_ai");
+  const memo = cleanMemo(body.memo);
+  if (!memo) BAD();
+  const { form } = await loadSurvey(env, sid);
+  const left = await countAi(env, sid, now);
+  const { model, res } = await runAi(env, aiMessages(form, memo, body.lang === "en" ? "en" : "ja"), { max_tokens: 3000, temperature: 0.1, response_format: REPLY });
+  const read = readReply(form, aiJson(aiText(res)), { memo });
+  if (!read) fail(502, "ai_failed");
+  return ok({ items: read.items, unknown: read.unknown, model, left });
 }

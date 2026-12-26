@@ -98,6 +98,8 @@ export const api = {
   view: (sid, since = 0) => request("GET", `/v1/sessions/${sid}/view?since=${Math.max(0, Math.floor(since) || 0)}`),
   publish: (sid, key, patch) => request("POST", `/v1/sessions/${sid}/publish`, { key, ...patch }),
   summarize: (sid, key, qid, task, texts, lang) => request("POST", `/v1/sessions/${sid}/summarize`, { key, qid, task, texts, lang }, { timeout: 60000 }),
+  // どんな音だったか: from the teacher's notes to each question, by the same AI (js/survey/stimulus.js); no answers go along
+  stimuli: (sid, key, memo, lang) => request("POST", `/v1/sessions/${sid}/stimuli`, { key, memo, lang }, { timeout: 60000 }),
   submit: (sid, device, value, opt) => request("POST", `/v1/sessions/${sid}/submit`, { device, value }, opt),
   // form: a survey's questions too (otherwise only with since 0)
   results: (sid, key, since = 0, form = false) => request("POST", `/v1/sessions/${sid}/results`, form ? { key, since, form } : { key, since }),

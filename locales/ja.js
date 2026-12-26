@@ -405,7 +405,7 @@ export default {
   "privacy.services.1": "ページは GitHub Pages で配信しています。アクセス時の記録の扱いは、GitHub のプライバシーポリシーによります。",
   "privacy.services.2": "集計サーバーは Cloudflare Workers と D1 で動いています。通信の処理（不正アクセス対策など）の扱いは、Cloudflare のプライバシーポリシーによります。",
   "privacy.services.3": "サーバーを使わない使い方（集めた結果を貼り付けてグラフ化）では、データはブラウザの外に送られません。",
-  "privacy.services.4": "アンケートの集計画面で教員が［AIで要約］または［AIで分類］を押したときだけ、その質問の記述式の回答（最大300件）を Cloudflare Workers AI に送って処理します。Cloudflare は、Workers AI で処理した内容を AI の学習に使用せず、処理に必要な間だけ保持するとしています。",
+  "privacy.services.4": "アンケートの集計画面で教員が［AIで要約］または［AIで分類］を押したときだけ、その質問の記述式の回答（最大300件）を Cloudflare Workers AI に送って処理します。音の説明を入れるための［AIで割り当てる］で送るのは、教員が入力したメモとアンケートの設問だけで、学生の回答は送りません。Cloudflare は、Workers AI で処理した内容を AI の学習に使用せず、処理に必要な間だけ保持するとしています。",
   "privacy.h.contact": "問い合わせ",
   "privacy.contact.by": "このサイトの運営者は{name}です。",
   "privacy.contact.ask": "問い合わせ先：",

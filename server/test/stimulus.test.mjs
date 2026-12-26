@@ -1,6 +1,7 @@
 // Tests for 「どんな音だったか」, what was played, which a teacher notes for the figures of the results (`stimulus` on a
 // question and on a row of a grid): the format (js/survey/form.js), and above all that it never reaches the students,
-// by the server against real SQLite and by the trial server (js/demo-server.js).
+// by the server against real SQLite and by the trial server (js/demo-server.js); and from a teacher's notes to every
+// question at once, with an AI or without (js/survey/stimulus.js).
 // Run from the repository root:  npm test
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +12,9 @@ import {
   cleanForm, checkAnswers, studentForm, previewForm, answerKey, shapeChange, questions, openSection, cleanStimulus, LIMITS, TYPES, BLOCKS,
 } from "../../js/survey/form.js";
 import { aggregate, studentView } from "../../js/survey/aggregate.js";
+import { MEMO_MAX, REPLY, aiMessages, askText, cleanMemo, draftFrom, isAsk, readReply, targetsOf } from "../../js/survey/stimulus.js";
+import { extractJson } from "../../survey/lenient.js";
+import * as sound from "./fixtures/sound-class.mjs";
 
 ensureWebCrypto();
 const SCHEMA = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
@@ -170,3 +174,173 @@ for (const [name, call] of [["server", onWorker], ["trial server", onDemo]]) {
     assert.deepEqual(mine.json.form, corrected);
   });
 }
+
+// ---------------------------------------------------------------- from a teacher's notes to every question
+
+const MEMO = "① 1番 水を注ぐ、2番 缶を開ける、3番 ガラスが割れる、4番 鳥のさえずり\n② 5番 教会の鐘、6番 足音、7番 ニワトリ、8番 時計（②は8チャンネルの雑音駆動音声）";
+const short = r => r && Object.fromEntries(r.items.map(i => [i.id, [i.stimulus, ...i.answer]]));
+
+test("what can have a note: every question and every row, with its section, its heading and the choices that can be right", () => {
+  const all = targetsOf(sound.FORM), at = id => all.find(x => x.id === id);
+  assert.deepEqual(all.map(x => x.id), ["g1", "g1.r0", "g1.r1", "g1.r2", "g1.r3", "a1", "a2", "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"]);
+  assert.deepEqual([at("e5").no, at("e5").title, at("e5").head, at("e5").sec.title, at("e5").opts.length], [8, "② 5番", "②（雑音駆動音声）", "環境音クイズ", 9]);
+  assert.deepEqual([at("g1.r2").no, at("g1.r2").row, at("g1.r2").names, at("g1.r2").opts], [1, "3番", ["雑音なし・途切れあり"], []], "a row, also by its name in the results");
+  assert.deepEqual([at("a1").many, at("a2").opts], [false, []]);
+  // a quiz has its answers; what the questionnaire says already is known
+  const quiz = targetsOf(FORM), q = id => quiz.find(x => x.id === id);
+  assert.deepEqual([q("a1").known, q("a3").known, q("a3").many, q("a4").known, q("a1").said], [["o0"], ["o0", "o1"], true, [], FORM.items.find(it => it.id === "a1").stimulus]);
+  assert.deepEqual(targetsOf({ ...FORM, quiz: { on: false } }).find(x => x.id === "a1").known, []);
+});
+
+test("the request has the questions as they stand on the page, the notes and the rules; no answers, and nothing twice", () => {
+  for (const lang of ["ja", "en"]) {
+    const [system, user] = aiMessages(sound.FORM, MEMO, lang), copied = askText(sound.FORM, MEMO, lang);
+    assert.deepEqual([system.role, user.role], ["system", "user"]);
+    for (const s of ["Q1", "Q11", "② 8番", "②（雑音駆動音声）", "環境音クイズ", "雑音なし・途切れあり", ...MEMO.split("\n")]) for (const text of [user.content, copied]) assert.ok(text.includes(s), `${lang}: ${s}`);
+    assert.equal(user.content.split("ニワトリ").length - 1, 2, "in the notes, and once in the choices that eight questions share");
+    for (const text of [user.content, copied]) { assert.ok(text.includes('"stimuli"') && text.includes('"answer"')); assert.ok(!/undefined|\[object|NaN/.test(text)); }
+    assert.ok(copied.includes("```json"), "a code block can be copied at one press in the usual chats");
+    assert.equal(/[\u3040-\u30ff]/.test(system.content), lang === "ja");
+  }
+  // the names of the fields that it asks for are those of the form of the reply
+  assert.deepEqual(REPLY.json_schema.properties.stimuli.items.required, ["q", "row", "stimulus", "answer"]);
+  assert.match(askText(sound.FORM, "", "ja"), /ここにメモを書いてください/, "copied without notes, it says where they go");
+  // it has an example in the form of a reply: pasted back in place of the reply, it is known
+  for (const lang of ["ja", "en"]) {
+    const text = askText(sound.FORM, MEMO, lang);
+    assert.ok(extractJson(text.match(/```json\n([\s\S]*)\n```/)[1]).stimuli.length === 2 && isAsk(text) && isAsk(text.replace(/\n/g, "\r\n")));
+  }
+  assert.ok(!isAsk('```json\n{ "stimuli": [] }\n```') && !isAsk(""));
+  assert.equal([...cleanMemo("あ".repeat(MEMO_MAX + 50))].length, MEMO_MAX);
+});
+
+test("a reply is put into its places: numbers, titles, rows, choices, however they are written", () => {
+  const read = (v, memo = MEMO) => readReply(sound.FORM, v, { memo });
+  const usual = read(extractJson('はい、次のとおりです。\n```json\n{ "stimuli": [{ "q": "Q4", "row": "", "stimulus": "水を注ぐ音", "answer": "水を注ぐ" }, { "q": "Q8", "row": "", "stimulus": "教会の鐘（雑音駆動音声、8チャンネル）", "answer": "教会の鐘" }, { "q": "Q1", "row": "1番", "stimulus": "ピーという音（雑音なし）", "answer": "" }, { "q": "Q12", "row": "", "stimulus": "犬", "answer": "" }] }\n```\nご確認ください。'));
+  assert.deepEqual(short(usual), { "g1.r0": ["ピーという音（雑音なし）"], e1: ["水を注ぐ音", "o7"], e5: ["教会の鐘（雑音駆動音声、8チャンネル）", "o2"] }, "in the order of the questionnaire");
+  assert.deepEqual(usual.unknown, ["Q12"], "a question that is not here is named, and left out");
+  assert.deepEqual(short(read([{ question: 5, sound: "缶を開ける音", correct: "缶を開ける音" }, { 設問: "① 3番", 説明: "ガラスが割れる音", 正解: "ガラス" }, { id: "e6", stimulus: "足音", answer: "o0" }])),
+    { e2: ["缶を開ける音", "o3"], e3: ["ガラスが割れる音", "o1"], e6: ["足音", "o0"] }, "other names for the fields, titles and ids");
+  assert.deepEqual(short(read({ Q4: "水を注ぐ音", Q5: { stimulus: "缶を開ける音", answer: "缶を開ける" } })), { e1: ["水を注ぐ音"], e2: ["缶を開ける音", "o3"] }, "a map");
+  assert.deepEqual(short(read([{ q: "Q1", stimulus: { "1番": "そのまま", "雑音あり・途切れなし": "雑音を重ねた音" } }])), { "g1.r0": ["そのまま"], "g1.r3": ["雑音を重ねた音"] }, "rows at once, also by their names in the results");
+  assert.deepEqual(short(read([{ q: "Q1", stimulus: ["一", "二", "三", "四", "五"] }])), { "g1.r0": ["一"], "g1.r1": ["二"], "g1.r2": ["三"], "g1.r3": ["四"] });
+  assert.deepEqual(short(read([{ q: "Q1", row: "9番", stimulus: "？" }])), {});
+  // the first text for a question counts, and an answer said later is added to it
+  assert.deepEqual(short(read([{ q: "Q4", stimulus: "水を注ぐ音" }, { q: "Q4", stimulus: "別の音", answer: "水を注ぐ" }])), { e1: ["水を注ぐ音", "o7"] });
+  for (const none of [null, "x", 5, { hello: 1 }]) assert.equal(read(none), null);
+  assert.deepEqual(read({ stimuli: [] }), { items: [], unknown: [] });
+});
+
+test("an answer is only what the choices have; “I don't know” is never one, and a quiz keeps its own", () => {
+  const answer = (q, a) => readReply(sound.FORM, [{ q, stimulus: "音", answer: a }]).items[0].answer;
+  assert.deepEqual(answer("Q4", "水を注ぐ"), ["o7"]);
+  assert.deepEqual(answer("Q4", "「水を注ぐ」音"), ["o7"]);
+  assert.deepEqual(answer("Q4", "鐘"), ["o2"], "a part of one choice only");
+  for (const a of ["わからない", "I don't know", "", null, "カナリア", "足音か時計", 7, {}]) assert.deepEqual(answer("Q4", a), [], String(a));
+  assert.deepEqual(answer("Q2", "B"), ["o1"]);
+  assert.deepEqual(answer("Q3", "天気"), [], "an answer in words has no choices");
+  const several = cleanForm({ title: "", items: [{ id: "c", type: "checkbox", title: "手がかり", options: opt("ITD", "ILD", "スペクトル") }] });
+  assert.deepEqual(readReply(several, [{ q: "Q1", stimulus: "雑音", answer: "ITD、ILD" }]).items[0].answer, ["o0", "o1"]);
+  assert.deepEqual(readReply(several, [{ q: "Q1", stimulus: "雑音", answer: ["ILD", "ITD"] }]).items[0].answer, ["o1", "o0"]);
+  assert.deepEqual(readReply(FORM, [{ q: "Q1", stimulus: "音", answer: "鳥のさえずり" }]).items[0].answer, [], "the quiz knows its own answer");
+  const both = cleanForm({ title: "", items: [{ id: "c", type: "checkbox", title: "楽器", options: opt("ピアノ", "電子ピアノ", "フルート", "わからない") }] });
+  const inText = a => readReply(both, [{ q: 1, answer: a }]).items.flatMap(i => i.answer);
+  assert.deepEqual([inText("電子ピアノとフルートの重奏"), inText("ピアノとフルート"), inText("ギター")], [["o1", "o2"], ["o0", "o2"], []], "all that are named, but not one that is only part of another");
+  assert.deepEqual(draftFrom(both, "問1 ピアノとフルートの重奏")[0].answer, ["o0", "o2"]);
+});
+
+test("what a reply says beyond the notes is pointed out", () => {
+  const fresh = (stimulus, memo = MEMO, q = "Q6") => readReply(sound.FORM, [{ q, stimulus }], { memo }).items[0].fresh;
+  assert.deepEqual(fresh("ガラスが割れる音"), []);
+  assert.deepEqual(fresh("ガラスのコップが割れる音"), ["コップ"]);
+  assert.deepEqual(fresh("教会の鐘の音（8チャンネル雑音駆動音声）", MEMO, "Q8"), [], "said in other words, but nothing new");
+  assert.deepEqual(fresh("教会の鐘（16チャンネル）", MEMO, "Q8"), ["16"]);
+  assert.deepEqual(readReply(sound.FORM, [{ q: "Q6", stimulus: "コップ" }]).items[0].fresh, [], "without notes there is nothing to compare with");
+});
+
+test("numbered notes give a first draft without an AI; where a number is not clear, nothing", () => {
+  const draft = memo => Object.fromEntries(draftFrom(sound.FORM, memo).map(i => [i.id, [i.stimulus, ...i.answer]]));
+  const all = draft(MEMO);
+  assert.deepEqual(Object.keys(all), ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"]);
+  assert.deepEqual(all.e1, ["水を注ぐ", "o7"]);
+  assert.deepEqual(all.e5, ["教会の鐘（8チャンネルの雑音駆動音声）", "o2"], "a remark on a group goes to each of its questions");
+  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([id, [, o]]) => [id, o])), sound.RIGHT);
+  // the example of the plan: the grid has a 1番 too, but the choices say which one is meant
+  assert.deepEqual(draft("1番 水を注ぐ、2番 缶を開ける… ②5番 教会の鐘（雑音駆動）"), { e1: ["水を注ぐ", "o7"], e2: ["缶を開ける", "o3"], e5: ["教会の鐘（雑音駆動）", "o2"] });
+  assert.deepEqual(draft("環境音クイズ\n1. 水を注ぐ音\n2) 缶を開ける\n（3） ガラスが割れる\n４． 鳥のさえずり"), { e1: ["水を注ぐ音", "o7"], e2: ["缶を開ける", "o3"], e3: ["ガラスが割れる", "o1"], e4: ["鳥のさえずり", "o5"] });
+  assert.deepEqual(draft("まず聴いてみる：1番 雑音なし・途切れなし、2番 雑音あり"), { "g1.r0": ["雑音なし・途切れなし"], "g1.r1": ["雑音あり"] }, "the name of a section says where the numbers belong");
+  assert.deepEqual(draft("Q4 水を注ぐ\n問5：缶を開ける"), { e1: ["水を注ぐ", "o7"], e2: ["缶を開ける", "o3"] });
+  assert.deepEqual(draft("5番\n教会の鐘\n6番\n「足音」"), { e5: ["教会の鐘", "o2"], e6: ["足音", "o0"] }, "the text on the next line");
+  assert.deepEqual(draft("7番はニワトリ、8番は 時計"), { e7: ["ニワトリ", "o6"], e8: ["時計", "o4"] });
+  assert.deepEqual(draft("1番 はと"), {}, "two questions have this number, and nothing says which");
+  assert.deepEqual(draft("今日は水の音や鐘の音を流しました"), {});
+  assert.deepEqual(draftFrom(sound.FORM, ""), []);
+  for (const i of draftFrom(sound.FORM, MEMO)) assert.deepEqual(Object.keys(i), ["id", "stimulus", "answer", "fresh"], "of the same shape as the proposals of an AI");
+});
+
+// ---------------------------------------------------------------- the same by the AI of the server
+
+const aiOf = reply => ({ calls: [], async run(model, input) { this.calls.push({ model, input }); return typeof reply === "function" ? reply(model) : reply; } });
+const REPLIED = { response: { stimuli: [{ q: "Q4", row: "", stimulus: "水を注ぐ音", answer: "水を注ぐ" }, { q: "Q6", row: "", stimulus: "ガラスのコップが割れる音", answer: "ガラスが割れる" }, { q: "Q40", row: "", stimulus: "犬", answer: "" }] } };
+
+test("server: the notes go to the AI with the questions, never with an answer of a student, and are not kept", async () => {
+  const ai = aiOf(REPLIED), env = await makeEnv({ AI: ai });
+  const { sid, key } = (await onWorker(env, "POST", "/sessions", { exp: "survey", form: sound.FORM, config: { lang: "ja" } })).json;
+  const sent = await onWorker(env, "POST", `/sessions/${sid}/submit`, { device: "device-0001", value: checkAnswers(sound.FORM, { ...sound.ROWS[0].answers, a2: "学生だけが書いたこと" }).value });
+  assert.equal(sent.status, 200, sent.text);
+  const r = await onWorker(env, "POST", `/sessions/${sid}/stimuli`, { key, memo: MEMO, lang: "ja" });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json.items, [{ id: "e1", stimulus: "水を注ぐ音", answer: ["o7"], fresh: [] }, { id: "e3", stimulus: "ガラスのコップが割れる音", answer: ["o1"], fresh: ["コップ"] }]);
+  assert.equal(r.json.left, 19);
+  const asked = JSON.stringify(ai.calls[0].input);
+  assert.ok(asked.includes("② 8番") && asked.includes("8チャンネルの雑音駆動音声"));
+  assert.ok(!asked.includes("学生だけが書いたこと"));
+  assert.deepEqual(ai.calls[0].input.response_format, REPLY);
+  // nothing of the notes is in the database, nor of the reply; the questionnaire is as it was
+  for (const { name } of (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()).results) {
+    const all = JSON.stringify((await env.DB.prepare(`SELECT * FROM "${name}"`).all()).results);
+    for (const word of ["8チャンネル", "水を注ぐ音", "コップ"]) assert.ok(!all.includes(word), `${name}: ${word}`);
+  }
+  assert.deepEqual((await onWorker(env, "POST", `/sessions/${sid}/results`, { key, since: 0 })).json.form, sound.FORM);
+});
+
+test("server: only with the key, only with notes, and within the limits that the summaries share", async () => {
+  const none = await makeEnv(), made = async env => (await onWorker(env, "POST", "/sessions", { exp: "survey", form: sound.FORM })).json;
+  const plain = await made(none);
+  let r = await onWorker(none, "POST", `/sessions/${plain.sid}/stimuli`, { key: plain.key, memo: MEMO });
+  assert.deepEqual([r.status, r.json.error], [501, "no_ai"]);
+
+  const ai = aiOf(REPLIED), env = await makeEnv({ AI: ai, AI_PER_SURVEY: "2" }), s = await made(env), ask = more => onWorker(env, "POST", `/sessions/${s.sid}/stimuli`, { key: s.key, memo: MEMO, ...more });
+  assert.equal((await ask({ key: "x".repeat(22) })).status, 403);
+  for (const memo of ["", "  \n ", null, 5, ["1番"]]) assert.equal((await ask({ memo })).status, 400, String(memo));
+  assert.equal((await onWorker(env, "GET", `/sessions/${s.sid}/stimuli`)).status, 404);
+  assert.equal(ai.calls.length, 0);
+  const long = await ask({ memo: "あ".repeat(MEMO_MAX) });
+  assert.equal(long.status, 200, long.text);
+  assert.equal((await ask({ memo: "あ".repeat(MEMO_MAX * 2) })).status, 413);
+  assert.equal((await onWorker(env, "POST", `/sessions/${s.sid}/summarize`, { key: s.key, qid: "a2", task: "summary", texts: ["a"] })).status, 502, "the summary counts too (this model gave no text)");
+  r = await ask();
+  assert.deepEqual([r.status, r.json.error, r.json.per], [429, "ai_limit", "survey"]);
+  // a pack or an experiment has no questions of this kind
+  const exp = (await onWorker(env, "POST", "/sessions", { exp: "streaming" })).json;
+  assert.equal((await onWorker(env, "POST", `/sessions/${exp.sid}/stimuli`, { key: exp.key, memo: MEMO })).status, 400);
+});
+
+test("server: text around the JSON is no harm, and a reply that cannot be used is said to be one", async () => {
+  const run = async reply => {
+    const env = await makeEnv({ AI: aiOf(reply) }), { sid, key } = (await onWorker(env, "POST", "/sessions", { exp: "survey", form: sound.FORM })).json;
+    return onWorker(env, "POST", `/sessions/${sid}/stimuli`, { key, memo: MEMO, lang: "en" });
+  };
+  const text = await run({ response: 'Here it is:\n{"stimuli":[{"q":"Q4","row":"","stimulus":"water","answer":""}]}\nDone.' });
+  assert.deepEqual(text.json.items, [{ id: "e1", stimulus: "water", answer: [], fresh: ["water"] }]);
+  for (const bad of [{ response: "分かりません" }, { response: '{"stimuli":' }, { response: { groups: [] } }]) { const r = await run(bad); assert.deepEqual([r.status, r.json.error], [502, "ai_failed"], JSON.stringify(bad)); }
+});
+
+test("trial server: the numbers in the notes, without an AI", async () => {
+  const env = null, { sid, key } = (await onDemo(env, "POST", "/sessions", { exp: "survey", form: sound.FORM })).json;
+  const r = await onDemo(env, "POST", `/sessions/${sid}/stimuli`, { key, memo: MEMO });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json.items, draftFrom(sound.FORM, MEMO));
+  assert.equal((await onDemo(env, "POST", `/sessions/${sid}/stimuli`, { key, memo: " " })).status, 400);
+  assert.equal((await onDemo(env, "POST", `/sessions/${sid}/stimuli`, { key: "x".repeat(22), memo: MEMO })).status, 403);
+});
