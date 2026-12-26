@@ -48,6 +48,10 @@ the result shows next to each commit. Deploying the Worker needs Node 22.12+ (`s
   Japanese and English: change the guide with the code, and add tests to `server/test/agent.test.mjs`. To change
   the survey a teacher is editing, an agent uses `getDraft` → `update` (with `rev`); `load` replaces it with
   another survey.
+- **What a browser keeps:** everything of a teacher is stored by way of `js/device.js` (`store` in `js/util.js` does it),
+  so that nothing of it stays on a shared computer; its keys are in the pattern there. What should be the same on the
+  teacher's other devices also needs a kind of item in `js/sync-store.js` and `js/sync-merge.js`; what students wrote
+  is never shared. New keys go into the table of `privacy.html`.
 - **Commits:** one topic each. Subject in snake_case (`added_…`, `fixed_…`); the body, in English, says what changed
   and why, and ends with "Test:" (what was run or checked).
 
@@ -56,6 +60,9 @@ the result shows next to each commit. Deploying the Worker needs Node 22.12+ (`s
 - Students' names are not collected, and results are deleted after 30 days (`privacy.html`).
 - The teacher's management link (`share.html#s=…&k=…`) holds a key. Never print it in logs, tests, issues or
   commits; it goes to the teacher only.
+- A teacher code (教員コード, `teacher.html`) opens everything of that teacher: treat it like a management link. The
+  server never gets the code, the key made from it for the encryption, or a readable word of the list
+  (`js/teacher-code.js`; `tests/e2e/teacher-code.spec.mjs` checks it).
 - Handing out (`distribute`, `survey-cli.mjs --publish`) makes real sessions on the public server: only when a
   teacher has explicitly asked for it.
 - Secrets (`.dev.vars`, Cloudflare tokens) never go into the repository.

@@ -212,6 +212,7 @@ pre.notice { margin: 0.4rem 0 0; white-space: pre-wrap; word-break: keep-all; ov
   .tbl.keys { table-layout: fixed; }
   .tbl.keys th:first-child { width: 33%; }
   .tbl.keys th:nth-child(2) { width: 4.7rem; }
+  :lang(ja) .tbl.keys th:nth-child(2) { width: 3.4rem; }
   .tbl.keys :is(td, th) { padding: 0.45rem 0.5rem; }
   .tbl.keys td.mono { min-width: 0; }
 }
