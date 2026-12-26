@@ -5,7 +5,10 @@
    Light is the default on every device, because it reads best on classroom projectors and in bright rooms;
    the moon button in the header switches to dark (js/theme.js keeps the choice in this browser).
    Areas are told apart by the step from --bg to --paper and a faint shadow; --hair is the barely-there edge
-   of cards, --line the clearer edge of inputs and tables. */
+   of cards, --line the clearer edge of inputs and tables.
+   Navy, orange, blue and red come in two: --navy is for words, links, edges and the marks of a chart, --navy-fill for what is
+   filled and has words on it (the main button, a chosen chip), always with --on-navy. In light the two are the same;
+   on a dark ground words need a bright blue, and the white words of a button a deep one (server/test/colours.test.mjs). */
 :root {
   --bg: #EEF2F7;
   --paper: #FFFFFF;
@@ -21,18 +24,29 @@
   --soft: #EDF1F6;
   --navy: #1E3A8A;
   --navy-hover: #172E6E;
+  --navy-fill: #1E3A8A;
+  --navy-fill-hover: #172E6E;
   --on-navy: #FFFFFF;
   --navy-soft: #E6ECFA;
   --navy-soft-hover: #D5DFF7;
   --accent: #E04B0B;
+  --accent-fill: #E04B0B;
+  --on-accent: #FFFFFF;
   --accent-soft: #FCE6DB;
   --blue: #0070C0;
+  --blue-fill: #0070C0;
+  --on-blue: #FFFFFF;
+  /* the chosen one of a row of tabs, raised on its track */
+  --tab: #FFFFFF;
+  --on-tab: #1E3A8A;
   --dot: #94A3B8;
-  --ok: #15803D;
+  --ok: #147C3B;
   --ok-soft: #E3F4E8;
   --warn: #A15C07;
   --warn-soft: #FCF1DC;
   --err: #B91C1C;
+  --err-fill: #B91C1C;
+  --on-err: #FFFFFF;
   --err-soft: #FBE4E4;
   --focus: #DD6B20;
   --chart-bg: #FBFCFE;
@@ -72,18 +86,28 @@
   --soft: #242E3C;
   --navy: #A9BEFF;
   --navy-hover: #C4D2FF;
-  --on-navy: #0E1420;
+  --navy-fill: #2D52B8;
+  --navy-fill-hover: #3B63CF;
+  --on-navy: #FFFFFF;
   --navy-soft: rgba(169, 190, 255, 0.13);
   --navy-soft-hover: rgba(169, 190, 255, 0.22);
   --accent: #FF7A45;
+  --accent-fill: #C8430A;
+  --on-accent: #FFFFFF;
   --accent-soft: #3A2218;
   --blue: #55AEEA;
+  --blue-fill: #0070C0;
+  --on-blue: #FFFFFF;
+  --tab: #2D52B8;
+  --on-tab: #FFFFFF;
   --dot: #7B889C;
   --ok: #5BD68A;
   --ok-soft: #173225;
   --warn: #F2B354;
   --warn-soft: #3A2C14;
   --err: #FF8A8A;
+  --err-fill: #B91C1C;
+  --on-err: #FFFFFF;
   --err-soft: #3B1C1C;
   --focus: #FF9A57;
   --chart-bg: #141B25;

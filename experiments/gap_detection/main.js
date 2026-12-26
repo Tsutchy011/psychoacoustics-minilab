@@ -278,7 +278,7 @@ function paintConds() {
 
 // ---- step 3 ----
 const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-const okColor = () => getComputedStyle(document.documentElement).getPropertyValue("--ok").trim() || "#15803D";
+const okColor = () => getComputedStyle(document.documentElement).getPropertyValue("--ok").trim() || "#147C3B";
 // The gap on each trial (log scale): ● correct, ○ wrong, boxed = reversal; dashed line = threshold.
 function paintPlot() {
   const pal = palette(), ok = okColor();

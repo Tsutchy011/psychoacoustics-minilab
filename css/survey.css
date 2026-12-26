@@ -64,5 +64,4 @@
 :root[data-theme="dark"] .sv-grid td { background: color-mix(in srgb, var(--navy) calc(var(--p, 0) * 35%), var(--soft)); }
 .sv-grid td.right { outline: 2px solid var(--ok); outline-offset: -2px; }
 .sv-grid td.mine { box-shadow: inset 0 0 0 2px var(--accent); }
-.sv-grid .sv-pct { color: var(--muted); }
 .sv-grid .sr-only-text { color: transparent; }

@@ -69,7 +69,8 @@ ul, ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; 
   padding: 0.25rem 0.8rem; min-height: calc(2rem - 4px); cursor: pointer;
 }
 @media (hover: hover) { .seg button:hover { color: var(--ink); } }
-.seg button[aria-pressed="true"] { background: var(--paper); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
+.seg button[aria-pressed="true"] { background: var(--tab); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
+:root[data-theme="dark"] .seg button[aria-pressed="true"] { color: var(--on-tab); }
 
 /* Round icon button (light / dark) */
 .icon-btn {
@@ -94,17 +95,17 @@ a, button, label, summary, select, input, textarea, [role="button"] { touch-acti
   text-align: center; text-wrap: balance;
 }
 @media (hover: hover) { .btn:hover { border-color: var(--navy); color: var(--ink); } }
-.btn.primary { background: var(--navy); border-color: var(--navy); color: var(--on-navy); font-weight: 700; }
-@media (hover: hover) { .btn.primary:hover { background: var(--navy-hover); border-color: var(--navy-hover); color: var(--on-navy); } }
+.btn.primary { background: var(--navy-fill); border-color: var(--navy-fill); color: var(--on-navy); font-weight: 700; }
+@media (hover: hover) { .btn.primary:hover { background: var(--navy-fill-hover); border-color: var(--navy-fill-hover); color: var(--on-navy); } }
 .btn.big { min-height: 3.25rem; padding: 0.6rem 1.4rem; font-size: var(--step-1); }
 .btn.quiet { border-color: transparent; background: transparent; color: var(--navy); padding-inline: 0.4rem; text-decoration: underline; text-underline-offset: 0.2em; }
 @media (hover: hover) { .btn.quiet:hover { border-color: transparent; color: var(--navy-hover); } }
 .btn.danger { color: var(--err); border-color: var(--err); }
-.btn.danger.solid { background: var(--err); color: var(--paper); }
+.btn.danger.solid { border-color: var(--err-fill); background: var(--err-fill); color: var(--on-err); }
 .btn:active { border-color: var(--navy); background: var(--navy-soft); }
 .btn:is(.primary, .danger.solid):active { filter: brightness(0.88); }
-.btn.primary:active { border-color: var(--navy); background: var(--navy); }
-.btn.danger.solid:active { border-color: var(--err); background: var(--err); }
+.btn.primary:active { border-color: var(--navy-fill); background: var(--navy-fill); }
+.btn.danger.solid:active { border-color: var(--err-fill); background: var(--err-fill); }
 .btn.quiet:active { border-color: transparent; }
 .btn:is(.pill, .tint):active { background: var(--navy-soft-hover); color: var(--navy); }
 .btn.soft:active { background: var(--pill-hover); }
@@ -116,7 +117,7 @@ a, button, label, summary, select, input, textarea, [role="button"] { touch-acti
 @media (hover: hover) { .btn.pill:hover { border-color: transparent; background: var(--navy-soft-hover); color: var(--navy); } }
 /* Quiet buttons for lists of many items: a soft tint that fills in only under the pointer */
 .btn.tint { border-color: transparent; background: var(--navy-soft); color: var(--navy); font-weight: 700; }
-@media (hover: hover) { .btn.tint:hover { border-color: transparent; background: var(--navy); color: var(--on-navy); } }
+@media (hover: hover) { .btn.tint:hover { border-color: transparent; background: var(--navy-fill); color: var(--on-navy); } }
 .btn.soft { border-color: transparent; background: var(--pill); color: var(--ink); }
 @media (hover: hover) { .btn.soft:hover { border-color: transparent; background: var(--pill-hover); color: var(--ink); } }
 
@@ -253,8 +254,8 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: var(--step-0); fo
 .banner.sample p { margin: 0; }
 .banner.sample .btn.pill { background: var(--paper); }
 @media (hover: hover) { .banner.sample .btn.pill:hover { background: var(--navy-soft-hover); } }
-.banner.sample .btn.pill.solid { background: var(--navy); color: var(--on-navy); }
-@media (hover: hover) { .banner.sample .btn.pill.solid:hover { background: var(--navy-hover); color: var(--on-navy); } }
+.banner.sample .btn.pill.solid { background: var(--navy-fill); color: var(--on-navy); }
+@media (hover: hover) { .banner.sample .btn.pill.solid:hover { background: var(--navy-fill-hover); color: var(--on-navy); } }
 /* The way on, after a step has been sent */
 .lesson-next { display: flex; }
 .lesson-next.held { flex-direction: column; gap: 0.35rem; }

@@ -164,7 +164,7 @@ html.sve-modal-open { overflow: hidden; }
   background: transparent; color: var(--muted); font: inherit; font-size: var(--step-0); font-weight: 700; white-space: nowrap; cursor: pointer;
 }
 @media (hover: hover) { .sve-tabs [role="tab"]:hover { color: var(--ink); } }
-.sve-tabs [role="tab"][aria-selected="true"] { background: var(--paper); color: var(--navy); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14); }
+.sve-tabs [role="tab"][aria-selected="true"] { background: var(--tab); color: var(--on-tab); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14); }
 /* Undo and redo: at the left end of the tabs' line; on a phone in the dock, always at hand while writing */
 .sve-hist { display: inline-flex; align-items: center; gap: 0.1rem; }
 .sve-hist-top { grid-column: 1; justify-self: start; }
@@ -299,7 +299,7 @@ html.sve-modal-open { overflow: hidden; }
 }
 .sve-wait p { margin: 0; }
 .sve-wait-head { display: flex; align-items: center; gap: 0.5rem; }
-.pack-wait-mark { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--navy); flex: none; }
+.pack-wait-mark { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--navy-fill); flex: none; }
 .pack-wait-mark svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: var(--on-navy); stroke-width: 2.4; stroke-linecap: round; }
 .sve-flow .sve-inline { color: var(--muted); flex-wrap: nowrap; min-width: 0; max-width: 100%; }
 .sve-flow .sve-inline > span { flex: none; }
@@ -423,9 +423,9 @@ html.sve-modal-open { overflow: hidden; }
 }
 .sve-switch input::before {
   content: ""; position: absolute; top: 0.2rem; left: 0.2rem; width: 1.05rem; height: 1.05rem; border-radius: 50%;
-  background: var(--paper); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s;
+  background: var(--on-navy); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s;
 }
-.sve-switch input:checked { background: var(--navy); }
+.sve-switch input:checked { background: var(--navy-fill); }
 .sve-switch input:checked::before { transform: translateX(1.05rem); }
 @media (forced-colors: active) {
   .sve-switch input { border: 1px solid CanvasText; }
@@ -444,7 +444,7 @@ html.sve-modal-open { overflow: hidden; }
   border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; font-size: var(--step--1); line-height: 1.4;
 }
 @media (hover: hover) { .sve-seg button:hover { border-color: var(--navy); } }
-.sve-seg button[aria-pressed="true"] { border-color: var(--navy); background: var(--navy); color: var(--on-navy); font-weight: 700; }
+.sve-seg button[aria-pressed="true"] { border-color: var(--navy-fill); background: var(--navy-fill); color: var(--on-navy); font-weight: 700; }
 .sve-seg button[aria-pressed="true"]::before { content: "✓ "; }
 .sve-adv .field > span:first-child { font-size: var(--step-0); }
 .sve-adv input#optTitle { max-width: 26rem; }

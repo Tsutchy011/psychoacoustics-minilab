@@ -91,11 +91,11 @@
 .sv-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .sv-chip { display: inline-flex; align-items: stretch; border-radius: 999px; background: var(--navy-soft); color: var(--navy); }
 @media (hover: hover) { .sv-chip:hover { background: var(--navy-soft-hover); } }
-.sv-chip.on { background: var(--navy); color: var(--on-navy); }
+.sv-chip.on { background: var(--navy-fill); color: var(--on-navy); }
 .sv-chip button { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .sv-chip-w { display: inline-flex; align-items: baseline; gap: 0.4rem; min-height: 2rem; padding: 0.2rem 0.25rem 0.2rem 0.75rem; font-size: var(--step--1); border-radius: 999px 0 0 999px; }
 .sv-chip-w b { font-weight: 700; font-variant-numeric: tabular-nums; opacity: 0.8; }
-.sv-chip .sv-chip-x { padding: 0 0.6rem 0 0.35rem; font-size: var(--step-0); line-height: 1; opacity: 0.55; border-radius: 0 999px 999px 0; }
+.sv-chip .sv-chip-x { padding: 0 0.6rem 0 0.35rem; font-size: var(--step-0); line-height: 1; opacity: 0.8; border-radius: 0 999px 999px 0; }
 @media (hover: hover) { .sv-chip .sv-chip-x:hover { opacity: 1; } }
 @media (pointer: coarse) { .sv-chip-w { min-height: 2.5rem; } }
 
@@ -325,7 +325,7 @@ details.sv-fig-part > .sv-fig-in { padding: 0.35rem 0 0.5rem; }
 .sv-fig-cond { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .sv-fig-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .sv-fig-chips button { padding: 0.2rem 0.8rem; min-height: 2.1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font: inherit; font-size: var(--step--1); text-align: left; line-height: 1.45; cursor: pointer; }
-.sv-fig-chips button[aria-pressed="true"] { border-color: var(--navy); background: var(--navy); color: var(--on-navy); font-weight: 700; }
+.sv-fig-chips button[aria-pressed="true"] { border-color: var(--navy-fill); background: var(--navy-fill); color: var(--on-navy); font-weight: 700; }
 input.sv-fig-num { width: 6.5rem; }
 .sv-fig-range { gap: 0.4rem 0.6rem; }
 .sv-fig-items ol { display: flex; flex-direction: column; gap: 0.3rem; max-height: 17rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; overscroll-behavior: contain; }

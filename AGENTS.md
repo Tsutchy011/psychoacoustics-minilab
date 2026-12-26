@@ -44,6 +44,10 @@ the result shows next to each commit. Deploying the Worker needs Node 22.12+ (`s
   phone width.
 - **Pages:** every HTML page has the icon, `theme-color` and a title that ends in the name of the site (`site.page` in
   `locales/`, also where a script writes the title); `server/test/pages.test.mjs` checks it.
+- **Colours:** only those of `css/tokens.css`. What is filled and has words on it takes a pair made for it
+  (`--navy-fill` with `--on-navy`, `--accent-fill` with `--on-accent`); `--navy` and `--accent` are for words, lines
+  and marks. `server/test/colours.test.mjs` and `tests/e2e/colours.spec.mjs` check this, and that every word stands
+  out in light and in dark.
 - **No new runtime dependencies or build steps:** the pages are plain files that work as they are. Development
   tools (`devDependencies`) only where tests need them.
 - **Agent-facing UI:** buttons and fields say what they act on (`aria-label`) and carry `data-testid`; keep both

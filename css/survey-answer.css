@@ -119,7 +119,7 @@
 }
 /* .pre: chosen by the finger that is still on it; .off: what it takes the place of */
 .sva-q :is(input:checked, .pre input):is([type="radio"], [type="checkbox"]):not(.off *) { border-color: var(--navy); }
-.sva-q :is(input:checked, .pre input)[type="checkbox"]:not(.off *) { background: var(--navy); }
+.sva-q :is(input:checked, .pre input)[type="checkbox"]:not(.off *) { background: var(--navy-fill); }
 .sva-q :is(input:checked, .pre input):is([type="radio"], [type="checkbox"]):not(.off *)::before { visibility: visible; }
 .sva-q.invalid :is(input[type="radio"], input[type="checkbox"]) { border-color: var(--err); }
 @media (forced-colors: active) {
@@ -313,7 +313,7 @@
   min-width: 2.4rem; padding: 0.1rem 0.65rem; border: 1.5px solid var(--line); border-radius: 999px;
   background: var(--paper); text-align: center; font-weight: 700; transition: background-color 0.1s, color 0.1s;
 }
-.sva-tone-mark.on { border-color: var(--navy); background: var(--navy); color: var(--on-navy); }
+.sva-tone-mark.on { border-color: var(--navy-fill); background: var(--navy-fill); color: var(--on-navy); }
 .sva-arrow { color: var(--muted); }
 .sva-caution { padding: 0.4rem 0.75rem; border-left: 4px solid var(--warn); border-radius: 6px; background: var(--warn-soft); font-size: var(--step--1); line-height: 1.65; }
 .sva-heard .sva-caution { display: none; }   /* once a sound has been played in this visit */

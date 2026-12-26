@@ -17,7 +17,7 @@
 .ws-tabs, .ws-views { position: relative; display: grid; grid-template-columns: repeat(var(--n, 2), 1fr); padding: 3px; border-radius: 999px; background: var(--pill); }
 .ws-tabs::before, .ws-views::before {
   content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n, 2)); border-radius: 999px;
-  background: var(--paper); box-shadow: var(--shadow); transform: translateX(calc(100% * var(--i, 0))); transition: transform 0.28s var(--glide);
+  background: var(--tab); box-shadow: var(--shadow); transform: translateX(calc(100% * var(--i, 0))); transition: transform 0.28s var(--glide);
 }
 :is(.ws-tabs, .ws-views):not(:has([aria-current]))::before { opacity: 0; }
 .ws-tabs a, .ws-views > * {
@@ -26,7 +26,8 @@
   white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: color 0.15s;
 }
 @media (hover: hover) { :is(.ws-tabs a, .ws-views > *):hover { color: var(--ink); } }
-:is(.ws-tabs a, .ws-views > *):is([aria-current], :active) { color: var(--navy); }
+:is(.ws-tabs a, .ws-views > *):active { color: var(--navy); }
+:is(.ws-tabs a, .ws-views > *)[aria-current] { color: var(--on-tab); }
 .ws-views > [aria-disabled="true"] { color: var(--faint); font-weight: 500; cursor: not-allowed; }
 
 /* ---- one material (js/item-bar.js): where it stands, its name, and its three pages ---- */
@@ -41,6 +42,7 @@
 .one .badges .code { color: var(--ink); font-size: 1em; letter-spacing: 0.08em; }
 .ws-views { flex: none; grid-template-columns: repeat(var(--n, 3), minmax(7.6rem, 1fr)); }
 .ws-views .n { color: var(--accent); font-variant-numeric: tabular-nums; }
+.ws-views [aria-current] .n { color: inherit; }
 .ws-views .n:empty { display: none; }
 @media (min-width: 52rem) { .stick .one { position: sticky; top: 0; z-index: 20; margin-block: -0.5rem; padding-block: 0.5rem; background: var(--bg); } }
 
@@ -96,7 +98,7 @@
   -webkit-tap-highlight-color: transparent; transition: background-color 0.15s;
 }
 @media (hover: hover) { .ws-pills button:hover { background: var(--pill-hover); } .subj:hover:not([aria-pressed="true"]) { background: var(--pill); } }
-.ws-pills button[aria-pressed="true"] { background: var(--navy); color: var(--on-navy); font-weight: 700; }
+.ws-pills button[aria-pressed="true"] { background: var(--navy-fill); color: var(--on-navy); font-weight: 700; }
 .ws-pills button[aria-pressed="true"] .n { color: inherit; }
 
 /* one subject, and its weeks */
@@ -178,7 +180,7 @@
 .join-line { display: none; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.35rem 0.5rem 0.35rem 1rem; border: 1px solid var(--hair); border-radius: 999px; background: var(--paper); font-size: var(--step--1); }
 .steps3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; }
 .steps3 li { display: grid; grid-template-columns: auto 1fr; align-content: start; align-items: start; gap: 0 0.8rem; padding: 0.9rem 1.1rem; border-radius: var(--radius); background: var(--navy-soft); }
-.steps3 .no { grid-row: 1 / span 2; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--navy); color: var(--on-navy); font-weight: 700; }
+.steps3 .no { grid-row: 1 / span 2; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--navy-fill); color: var(--on-navy); font-weight: 700; }
 .steps3 b { font-size: var(--step-1); line-height: 1.6; }
 .steps3 .d { color: var(--muted); font-size: var(--step-0); line-height: 1.7; }
 .also { display: flex; flex-wrap: wrap; gap: 0 1rem; font-size: var(--step-0); }

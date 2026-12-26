@@ -61,7 +61,7 @@
   padding: 0.6rem 0.75rem; border: 1px dashed var(--navy); border-radius: var(--radius-sm); background: var(--navy-soft);
 }
 .pack-wait.open { border-color: var(--line); background: transparent; }
-.pack-wait-mark { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--navy); }
+.pack-wait-mark { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--navy-fill); }
 .pack-wait-mark svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: var(--on-navy); stroke-width: 2.4; stroke-linecap: round; }
 .pack-row.pack-end { border-style: dashed; background: transparent; }
 .pack-title-row { align-items: baseline; gap: 0.1rem 0.8rem; }
@@ -76,8 +76,8 @@
 .pack-paste-row { flex-wrap: nowrap; }
 .pack-paste-row input { flex: 1; min-width: 0; }
 .pack-row .tight-row { gap: 0.4rem; }
-.pack-questions.todo { background: var(--navy); color: var(--on-navy); }          /* the thing to do next */
-@media (hover: hover) { .pack-questions.todo:hover { background: var(--navy-hover); color: var(--on-navy); } }
+.pack-questions.todo { background: var(--navy-fill); color: var(--on-navy); }          /* the thing to do next */
+@media (hover: hover) { .pack-questions.todo:hover { background: var(--navy-fill-hover); color: var(--on-navy); } }
 .pack-name { width: 100%; }
 .pack-acts { gap: 0.25rem; flex-wrap: nowrap; }
 .pack-icon { width: 2rem; height: 2rem; }
@@ -109,7 +109,7 @@
 .gf-cap { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.55rem; align-items: start; }
 .gf-no {
   display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 999px;
-  background: var(--accent); color: var(--paper); font-size: var(--step--1); font-weight: 700;
+  background: var(--accent-fill); color: var(--on-accent); font-size: var(--step--1); font-weight: 700;
 }
 .gf-fig { flex: 1; background: var(--soft); border-radius: var(--radius-sm); padding: 0.8rem; font-size: var(--step--1); line-height: 1.4; }
 .gf-win { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
@@ -150,7 +150,7 @@
 /* The button that opens the next step while students wait for it */
 .pack-go { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; padding: 0.35rem 0 0.15rem; }
 @media (hover: hover) { .pack-tab:hover { border-color: var(--navy); } }
-.pack-tab.here { background: var(--navy); color: var(--on-navy); }
+.pack-tab.here { background: var(--navy-fill); color: var(--on-navy); }
 .pack-tab.home { border-color: var(--navy); }
 
 @media (max-width: 560px) {
