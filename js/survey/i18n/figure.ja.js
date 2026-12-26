@@ -247,7 +247,7 @@ export default {
   "c.sheet.cols.note": "1列はスマホで拡大せずに読める幅、2列は A4 の配布や、全体を1画面で見せるときに向きます。",
   "c.sheet.split": "小見出しごとに分ける",
   "c.sheet.splitOf": "小見出し（{names}）ごとに分ける",
-  "c.sheet.split.note": "スライドに貼るときは、分けると文字が大きくなります。",
+  "c.sheet.split.note": "スライドに貼るときや、A4 に印刷するときは、分けると文字が大きくなります。",
   "c.sheet.parts": "画像に入れるもの",
   "c.sheet.title": "図のタイトル",
   "c.sheet.stimulus": "どんな音だったか",

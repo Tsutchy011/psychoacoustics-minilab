@@ -244,7 +244,7 @@ export default {
   "c.sheet.cols.note": "One column can be read on a phone without zooming. Two columns suit an A4 handout, or a screen that shows everything at once.",
   "c.sheet.split": "One picture for each subheading",
   "c.sheet.splitOf": "One picture for each subheading ({names})",
-  "c.sheet.split.note": "On a slide, the text is larger when they are apart.",
+  "c.sheet.split.note": "On a slide, or printed on A4, the text is larger when they are apart.",
   "c.sheet.parts": "In the picture",
   "c.sheet.title": "Headings of the figures",
   "c.sheet.stimulus": "What was played",
