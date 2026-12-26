@@ -4,11 +4,14 @@
 //   chartNotes(spec, n, t)      → [sentence]
 //   classWords(st, spec, t)     → [sentence]                           what the experiment's spec.js says about its results
 //   classReport(recs, spec, t, { eyebrow, title, sub, summary, more }) → "<svg …>"
+//   classPicture(recs, spec, t, { exp, lang, cls, times, unread, day, summary }) → { svg, name }: the same for a handout, with
+//                                                                      what stands over it, and the name of its file
+//   readClass(items, spec)      → { recs, times, unread }              the results of a handout, as the server gave them
 // No DOM code (the tests run it in Node).
 
 import { fmt, summarize } from "./stats.js";
 import { chartSvg, matrixOf, matrixSvg, LIGHT } from "./charts.js";
-import { reportSvg } from "./report.js";
+import { daysText, fileName, reportSvg } from "./report.js";
 import { plain } from "./wrap-ja.js";
 
 const num = v => fmt(v).replace(/^-/, "−");
@@ -78,4 +81,23 @@ export function classReport(recs, spec, t, { eyebrow = "", title = "", sub = [],
     notes: [chartNotes(spec, recs.length, t).join(plain(t("share.sp"))), ...more],
     heads: { summary: plain(t("rep.text")), notes: plain(t("rep.how")) }, foot: plain(t("rep.foot")),
   });
+}
+
+/** The results that count (not taken out by the teacher): read, when they were sent, and how many cannot be read (sent before
+ *  the experiment changed its measurement). */
+export function readClass(items, spec) {
+  const used = [...items].filter(i => !i.omit), recs = used.map(i => spec.parse(i.value)).filter(Boolean);
+  return { recs, times: used.map(i => i.updated_at), unread: used.length - recs.length };
+}
+
+/** 結果のまとめ of an experiment. cls: the title of the class; times: when the results came; day: 20261225, for the file. */
+export function classPicture(recs, spec, t, { exp, lang, cls = "", times = [], unread = 0, day = "", summary = null }) {
+  const title = t(`exp.${exp}.title`), people = t("rep.people", { n: recs.length });
+  return {
+    svg: classReport(recs, spec, t, {
+      eyebrow: cls || t("share.results"), title, sub: [[daysText(times, lang), people].join(lang === "ja" ? "　" : " · ")],
+      summary, more: unread ? [t("share.unread", { n: unread })] : [],
+    }),
+    name: fileName([cls, title, t("rep.file"), day], "png"),
+  };
 }

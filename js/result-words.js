@@ -7,7 +7,11 @@
 // Styles: .result-words in css/pages.css.
 
 import { t, plain } from "./i18n.js";
-import { el, put, copyable, copyText, selectText, toast } from "./util.js";
+import { el, put, copyable, copyText, selectText, store, toast } from "./util.js";
+
+/** What the teacher wrote for a handout (kept in this browser), or "". */
+export const noteKey = sid => "pc.report." + sid;
+export const noteOf = sid => { const kept = store.get(noteKey(sid), null); return kept && typeof kept.note === "string" ? kept.note : ""; };
 
 /** The sentences to show: one per line of what the teacher wrote, or else the automatic ones. */
 export const sentencesOf = (note, auto) => (note ? note.split("\n").map(s => s.trim()).filter(Boolean) : auto);

@@ -7,7 +7,7 @@ import { readdirSync, existsSync } from "node:fs";
 import { summarize, topRows } from "../../js/stats.js";
 import { chartSvg, matrixOf, matrixSvg } from "../../js/charts.js";
 import { widthOf, linesOf } from "../../js/svg-text.js";
-import { classTable, chartNotes, classWords, classReport } from "../../js/class-report.js";
+import { classTable, chartNotes, classWords, classPicture, classReport, readClass } from "../../js/class-report.js";
 import { reportSvg, chartRoom, daysText, fileName } from "../../js/report.js";
 import { plain } from "../../js/wrap-ja.js";
 import { wordsOf, ODD } from "./words.mjs";
@@ -229,4 +229,22 @@ test("what was played also stands in the large picture of one figure, between th
   assert.ok(c.y + c.h < at[0]);
   assert.deepEqual([...at].sort((a, b) => a - b), at);
   assert.equal((svg.match(/<ellipse/g) || []).length, 2);
+});
+
+test("the picture of a handout is the same wherever it is saved: from its results as the server gives them", async () => {
+  const spec = await specOf("srm"), t = await wordsOf("ja", { exp: "srm" }), r = dice(3), title = t("exp.srm.title");
+  const items = Array.from({ length: 14 }, (_, i) => ({ device: "d" + i, value: spec.sample(r), updated_at: Date.UTC(2026, 11, 25, 5, i), omit: i === 2 ? 1 : 0 }));
+  items[5] = { ...items[5], value: "an earlier version" };
+  const { recs, times, unread } = readClass(items, spec);
+  assert.deepEqual([recs.length, times.length, unread], [12, 13, 1], "without the one taken out by the teacher; one cannot be read");
+  const give = { exp: "srm", lang: "ja", cls: "第9回 聴覚心理学", times, unread, day: "20261225" }, { svg, name } = classPicture(recs, spec, t, give);
+  wellFormed(svg);
+  assert.equal(name, `第9回聴覚心理学_${title}_結果のまとめ_20261225.png`);
+  assert.equal(svg, classReport(recs, spec, t, { eyebrow: "第9回 聴覚心理学", title, sub: [`2026年12月25日　${plain(t("rep.people", { n: 12 }))}`], more: [t("share.unread", { n: 1 })] }));
+  // What the teacher wrote stands in place of the sentences; without a class, the word for results
+  const own = classPicture(recs, spec, t, { ...give, cls: "", summary: ["空間的に離すと聴き取りやすくなりました。"] });
+  assert.ok(textOf(own.svg).replace(/\s/g, "").includes("空間的に離すと聴き取りやすくなりました。"));
+  assert.ok(textOf(own.svg).includes(plain(t("share.results"))) && !own.name.startsWith("_"));
+  const en = await wordsOf("en", { exp: "srm" });
+  assert.match(textOf(classPicture(recs, spec, en, { ...give, lang: "en" }).svg).replace(/\s+/g, " "), / · 12 participants/);
 });

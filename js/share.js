@@ -23,9 +23,8 @@ import { byId, loadSpec, pageUrl } from "./experiments.js";
 import { resultRegex } from "./formats.js";
 import { summarize, collectTable } from "./stats.js";
 import { chartSvg, matrixOf, matrixSvg, palette, LIGHT, svgToPng } from "./charts.js";
-import { classTable, chartNotes, classWords, classReport } from "./class-report.js";
-import { daysText, fileName } from "./report.js";
-import { resultWords, sentencesOf } from "./result-words.js";
+import { classTable, chartNotes, classWords, classPicture, readClass } from "./class-report.js";
+import { noteKey, noteOf, resultWords, sentencesOf } from "./result-words.js";
 import { qrSvg } from "./qr.js";
 import { SITE_ROOT } from "../config.js";
 import { surveyNotice as noticeOf } from "../survey/publish.js";
@@ -667,20 +666,17 @@ function takeKey(key) {
   if (!$("#secretBox").hidden) $("#adminUrl").textContent = adminLink();
 }
 
-function currentRecs() {
-  if (S.view === "paste") return S.pasteRecs || [];
-  return [...S.items.values()].filter(i => !i.omit).map(i => S.spec.parse(i.value)).filter(Boolean);
-}
+/** The results of now: read, when they came, and how many cannot be read. */
+const classNow = () => (S.view === "paste" ? { recs: S.pasteRecs || [], times: [Date.now()], unread: 0 } : readClass(S.items.values(), S.spec));
 
 function draw() {
   // A survey: its panel counts and draws (only when the responses changed).
   if (S.survey) { if (S.view === "live" && S.panel) S.panel.refresh(S.items); return; }
   if (!S.spec || (S.view !== "live" && S.view !== "paste")) return;
-  const recs = currentRecs();
+  const { recs, unread } = classNow();
   S.recs = recs;
   const has = recs.length > 0;
   // Results the chart cannot use (sent before an experiment changed its measurement): say so, rather than drop them
-  const unread = S.view === "live" ? [...S.items.values()].filter(i => !i.omit).length - recs.length : 0;
   S.unread = unread ? t("share.unread", { n: unread }) : "";
   $("#emptyMsg").textContent = S.unread || t("share.empty");
   $("#emptyMsg").hidden = has || S.hidden;
@@ -707,8 +703,6 @@ function draw() {
 }
 
 /** 結果の説明: the sentences of the experiment, or what the teacher wrote in their place (for a handout: kept in this browser). */
-const noteKey = sid => "pc.report." + sid;
-const noteOf = sid => { const kept = store.get(noteKey(sid), null); return kept && typeof kept.note === "string" ? kept.note : ""; };
 function drawWords() {
   if (!S.words) {
     const key = S.view === "live" ? noteKey(S.sid) : "";
@@ -842,15 +836,10 @@ const stamp = () => {
 $("#saveReport").addEventListener("click", async () => {
   const recs = S.recs;
   if (!recs.length) return;
-  const cls = (S.view === "live" && S.info && S.info.config && S.info.config.title) || "", title = t(`exp.${S.exp}.title`);
-  const times = S.view === "live" ? [...S.items.values()].filter(i => !i.omit).map(i => i.updated_at) : [Date.now()];
+  const { times, unread } = classNow(), cls = (S.view === "live" && S.info && S.info.config && S.info.config.title) || "";
   try {
-    const png = await svgToPng(classReport(recs, S.spec, t, {
-      eyebrow: cls || t("share.results"), title,
-      sub: [[daysText(times, lang()), t("rep.people", { n: recs.length })].join(lang() === "ja" ? "　" : " · ")],
-      summary: sentencesOf(S.note, S.auto), more: [S.unread].filter(Boolean),
-    }));
-    saveBlob(png, fileName([cls, title, t("rep.file"), stamp().slice(0, 8)], "png"));
+    const { svg, name } = classPicture(recs, S.spec, t, { exp: S.exp, lang: lang(), cls, times, unread, day: stamp().slice(0, 8), summary: sentencesOf(S.note, S.auto) });
+    saveBlob(await svgToPng(svg), name);
     toast(DEMO ? t("demo.saveNote") : t("share.saved"));
   } catch { toast(t("err.other", { code: "png" })); }
 });
