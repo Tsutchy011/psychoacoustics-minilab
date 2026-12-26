@@ -22,6 +22,8 @@
 // since it was read, in this tab or another (survey/edit.js takes in a draft changed in another tab of the site).
 // The link format (encodeImport / decodeImport / importHints) has no DOM code (the tests run it in Node).
 
+import { b64url, unb64url, through } from "../js/bytes.js";
+
 export const API_NAME = "psychoacousticsSurvey";
 export const API_VERSION = 3;
 export const LINK_MAX = 400_000;        // characters after #import=
@@ -45,38 +47,6 @@ export function formRev(form) {
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 
 // ---------------------------------------------------------------- the link format: #import=z.… | j.… | text
-
-function b64url(bytes) {
-  let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-function unb64url(s) {
-  const t = String(s).replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
-  if (!/^[A-Za-z0-9+/]*$/.test(t)) throw fail("bad_link");
-  const bin = atob(t + "===".slice((t.length + 3) % 4));
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-/** Bytes through a (de)compression stream, stopping past `max` bytes. */
-async function through(bytes, stream, max) {
-  const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader();
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > max) { reader.cancel().catch(() => {}); throw fail("too_long"); }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) { out.set(c, at); at += c.length; }
-  return out;
-}
 
 /**
  * A survey (a value, or text that holds one) → what follows #import= in the editor's address:
