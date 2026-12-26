@@ -51,10 +51,10 @@ the result shows next to each commit. Deploying the Worker needs Node 22.12+ (`s
 - **No new runtime dependencies or build steps:** the pages are plain files that work as they are. Development
   tools (`devDependencies`) only where tests need them.
 - **Agent-facing UI:** buttons and fields say what they act on (`aria-label`) and carry `data-testid`; keep both
-  when you change a page. The page API for agents (`survey/agent.js`) is described in `survey/ai-guide.md`, in
-  Japanese and English: change the guide with the code, and add tests to `server/test/agent.test.mjs`. To change
-  the survey a teacher is editing, an agent uses `getDraft` → `update` (with `rev`); `load` replaces it with
-  another survey.
+  when you change a page. The page APIs for agents (`survey/agent.js` in the editor, `js/survey/results-agent.js`
+  on the results page) are described in `survey/ai-guide.md`, in Japanese and English: change the guide with the
+  code, and add tests to `server/test/agent.test.mjs`. To change the survey a teacher is editing, an agent uses
+  `getDraft` → `update` (with `rev`); `load` replaces it with another survey.
 - **What a browser keeps:** everything of a teacher is stored by way of `js/device.js` (`store` in `js/util.js` does it),
   so that nothing of it stays on a shared computer; its keys are in the pattern there. What should be the same on the
   teacher's other devices also needs a kind of item in `js/sync-store.js` and `js/sync-merge.js`; what students wrote
