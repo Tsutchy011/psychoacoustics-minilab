@@ -256,6 +256,7 @@ test("the row of steps stands over a step's results at once: nothing is pushed d
   await teacherHas(page, [pk, "pack"], [sv, "survey", { pack: pk.sid }], [ex, "magnitude", { pack: pk.sid }]);
   await page.goto(`share.html#open=${pk.sid}`);
   await expect(id("pack-kept")).not.toHaveText("");                                     // read, and copied for another year
+  await expect.poll(() => plainText(id("pack-pics"))).toContain("回答が届くと");           // the answers to its steps have been read, too: nobody's yet
   // From now on what the server says of the pack, and of its survey, comes only when the test lets it through
   const held = [], late = [];
   await page.route(`**/v1/sessions/${pk.sid}/results`, route => { held.push(route); });
