@@ -20,12 +20,15 @@
 // The teacher's choices (categories, picks, summaries, what to show) stay in this browser
 // (localStorage "pc.survey.panel.<code>"), so a reload keeps them. The settings of the figures and of 条件別の集計 also go
 // into the copy of the handout (js/kept.js), for the next time the same questions are handed out.
+// The page may be open in another tab as well, and the teacher's other devices change the same (教員コード): what is stored by
+// now is joined with what is new here before it is written (takeIn), and synced() shows what has come.
 // Styles: css/survey.css (shared .sv-* parts) and css/survey-panel.css (.sv-panel …).
 
 import { t, tIn, lang, plain } from "../i18n.js";
 import { el, store, toast, saveBlob } from "../util.js";
 import { api, DEMO, mySessions } from "../api.js";
 import { keysOf, teacherStorage } from "../device.js";
+import { join } from "../join.js";
 import {
   questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, isWhole, sendsLive, newId, OTHER_MARK,
 } from "./form.js";
@@ -226,10 +229,10 @@ export function sampleValue(form, L = "ja") {
 
 // ---------------------------------------------------------------- the panel
 
-function loadState(sid) {
-  const s = store.get(STORE + sid, null);
-  return isObj(s) && s.v === 1 && isObj(s.q) ? s : { v: 1, q: {} };
-}
+const stateOf = s => (isObj(s) && s.v === 1 && isObj(s.q) ? s : { v: 1, q: {} });
+const loadState = sid => stateOf(store.get(STORE + sid, null));
+/** The state in the text that is stored. */
+const stateIn = text => { try { return stateOf(JSON.parse(text)); } catch { return stateOf(null); } };
 
 /** Choices kept for sessions that are no longer in this browser's list go away. */
 function dropOld() {
@@ -277,6 +280,10 @@ export function createPanel(root, ctx) {
   // other: when another device was seen sending (0: this one is the one used last)
   const pub = { timer: 0, due: 0, sending: false, inflight: null, again: false, lastTry: 0, view: null, json: null, mine: "", over: "", was: null, at: 0, other: 0, asking: false, msg: "" };
   let saveTimer = 0, anKept = "", figsKept = "";      // 条件別の集計 and 統計の図 as last put into the copy of this handout
+  const asStored = () => { try { return teacherStorage().getItem(STORE + sid) || ""; } catch { return ""; } };
+  let known = asStored();    // what is stored, as this page has read or written it last
+  /** Has somebody else written it since? (Deleted there: what this page has stays) */
+  const isNewer = () => { const is = asStored(); return !!is && is !== known; };
   let readyDone = false;
 
   dropOld();
@@ -311,15 +318,31 @@ export function createPanel(root, ctx) {
     if (!v) P.view.set(id, (v = { q: "", word: "", cat: null, all: false, confirm: false, busy: "", msg: "", bad: false, open: new Set() }));
     return v;
   }
+  /** What is stored by now, from another tab or another device, with what was changed here since. What only this page looks
+   *  at (the tab, the section, how the answers of a question are listed) stays as it is. */
+  function takeIn() {
+    const next = join(stateIn(known), P.st, stateIn(asStored()));
+    for (const k of ["tab", "page"]) if (k in P.st) next[k] = P.st[k]; else delete next[k];
+    for (const [id, s] of Object.entries(next.q)) {
+      const here = P.st.q[id];
+      if (isObj(s) && isObj(here)) for (const k of ["view", "sim"]) if (k in here) s[k] = here[k];
+    }
+    P.st = JSON.parse(JSON.stringify(next));
+  }
+  const redraw = () => { if (P.form && P.built && !P.dead) { build(); refresh(null, true); } };
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = 0;
     if (P.forgotten) return;
+    const other = isNewer();
+    if (other) takeIn();
     store.set(STORE + sid, P.st);
+    known = asStored();
     const an = Array.isArray(P.st.an) ? JSON.stringify(P.st.an) : "";
     if (an && an !== anKept && keepAn(sid, P.st.an)) anKept = an;
     const figs = Array.isArray(P.st.figs) && P.form ? JSON.stringify(P.st.figs) : "";
     if (figs && figs !== figsKept && keepFigs(sid, P.st.figs.map(d => figForKeeping(P.form, d)))) figsKept = figs;
+    if (other) redraw();
   }
   function saveSoon() {
     clearTimeout(saveTimer);
@@ -1727,13 +1750,13 @@ export function createPanel(root, ctx) {
     saveCsv,
     /** The key of the handout is another one now (the teacher code was made anew on another device). */
     setKey(k) { key = k; },
-    /** These keys of the storage came from another device of the teacher: its settings are drawn as they are now. */
-    synced(keys) {
-      if (P.dead || !keys.includes(STORE + sid)) return;
-      clearTimeout(saveTimer);
-      saveTimer = 0;
-      P.st = loadState(sid);
-      if (P.form) { build(); refresh(null, true); }
+    /** The stores may have changed (another device of the teacher, or this page was away): drawn as they are now. */
+    synced() {
+      if (P.dead || P.forgotten || !isNewer()) return;
+      if (saveTimer) { saveNow(); return; }
+      takeIn();
+      known = asStored();
+      redraw();
     },
     /** The session was deleted: forget this browser's choices too. */
     forget() { destroy(); P.forgotten = true; store.del(STORE + sid); },

@@ -318,7 +318,10 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && ta
 addEventListener("pageshow", e => { if (e.persisted) route(); });
 addEventListener("storage", e => { if (tab === "my" && !document.hidden && /^pc\.(sessions|kept|survey\.|workspace$)/.test(e.key || "")) page.draw(); });
 // From the teacher's other devices (教員コード, js/sync-page.js): shown once nobody is in the middle of something
-addEventListener("pc:synced", () => syncing().then(m => m.whenCalm(() => { if (tab === "my") page.draw({ hold: true }); })));
+addEventListener("pc:synced", async () => {
+  const m = await syncing();
+  if (m) m.whenCalm(() => { if (tab === "my") page.draw({ hold: true }); });
+});
 
 const linkCode = normalizeCode(param("s") || param("p"));
 if (linkCode) openClass(linkCode);

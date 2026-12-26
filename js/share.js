@@ -30,7 +30,7 @@ import { surveyNotice as noticeOf } from "../survey/publish.js";
 import { itemBar, newRow, pagesOf, rowWhere } from "./item-bar.js";
 import { growFrom } from "./ui.js";
 import { always, madeWords, readAll, w } from "./place.js";
-import { change, findPlan, handedOut, placeAt, putPlan } from "./workspace.js";
+import { WS_KEY, change, findPlan, handedOut, placeAt, putPlan } from "./workspace.js";
 import { idNow, keyNow, placeWith, syncing, upToDate } from "./teacher-page.js";
 
 const S = {
@@ -222,10 +222,15 @@ function keepPlan() {
   if (!due || !plan || S.view !== "start") return;
   const o = readOptions();
   if (o.error) return;                                              // a link that is not complete yet
-  change(({ ws }) => (findPlan(ws, plan) ? !!putPlan(ws, { id: plan, title: o.config.title, set: { ...o.config, days: o.days } }) : false));
+  const mine = { ...o.config, days: o.days }, { set } = findPlan(readAll().ws, plan) || {}, other = !!set && JSON.stringify(set) !== S.start.was;
+  const next = other ? withNewer(JSON.parse(S.start.was || "{}"), mine, set) : mine;
+  change(({ ws }) => (findPlan(ws, plan) ? !!putPlan(ws, { id: plan, title: next.title, set: next }) : false));
   S.start.was = JSON.stringify((findPlan(readAll().ws, plan) || {}).set);
+  if (other) { fillOptions(next); refreshTexts(); }
   drawBar();
 }
+/** These settings; and where nothing was changed here, as they are stored by now (from another tab, or another device). */
+const withNewer = (was, mine, now) => Object.fromEntries(Object.entries(mine).map(([k, v]) => [k, k in now && JSON.stringify(v) === JSON.stringify(was[k]) ? now[k] : v]));
 for (const kind of ["input", "change"]) $("#startCard").addEventListener(kind, savePlan);
 
 const daysValue = () => Math.min(90, Math.max(1, Math.round(Number($("#optDays").value) || 30)));
@@ -663,10 +668,11 @@ function draw() {
 
 /** 結果の説明: the sentences of the experiment, or what the teacher wrote in their place (for a handout: kept in this browser). */
 const noteKey = sid => "pc.report." + sid;
+const noteOf = sid => { const kept = store.get(noteKey(sid), null); return kept && typeof kept.note === "string" ? kept.note : ""; };
 function drawWords() {
   if (!S.words) {
-    const key = S.view === "live" ? noteKey(S.sid) : "", kept = key ? store.get(key, null) : null;
-    if (kept && typeof kept.note === "string") S.note = kept.note;
+    const key = S.view === "live" ? noteKey(S.sid) : "";
+    if (key && store.get(key, null)) S.note = noteOf(S.sid);
     S.words = resultWords({ name: "words", ui: S.wordsUi, auto: () => S.auto, get: () => S.note,
       set(s) {
         S.note = s;
@@ -965,11 +971,11 @@ function newWords() {
   S.panel.setForm(form);
   drawBar();
 }
-addEventListener("storage", e => { if (e.key === KEPT_KEY) newWords(); });
-// From the teacher's other devices (教員コード, js/sync-page.js). What is being typed here is written down just before
-addEventListener("pc:flush", keepPlan);
-addEventListener("pc:synced", ({ detail: { keys, moved } }) => {
+/** What is stored has changed: on another device of the teacher (教員コード, js/sync-page.js), in another tab, or while this
+ *  page was away and the browser's Back has brought it back as it was. It is shown as it is now, before this page writes. */
+function takeIn({ moved = {} } = {}) {
   if (S.view === "start") {
+    if (saveTimer) keepPlan();
     const o = S.start;
     Object.assign(o, { at: idNow(moved, "w", o.at), place: placeWith(moved, o.place) });
     if (o.plan) {
@@ -984,12 +990,16 @@ addEventListener("pc:synced", ({ detail: { keys, moved } }) => {
   if (S.view !== "live") return;
   const mine = findSession(S.sid);
   if (mine && mine.key !== S.key) takeKey(mine.key);
-  if (keys.includes(noteKey(S.sid))) { S.note = ""; S.words = null; }
-  if (S.panel) S.panel.synced(keys);
+  if (noteOf(S.sid) !== S.note) { S.note = ""; S.words = null; }
+  if (S.panel) S.panel.synced();
   newWords();
   S.told = "";                                                      // the bar: its place, its title
   fillLive();
   draw();
   if (S.pack) packTabs();
-});
+}
+addEventListener("pc:flush", keepPlan);                                       // (what is being typed is written down before a sync)
+addEventListener("pc:synced", e => takeIn(e.detail));
+addEventListener("storage", e => { if (e.key === KEPT_KEY) newWords(); else if (e.key === WS_KEY && S.view === "start") takeIn(); });
+addEventListener("pageshow", e => { if (e.persisted) takeIn(); });
 route();

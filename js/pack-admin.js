@@ -22,6 +22,7 @@ import { qrSvg } from "./qr.js";
 import { SITE_ROOT } from "../config.js";
 import { SURVEY, blankForm, cleanForm, FormError } from "./survey/form.js";
 import { isBlank } from "../survey/resume.js";
+import { LIB_KEY, MORE_KEY } from "../survey/saved.js";
 import { readSets } from "../survey/sets.js";
 import { PACK, PACK_LIMITS, END, cleanRiape, riapeLink, readPrefill, gformUrl, stepKind, packConfig, line, waitPos, nextWait, readHandout } from "./lesson-pack.js";
 import { lessonUrl, markOf, endName } from "./lesson-bar.js";
@@ -31,8 +32,9 @@ import { findKept, keepHandout, keptForm, readKept } from "./kept.js";
 import { keptList, keptDate, daysOf } from "./kept-list.js";
 import { newRow, pagesOf, rowWhere } from "./item-bar.js";
 import { madeWords, nameOf, readAll, subjectsOf, w as ws, whyNot } from "./place.js";
-import { PLANS_MAX, change, fileSlot, findPlan, findTopic, followTitle, formNow, handedOut, keepSurvey, placeAt, putPlan, removePlan, rowsOf } from "./workspace.js";
+import { DRAFT_KEY, PLANS_MAX, WS_KEY, change, fileSlot, findPlan, findTopic, followTitle, formNow, handedOut, keepSurvey, placeAt, putPlan, removePlan, rowsOf } from "./workspace.js";
 import { addSurveyWords } from "./survey/words.js";
+import { sorted } from "./join.js";
 import { idNow, placeWith, syncing, withKey } from "./teacher-page.js";
 import { isShared } from "./device.js";
 
@@ -544,7 +546,7 @@ function fillPlan({ title, set }, d) {
 }
 
 /** The draft of this form as it is stored. */
-const asStored = d => { const p = findPlan(d.ws, N.plan); return p ? JSON.stringify([p.title, p.set]) : ""; };
+const asStored = d => { const p = findPlan(d.ws, N.plan); return p ? JSON.stringify(sorted([p.title, p.set])) : ""; };
 
 let planTimer = 0;
 const touched = () => { clearTimeout(planTimer); if (!N.edit) planTimer = setTimeout(keepPlan, 500); };
@@ -553,10 +555,12 @@ function keepPlan() {
   if (!shown || shown.kind !== "new" || shown.root.hidden || N.edit || N.busy || !isChanged()) return;
   const now = signature(), blank = !line(N.title, PACK_LIMITS.title) && !N.steps.length && !N.endWait && N.riape.mode === "none";
   if (blank && !N.plan) return;
+  // Changed elsewhere in this very moment, before takeIn() has heard of it: both stay, this one as a draft of its own
+  const is = N.plan && asStored(readAll()), id = is && is !== N.was ? "" : N.plan;
   const r = change(d => {
-    if (blank) { removePlan(d.ws, N.plan); return { id: "", place: N.place }; }
-    const title = line(N.title, PACK_LIMITS.title), place = findPlan(d.ws, N.plan) ? null : N.place || placeAt(d, N.at, madeWords(), true, title);
-    const p = putPlan(d.ws, { id: N.plan, kind: PACK, exp: PACK, title, set: setNow(), place });
+    if (blank) { removePlan(d.ws, id); return { id: "", place: N.place }; }
+    const title = line(N.title, PACK_LIMITS.title), place = findPlan(d.ws, id) ? null : N.place || placeAt(d, N.at, madeWords(), true, title);
+    const p = putPlan(d.ws, { id, kind: PACK, exp: PACK, title, set: setNow(), place });
     if (p) followTitle(d.ws, (d.ws.place["p:" + p.id] || {}).topic, title, madeWords(), "p:" + p.id);
     return p ? { id: p.id, place: place || N.place } : { ok: false, code: "full", max: PLANS_MAX };
   });
@@ -573,17 +577,10 @@ function setAddress() {
 }
 addEventListener("pagehide", keepPlan);
 addEventListener("beforeunload", e => { if (shown && shown.kind === "new" && !shown.root.hidden && N.edit && isChanged()) e.preventDefault(); });
-// Back from the editor, with the page as it was left: the questions may have changed there
-addEventListener("pageshow", e => {
-  if (!e.persisted || !shown || shown.kind !== "new" || shown.root.hidden || N.edit) return;
-  const d = readAll();
-  for (const s of N.steps) if (s.fid) s.form = formNow(d, s.fid) || s.form;
-  drawNew(shown.root, shown.ctx);
-});
 
-// From the teacher's other devices (教員コード, js/sync-page.js). What is being typed is kept just before
-addEventListener("pc:flush", keepPlan);
-addEventListener("pc:synced", ({ detail: { moved } }) => {
+/** What is stored has changed: on another device of the teacher (教員コード, js/sync-page.js), in another tab, or while this page
+ *  was away and the browser's Back has brought it back as it was. The form follows, before anything of it is written again. */
+function takeIn({ moved = {} } = {}) {
   if (!shown || shown.root.hidden || !shown.draw) return;
   if (shown.kind !== "new" || N.busy || N.done) { shown.draw(); return; }
   const d = readAll(), before = signature();
@@ -611,7 +608,11 @@ addEventListener("pc:synced", ({ detail: { moved } }) => {
   drawNew(shown.root, shown.ctx);
   const same = id && shown.root.querySelector(`[data-testid="${id}"]`);
   if (same) same.focus({ preventScroll: true });
-});
+}
+addEventListener("pc:flush", keepPlan);                                        // (what is being typed is kept before a sync)
+addEventListener("pc:synced", e => takeIn(e.detail));
+addEventListener("storage", e => { if ([WS_KEY, LIB_KEY, MORE_KEY, DRAFT_KEY].includes(e.key)) { keepPlan(); takeIn(); } });
+addEventListener("pageshow", e => { if (e.persisted) takeIn(); });
 
 /** What the form is about, as a row of 授業・マイ教材: the pack that is handed out, its draft, or the earlier pack. */
 const formRow = () => (N.edit && rowWhere(r => r.sid === N.edit && r.state === "live")) || (N.plan && rowWhere(r => r.plan === N.plan)) || (N.from && rowWhere(r => r.state === "past" && r.keys.includes("s:" + N.from)))

@@ -25,6 +25,7 @@
 // Pure: no storage, no network, no DOM (tests: server/test/sync-merge.test.mjs and sync.test.mjs).
 
 import { newId } from "./survey/form.js";
+import { sorted, weave } from "./join.js";
 import { fitKept } from "./kept.js";
 import { weekNo } from "./workspace.js";
 
@@ -47,7 +48,6 @@ const ofKind = (items, kind) => Object.keys(items).filter(k => k[0] === kind);
 /** When it was saved: no change of the content by itself. The later date counts, on all devices. */
 const DATE = { s: "saved_at", t: "updated_at", u: "added_at", a: "at", w: "at" };
 
-const sorted = v => (Array.isArray(v) ? v.map(sorted) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v);
 /** 64 bits that stand for a value (cyrb53). Nobody gains anything by making two alike, so this is enough. */
 function digest(v) {
   const s = JSON.stringify(sorted(v)) || "";
@@ -110,13 +110,6 @@ const NUMBER = /第\s*\d{1,3}\s*[回週講]|\b(?:week|class|lesson|lecture|sessi
 /** A week that only has its number. */
 const bare = name => !plain(String(name || "").normalize("NFKC").replace(NUMBER, "")).replace(/[^\p{L}\p{N}]/gu, "");
 const sameWeek = (a, b) => weekNo(a) > 0 && weekNo(a) === weekNo(b) && (bare(a) || bare(b));
-
-/** Both orders in one: the first one's, and what only the second one has, after the same neighbour as there. */
-const weave = (a, b) => {
-  const out = [...a];
-  b.forEach((x, i) => { if (!out.includes(x)) out.splice(i ? out.indexOf(b[i - 1]) + 1 : 0, 0, x); });
-  return out;
-};
 
 // ---------------------------------------------------------------- what belongs to what
 

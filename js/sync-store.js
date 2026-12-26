@@ -18,6 +18,7 @@ import { SETS_KEY, readSets, writeSets } from "../survey/sets.js";
 import { DRAFT_KEY, WS_KEY, change, fileSlot, nameWith, readWs, rowsOf, topicsOf, writeWs } from "./workspace.js";
 import { figForKeeping } from "./survey/figure.js";
 import { markOf } from "../survey/resume.js";
+import { sorted } from "./join.js";
 import { contentOf, endOf, hashOf, tidy } from "./sync-merge.js";
 
 export const PANEL_KEY = "pc.survey.panel.", NOTE_KEY = "pc.report.";
@@ -200,7 +201,7 @@ export function settle(storage, { items: all, moved = {} }, { base = null, now =
   const to = key => moved[key] || key, hash = new Map();
   const h = (X, key) => { const id = (X === items ? "+" : "-") + key; if (!hash.has(id)) hash.set(id, key in X ? contentOf(hashOf(key, X[key])) : ""); return hash.get(id); };
   /** Is there anything to change in items of these kinds? */
-  const differ = test => Object.keys({ ...have, ...items }).some(k => test(k) && JSON.stringify(have[k]) !== JSON.stringify(items[k]) && JSON.stringify(sortKeys(have[k])) !== JSON.stringify(sortKeys(items[k])));
+  const differ = test => Object.keys({ ...have, ...items }).some(k => test(k) && JSON.stringify(have[k]) !== JSON.stringify(items[k]) && JSON.stringify(sorted(have[k])) !== JSON.stringify(sorted(items[k])));
   const of = kinds => k => kinds.includes(k[0]);
   const ids = kind => Object.keys(items).filter(k => k[0] === kind).map(idOf);
   const moves = Object.keys(moved).length > 0;
@@ -251,7 +252,6 @@ export function settle(storage, { items: all, moved = {} }, { base = null, now =
   if (keysOf(storage).filter(isOurs).length !== was.size || [...was].some(([k, s]) => storage.getItem(k) !== s)) return { ok: false, code: "busy" };
   return write(storage, was, is, keys) ? { ok: true, keys } : { ok: false, code: "storage" };
 }
-const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v);
 
 /** All the keys, or none: what gets smaller first, and everything back when there is no room. */
 function write(storage, was, is, keys) {
@@ -302,7 +302,7 @@ function settleResults(sc, items, have, { moved, differ, ids }) {
 function settleSlot(sc, items, have, to) {
   const slot = read(sc, DRAFT_KEY);
   if (!isObj(slot) || !isForm(slot.form)) return;
-  const key = "s:" + slot.savedId, next = { ...slot }, same = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
+  const key = "s:" + slot.savedId, next = { ...slot }, same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
   if (isObj(slot.place)) next.place = { ...slot.place, subject: idOf(to("j:" + (slot.place.subject || ""))), topic: idOf(to("w:" + (slot.place.topic || ""))) };
   if (slot.savedId && !(key in have) && key in items) {
     // Its entry was lost here, and has come back: what was typed since then is another survey now, so that nothing of it goes

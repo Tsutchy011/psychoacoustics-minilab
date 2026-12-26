@@ -156,7 +156,7 @@ export default {
   "bar.wait": "The results are there once it is handed out.",
   "bar.n": "{n}",
   "band.draft": "This is a draft. Changes are saved automatically. Students do not see it until you hand it out.",
-  "band.gone": "This draft was deleted or handed out on another device. If you change something here, it is kept as a new draft.",
+  "band.gone": "This draft was deleted or handed out in another tab or on another device. If you change something here, it is kept as a new draft.",
   "band.goneSurvey": "This survey was deleted on another device. If you change something here, it is kept as a new draft.",
   "band.step": "This is a step of the lesson pack “{title}”. Changes are saved automatically, and the pack takes them.",
   "band.stepAlone": "This is a step of the lesson pack “{title}”. To hand it out with the pack, go on from the pack. Handed out here, the survey gets a QR code of its own.",
@@ -210,7 +210,7 @@ export default {
   // kept in this browser
   "file.empty": "A file saved with Save the copies to a file, in another browser or on another computer, can be read here.",
   "file.note": "Copies of what you handed out can also be saved to a file (without the students' answers).",
-  "planGone": "This draft was deleted or handed out on another device. If you start here, it is handed out as a new one.",
+  "planGone": "This draft was deleted or handed out in another tab or on another device. If you start here, it is handed out as a new one.",
   // The teacher code (teacher.html): the way to it, while it is not in use
   "only": "This list is kept in this browser only.",
   "onlyGo": "Use it on other devices",

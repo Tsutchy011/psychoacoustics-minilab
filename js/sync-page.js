@@ -3,7 +3,7 @@
 // (js/teacher.js) always does. What the page it is on hears from it:
 //   "pc:flush"    what is stored is read in a moment: write down now what is still being typed
 //   "pc:synced"   detail { keys, moved, twice }: these keys of the storage have changed, as other devices had something new
-//                 (js/sync.js after). The page shows it as it shows what another tab has changed.
+//                 (js/sync.js after). A sync in another tab of this browser is heard of in the same way.
 
 import ja from "../locales/teacher.ja.js";
 import en from "../locales/teacher.en.js";
@@ -55,9 +55,19 @@ export const sync = teacherSync({
   server: { box: (action, body) => api.box(action, body, { keepalive: leaving && sizeOf(body) < KEEP_MAX }), rekey: api.rekey },
   words: () => { const device = deviceName(); return { device, version: title => version(title, device) }; },
   before() { flush(); runner.reading(); },
-  after(detail) { dispatchEvent(new CustomEvent("pc:synced", { detail })); },
+  after(detail) { heardOf(detail); tellTabs(detail); },
   quiet(fn) { mute++; try { return fn(); } finally { mute--; } },
 });
+
+/** What a sync has changed in the stores: the page takes it in at once, before it writes there itself. */
+function heardOf(detail) { dispatchEvent(new CustomEvent("pc:synced", { detail })); }
+/** The same in the other tabs. (Written after the stores, so that they are up to date there when this arrives. Nothing of it stays) */
+const NEWS_KEY = "pc.teacher.news";
+function tellTabs(detail) {
+  if (isShared()) return;                                                       // (the teacher's things are in this tab only)
+  try { const s = teacherStorage(); s.setItem(NEWS_KEY, JSON.stringify({ ...detail, at: Date.now() })); s.removeItem(NEWS_KEY); } catch { /* no room: they find out before they write */ }
+}
+function fromTab(text) { try { heardOf(JSON.parse(text)); } catch { /* not ours */ } }
 
 async function alone(fn) {
   if (!navigator.locks || leaving || isShared()) return fn();
@@ -113,7 +123,9 @@ export function start() {
   document.documentElement.addEventListener("mouseleave", sendNow);              // on the way to close the tab, perhaps
   addEventListener("online", () => runner.online());
   addEventListener("offline", drawSigns);
-  addEventListener("storage", e => { if (!e.key || e.key.startsWith("pc.teacher.")) runner.refresh(); });
+  addEventListener("storage", e => {
+    if (e.key === NEWS_KEY) { if (e.newValue && !isShared()) fromTab(e.newValue); } else if (!e.key || e.key.startsWith("pc.teacher.")) runner.refresh();
+  });
   if (isShared() || sharedNote(OVER_KEY)) sharedPc();
   runner.open();
 }
