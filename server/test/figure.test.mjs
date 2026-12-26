@@ -8,9 +8,10 @@ import assert from "node:assert/strict";
 import { cleanForm } from "../../js/survey/form.js";
 import {
   FIG_LIMITS, KINDS, FAMILY, scaleOf, sourcesOf, groupings, pick, kindsFor, cleanFig, newFigId, figForKeeping, usedBy, figureOf, cutsFor, itemsOf, moved, swapped,
-  suggestions, rightOf, earlierFigs, classesOf,
+  suggestions, rightOf, earlierFigs, classesOf, playedIn, playedOf, seriesOf, styleOf, withStyle,
 } from "../../js/survey/figure.js";
 import { FORM, ROWS, QUIZ, QUIZ_ROWS, opt } from "./fixtures/figure-class.mjs";
+import * as SOUND from "./fixtures/sound-class.mjs";
 
 const WORDS = { other: "その他", yes: "選んだ", no: "選ばなかった", right: "正答", wrong: "誤答", score: "得点", rightRate: "正答率" };
 const ctx = (rows = ROWS, more = {}) => ({ rows, lang: "ja", words: WORDS, ...more });
@@ -181,7 +182,7 @@ test("a definition from storage: what is not known goes, what is too long is cut
     names: { "q3=1": "x".repeat(200), "<img>": "y", "q3=2": 7 }, hide: ["q3=1", "q3=1", { a: 1 }], title: "あ".repeat(500), parts: { title: false }, unit: "n", join: "yes", extra: 1 }, ctx());
   assert.deepEqual([bad.id, bad.of, bad.by, bad.kind, bad.err, bad.top, bad.bins, bad.line, bad.unit, bad.join], ["g1", ["q3"], "", "", "sd", FIG_LIMITS.top, 0, null, "n", false]);
   assert.deepEqual(bad.where, [{ v: "q1", in: ["o0"] }, { v: "q7", lo: null, hi: 5 }]);
-  assert.deepEqual([Object.keys(bad.names), bad.names["q3=1"].length, bad.hide, bad.title.length, bad.parts], [["q3=1"], FIG_LIMITS.name, ["q3=1"], FIG_LIMITS.title, { title: false, note: true, values: true }]);
+  assert.deepEqual([Object.keys(bad.names), bad.names["q3=1"].length, bad.hide, bad.title.length, bad.parts], [["q3=1"], FIG_LIMITS.name, ["q3=1"], FIG_LIMITS.title, { title: false, stimulus: true, note: true, values: true }]);
   assert.ok(!("extra" in bad));
   assert.deepEqual(cleanFig(FORM, bad, ctx()), bad, "clean stays as it is");
   for (const raw of [null, 3, "x", [], {}, { of: "q1" }, { of: ["zz"] }]) assert.equal(cleanFig(FORM, raw, ctx()), null);
@@ -246,6 +247,122 @@ test("the same questions handed out again bring the figures along, without what 
   // All of them deleted on purpose last time: none
   assert.equal(earlierFigs(FORM, "thisyear", [{ ...last, sid: "newer", at: 2000, figs: [] }, last], ctx([])), null);
   assert.equal(earlierFigs(FORM, "thisyear", [], ctx([])), null);
+});
+
+// ---------------------------------------------------------------- what was played, and the right answers
+
+const noted = (form, notes) => cleanForm({ ...form, items: form.items.map(it => ({ ...it, ...(notes[it.id] ? { stimulus: notes[it.id] } : {}), ...(it.rows ? { rows: it.rows.map(r => ({ ...r, ...(notes[`${it.id}.${r.id}`] ? { stimulus: notes[`${it.id}.${r.id}`] } : {}) })) } : {}) })) });
+
+test("what was played stands with a figure: the text of the questionnaire, or the one written here; a grid says it by row", () => {
+  const form = noted(SOUND.FORM, { e1: "水を注ぐ音", g1: "純音（1 kHz）", "g1.r2": "短い途切れ" }), c = ctx(SOUND.ROWS);
+  const said = (raw, more) => { const def = cleanFig(form, raw, c); return playedOf(form, def, figureOf(form, def, SOUND.ROWS, c).vars, more).map(x => [x.id, x.v && x.v.row, x.text]); };
+  assert.deepEqual(said({ of: ["e1"] }), [["e1", null, "水を注ぐ音"]]);
+  assert.deepEqual(said({ of: ["e2"] }), []);
+  assert.deepEqual(said({ of: ["e2"] }, { all: true }), [["e2", null, ""]], "where one can be written");
+  assert.deepEqual(said({ of: ["e1"], stimulus: { e1: "水道の水" } }), [["e1", null, "水道の水"]]);
+  assert.deepEqual(said({ of: ["e1"], stimulus: { e1: "" } }), [], "taken away here, though the questionnaire has it");
+  // A grid: the question, then the rows in the order and under the names of the figure, without those that are hidden
+  const grid = { of: ["g1"], stimulus: { "g1.r0": "途切れのない純音", "g1.r3": "雑音に重ねた純音" } };
+  assert.deepEqual(said(grid), [["g1", null, "純音（1 kHz）"], ["g1.r2", "雑音なし・途切れあり", "短い途切れ"], ["g1.r0", "雑音なし・途切れなし", "途切れのない純音"], ["g1.r3", "雑音あり・途切れなし", "雑音に重ねた純音"]]);
+  assert.deepEqual(said({ ...grid, hide: ["g1.r2", "g1.r3"] }).map(x => x[0]), ["g1", "g1.r0"]);
+  assert.deepEqual(said({ of: ["g1.r3"], stimulus: grid.stimulus }).map(x => x[0]), ["g1", "g1.r3"]);
+  // Several questions in one figure, and the ones that only make its groups
+  assert.deepEqual(said({ of: ["e1", "e2"], stimulus: { e2: "缶を開ける音" } }).map(x => x[0]), ["e1", "e2"]);
+  assert.deepEqual(said({ of: ["e2"], by: "e1" }), []);
+  assert.deepEqual([...playedIn(form)].filter(e => e[1]), [["g1", "純音（1 kHz）"], ["g1.r2", "短い途切れ"], ["e1", "水を注ぐ音"]]);
+  assert.deepEqual(playedOf(QUIZ, cleanFig(QUIZ, { of: ["$score"] }, ctx(QUIZ_ROWS)), figureOf(QUIZ, cleanFig(QUIZ, { of: ["$score"] }, ctx(QUIZ_ROWS)), QUIZ_ROWS, ctx(QUIZ_ROWS)).vars, { all: true }), []);
+});
+
+test("it is kept as a line or two under a question or a row that is there, and an old definition has none", () => {
+  const def = cleanFig(SOUND.FORM, { of: ["e1"], stimulus: { e1: " 水を\n\n注ぐ音 ", e2: "あ".repeat(400), zz: "x", "g1.r0": "行", "g1.zz": "x", e3: 5, e4: "", constructor: "x" }, right: "yes" }, ctx(SOUND.ROWS));
+  assert.deepEqual(Object.entries(def.stimulus).map(([k, s]) => [k, s.length]), [["e1", 6], ["e2", 300], ["g1.r0", 1]]);
+  assert.deepEqual([def.stimulus.e1, def.right], ["水を\n注ぐ音", false]);
+  assert.deepEqual(cleanFig(SOUND.FORM, def, ctx(SOUND.ROWS)), def);
+  const old = cleanFig(SOUND.FORM, { of: ["e1"], stimulus: "水", parts: { title: true, note: false, values: true } }, ctx(SOUND.ROWS));
+  assert.deepEqual([old.stimulus, old.right, old.parts], [{}, false, { title: true, stimulus: true, note: false, values: true }]);
+});
+
+test("the right answers: of a quiz its own, else those that the teacher marks as right; a mark alone says nothing", () => {
+  const right = (raw, form = SOUND.FORM, rows = SOUND.ROWS) => figureOf(form, cleanFig(form, raw, ctx(rows)), rows, ctx(rows)).right;
+  assert.deepEqual(right({ of: ["e1"], mark: ["e1=o7"] }), []);
+  assert.deepEqual(right({ of: ["e1"], mark: ["e1=o7"], right: true }), ["e1=o7"]);
+  assert.deepEqual(right({ of: ["e1"], mark: ["e2=o3", "e1=o7", "e1=o1"], right: true }), ["e1=o7", "e1=o1"], "only of the question that is drawn");
+  assert.deepEqual(right({ of: ["k1"], mark: ["k1=o1"], right: true }, QUIZ, QUIZ_ROWS), ["k1=o0"], "a quiz knows better");
+});
+
+test("what was played and which answer is right come along to the next year; a text written anew in the questionnaire goes first", () => {
+  const c = ctx(SOUND.ROWS), def = cleanFig(SOUND.FORM, { id: "g1", of: ["e1"], mark: ["e1=o7"], right: true, stimulus: { e1: "水を注ぐ音", e2: "缶を開ける音" }, note: "全員が正解しました。" }, c);
+  const kept = figForKeeping(SOUND.FORM, def), last = { sid: "lastyear", at: 1000, form: SOUND.FORM, figs: [kept] };
+  assert.deepEqual([kept.stimulus, kept.right, kept.mark, kept.note], [{ e1: "水を注ぐ音", e2: "缶を開ける音" }, true, ["e1=o7"], ""]);
+  assert.deepEqual(earlierFigs(SOUND.FORM, "thisyear", [last], c).figs, [kept]);
+  const form = noted(SOUND.FORM, { e1: "コップに水を注ぐ音" });
+  assert.deepEqual(earlierFigs(form, "thisyear", [last], c).figs[0].stimulus, { e2: "缶を開ける音" }, "the questions asked are still the same");
+  // … but what the teacher had put in its place on the page last year still stands
+  assert.deepEqual(earlierFigs(form, "thisyear", [{ ...last, form }], c).figs[0].stimulus, { e1: "水を注ぐ音", e2: "缶を開ける音" });
+});
+
+// ---------------------------------------------------------------- questions with the same choices, figures in one style
+
+test("questions with the same choices are found: in one section, whatever stands between them, parted at the headings when asked", () => {
+  const short = l => l.map(s => [s.ids.join(" "), s.nos.join(" "), s.type, s.section.title, s.head]);
+  assert.deepEqual(short(seriesOf(SOUND.FORM)), [["e1 e2 e3 e4 e5 e6 e7 e8", "4 5 6 7 8 9 10 11", "dropdown", "環境音クイズ", ""]]);
+  assert.deepEqual(short(seriesOf(SOUND.FORM, { by: "head" })), [["e1 e2 e3 e4", "4 5 6 7", "dropdown", "環境音クイズ", "①（そのままの音）"], ["e5 e6 e7 e8", "8 9 10 11", "dropdown", "環境音クイズ", "②（雑音駆動音声）"]]);
+  assert.deepEqual(short(seriesOf(FORM)), [["q3 q4", "3 4", "scale", "第13回 ふりかえり", ""]], "a survey without sections");
+  // Full- and half-width letters, spaces and the order of the choices do not count; another type, one more choice or Other do
+  const q = (id, type, labels, more = {}) => ({ id, type, title: id, options: labels.map((label, i) => ({ id: id + i, label })), ...more }), form = items => cleanForm({ title: "", items });
+  const found = (...items) => seriesOf(form(items)).map(s => s.ids.join(" "));
+  assert.deepEqual(found(q("a", "radio", ["1 kHz", "はい"]), q("b", "radio", ["１ｋＨｚ", "はい "]), q("c", "radio", ["はい", "1 kHz"])), ["a b c"]);
+  assert.deepEqual(found(q("a", "radio", ["A", "B"]), q("b", "dropdown", ["A", "B"]), q("c", "radio", ["A", "B", "C"]), q("d", "radio", ["A", "B"], { other: true }), q("e", "checkbox", ["A", "B"])), []);
+  assert.deepEqual(found(q("a", "radio", ["A", "B"]), { id: "x", type: "paragraph", title: "理由" }, q("b", "radio", ["A", "B"]), q("c", "checkbox", ["A", "B"]), q("d", "checkbox", ["A", "B"])), ["a b", "c d"]);
+  const scale = (id, lo, hi, more = {}) => ({ id, type: "scale", title: id, lo, hi, ...more });
+  assert.deepEqual(found(scale("a", 1, 5, { loLabel: "弱い" }), scale("b", 1, 5), scale("c", 0, 5), scale("d", 1, 7), { id: "e", type: "rating", title: "", hi: 5 }, { id: "f", type: "rating", title: "", hi: 5, icon: "heart" }), ["a b", "e f"], "the same range");
+  // Not across sections; not written answers and grids, which have figures of their own kind
+  assert.deepEqual(found(q("a", "radio", ["A", "B"]), { id: "s", type: "section", title: "2" }, q("b", "radio", ["A", "B"])), []);
+  const grid = id => ({ id, type: "grid", title: "", rows: opt("1番", "2番"), cols: opt("A", "B") }), text = id => ({ id, type: "short", title: "" });
+  assert.deepEqual(found(grid("a"), grid("b"), text("c"), text("d")), []);
+  // A heading without words does not part them
+  const parted = form([q("a", "radio", ["A", "B"]), { id: "t", type: "text", title: "", desc: "説明" }, q("b", "radio", ["A", "B"])]);
+  assert.deepEqual(seriesOf(parted, { by: "head" }).map(s => s.ids.join(" ")), ["a b"]);
+});
+
+test("one style for several figures: what each of them says about its own question stays", () => {
+  const c = ctx(SOUND.ROWS), from = cleanFig(SOUND.FORM, { id: "g1", of: ["e1"], kind: "column", unit: "n", sort: "desc", top: 5, share: true, line: 12, size: "l", ratio: "16:9", color: "3", xName: "音の名前", yName: "人", flip: "v", err: "ci",
+    parts: { title: true, stimulus: false, note: false, values: false }, title: "1番の音", mark: ["e1=o7"], right: true, note: "ほぼ全員が正解", stimulus: { e1: "水を注ぐ音" }, names: { "e1=o7": "水" }, hide: ["e1=o8"], order: ["e1=o7", "e1=o0"], by: "a1", where: [{ v: "a1", in: ["o0"] }] }, c);
+  const mine = { id: "g2", of: ["e5"], title: "鐘", mark: ["e5=o2"], right: true, note: "鐘が難しい", stimulus: { e5: "教会の鐘" }, names: { "e5=o2": "鐘の音" }, hide: ["e5=o0"], order: ["e5=o3"], where: [{ v: "a1", in: ["o1"] }] };
+  const to = cleanFig(SOUND.FORM, mine, c), before = JSON.stringify([from, to]);
+  const { def, kept } = withStyle(SOUND.FORM, to, styleOf(from), c);
+  assert.equal(kept, false);
+  for (const k of ["kind", "unit", "sort", "top", "share", "line", "size", "ratio", "color", "xName", "yName", "flip", "err", "parts"]) assert.deepEqual(def[k], from[k], k);
+  for (const k of ["id", "of", "by", "where", "title", "mark", "right", "note", "stimulus", "names", "hide", "order", "cut"]) assert.deepEqual(def[k], to[k], k);
+  assert.equal(JSON.stringify([from, to]), before, "neither of the two is changed");
+  assert.deepEqual(cleanFig(SOUND.FORM, def, c), def);
+  // Asked for: the names, the order and the hidden choices, by what the choices are called
+  const all = withStyle(SOUND.FORM, to, styleOf(from), c, { items: true }).def;
+  assert.deepEqual([all.names, all.hide, all.order], [{ "e5=o7": "水" }, ["e5=o8"], ["e5=o7", "e5=o0"]]);
+  assert.deepEqual([all.mark, all.stimulus, all.title], [to.mark, to.stimulus, to.title]);
+});
+
+test("choices in another order are found by their words when names and order are taken over", () => {
+  const form = cleanForm({ title: "", items: [{ id: "a", type: "radio", title: "1", options: [{ id: "x", label: "高い" }, { id: "y", label: "低い" }], other: true }, { id: "b", type: "radio", title: "2", options: [{ id: "x", label: "低い" }, { id: "y", label: "高い" }], other: true }] });
+  const c = ctx([]), from = cleanFig(form, { of: ["a"], names: { "a=x": "上がった", "a=~": "ほか" }, hide: ["a=y"], order: ["a=~", "a=x"] }, c);
+  const { def } = withStyle(form, cleanFig(form, { of: ["b"] }, c), styleOf(from), c, { items: true });
+  assert.deepEqual([def.names, def.hide, def.order], [{ "b=y": "上がった", "b=~": "ほか" }, ["b=x"], ["b=~", "b=y"]]);
+});
+
+test("a kind that a question cannot be drawn as leaves the figure with its own; what belongs to other answers does not come along", () => {
+  const c = ctx(), style = raw => styleOf(cleanFig(FORM, raw, c), figureOf(FORM, cleanFig(FORM, raw, c), ROWS, c).kind), to = raw => cleanFig(FORM, raw, c);
+  const hist = style({ of: ["q7"], kind: "hist", bins: 2, line: 3, unit: "n", color: "2", xName: "時間" }), got = withStyle(FORM, to({ of: ["q3"], kind: "stack" }), hist, c);
+  assert.deepEqual([got.kept, got.def.kind, got.def.unit, got.def.color], [true, "stack", "n", "2"]);
+  assert.deepEqual([got.def.bins, got.def.line, got.def.xName], [0, null, ""], "a width and a line on another scale mean nothing here");
+  // The kind that is found by itself: the same questions find it too, others get the one that is seen
+  assert.deepEqual([withStyle(FORM, to({ of: ["q4"], kind: "donut" }), style({ of: ["q3"] }), c).def.kind, withStyle(FORM, to({ of: ["q1"], kind: "donut" }), style({ of: ["q3"] }), c).def.kind], ["", "column"]);
+  // A figure of two questions, and one with groups, take what suits them
+  const two = withStyle(FORM, to({ of: ["q3", "q4"], kind: "pair" }), style({ of: ["q3"], kind: "box", dots: "on" }), c);
+  assert.deepEqual([two.kept, two.def.kind, two.def.dots, two.def.of], [false, "box", "on", ["q3", "q4"]]);
+  assert.equal(withStyle(FORM, to({ of: ["q1"], by: "q2" }), style({ of: ["q1"], kind: "donut" }), c).kept, true);
+  // Numbers of no known kind: 50 ms is no width for another question
+  const form = cleanForm({ title: "", items: ["a", "b"].map(id => ({ id, type: "short", title: id, valid: { kind: "number" } })) }), c0 = ctx([]);
+  assert.equal(withStyle(form, cleanFig(form, { of: ["b"] }, c0), styleOf(cleanFig(form, { of: ["a"], bins: 50 }, c0)), c0).def.bins, 0);
 });
 
 test("classes of a histogram have round widths and hold every value", () => {

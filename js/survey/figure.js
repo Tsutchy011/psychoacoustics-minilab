@@ -6,7 +6,7 @@
 //
 // A figure (kept in the teacher's browser, and with the copy of the survey for another year, js/kept.js):
 //   { id, of, by, cut, kind, where, unit, sort, top, stat, err, shape, dots, join, bins, fit, share, line, test, score,
-//     names, hide, order, mark, title, xName, yName, note, flip, size, ratio, color, parts }
+//     names, hide, order, mark, right, title, xName, yName, stimulus, note, flip, size, ratio, color, parts }
 //   of      what is drawn: question ids, "q6.r1" (one row of a grid), "q10#" (written answers by the teacher's
 //           categories; "q10" itself: their frequent words), "$score", "$right" (a quiz: points, share of right answers)
 //   by      the variable that makes groups, "" = none: as in `of`, or "q5=o1" (chose this option of a checkbox question)
@@ -22,12 +22,16 @@
 //   score   answers in words as numbers: "" (found by itself) | "up" 1, 2, 3 … | "down" | "off"
 //   names   { key: name }, hide [key], order [key], mark [key] (stands out): the keys are "q1=o0" (an answer) and
 //           "q6.r1" (a row or question). Two answers with the same name are counted as one.
+//   right   the answers in `mark` are the right ones, and the result says how many chose them (a quiz knows its own)
+//   stimulus  what was played, { "q1" or "q6.r1": text }, where the teacher wrote it here; else the text that the question
+//           or the row has in the questionnaire (js/survey/form.js). "": nothing here, though the questionnaire has a text
 //   note    the result in the teacher's own words; a copy, or another year, starts without it
 //   flip    "" | "h" | "v" (which way the values go)      size  "m" | "l" | "xl"      ratio  "" | "16:9" | "4:3" | "1:1"
-//   color   "" | "1" … "6" (one colour) | "mono"          parts  what stands in the picture: { title, note, values }
+//   color   "" | "1" … "6" (one colour) | "mono"          parts  what stands in the picture: { title, stimulus, note, values }
+//           (stimulus: what was played, under the figure; note: how to read it, in the figure)
 // No DOM code (the tests run it in Node).
 
-import { questions, isOther, isRight, scoreOf, isWhole, cleanLine, cleanBlock, normAnswer } from "./form.js";
+import { questions, sectionsOf, isOther, isRight, scoreOf, isWhole, cleanLine, cleanBlock, cleanStimulus, normAnswer } from "./form.js";
 import { toNumber, isNumeric, isTextual } from "./aggregate.js";
 import { keywords, wordsOf } from "./text-tools.js";
 import { asked } from "./analysis.js";
@@ -307,8 +311,36 @@ export function cleanFig(form, raw, ctx = {}) {
   for (const k of ["hide", "order", "mark"]) out[k] = keys(raw[k]);
   for (const [k, max] of [["title", FIG_LIMITS.title], ["xName", FIG_LIMITS.axis], ["yName", FIG_LIMITS.axis]]) out[k] = cleanLine(clean(raw[k]), max);
   out.note = cleanBlock(clean(raw.note), FIG_LIMITS.note);
+  out.right = raw.right === true;
+  out.stimulus = {};
+  if (isObj(raw.stimulus)) {
+    const said = playedIn(form);
+    for (const [id, s] of Object.entries(raw.stimulus)) {
+      const text = typeof s === "string" ? cleanStimulus(clean(s)) : null;
+      if (text != null && said.has(id) && (text || said.get(id))) out.stimulus[id] = text;
+    }
+  }
   const p = isObj(raw.parts) ? raw.parts : {};
-  out.parts = { title: p.title !== false, note: p.note !== false, values: p.values !== false };
+  out.parts = { title: p.title !== false, stimulus: p.stimulus !== false, note: p.note !== false, values: p.values !== false };
+  return out;
+}
+
+// ---- what was played
+
+/** Everything that can have a note of what was played: Map of a question's id, or "q6.r1" for a row of a grid, → the text
+ *  that it has in the questionnaire, or "". */
+export const playedIn = form => new Map(questions(form).flatMap(q => [[q.id, q.stimulus || ""], ...(q.rows || []).map(r => [`${q.id}.${r.id}`, r.stimulus || ""])]));
+/** What was played, as a figure says it: [{ id, v (the row it belongs to; null: the question), text }], in the order of the
+ *  figure (vars: R.vars). With `all`, also what has no text yet. */
+export function playedOf(form, def, vars, { all = false } = {}) {
+  const said = playedIn(form), out = [], seen = new Set();
+  const add = (id, v) => { const text = own(def.stimulus, id) ? def.stimulus[id] : said.get(id) || ""; if (text || all) out.push({ id, v, text }); };
+  for (const v of vars) {
+    if (!said.has(v.key)) continue;                         // the points of a quiz
+    if (!seen.has(v.key)) add(v.key, null);
+    seen.add(v.key);
+    if (v.grid && said.has(v.id)) add(v.id, v);
+  }
   return out;
 }
 
@@ -472,7 +504,7 @@ function counts(R, def, who, form) {
   } else if (R.group && !yes) rowsIn = bands;
   const top = def.top || (v.text ? WORDS_TOP : 0);
   if (top && !perRow) order = order.slice(0, top);
-  if (R.vars.length === 1) R.right = rightOf(form, v.id);
+  if (R.vars.length === 1) R.right = rightIn(form, def, v);
   // Answers, but nothing to show of them: no word that two people wrote, or every option hidden
   if (!order.length) return { ...R, people: 0, answered: people.size, cats: [], bands: [], multi, yes, middle: null };
   return { ...R, cats: order.map(k => list[k]), bands: rowsIn.map(b => ({ ...b, cells: order.map(k => b.cells[k]) })), multi, yes, test, middle: middleOf(list, order, v) };
@@ -637,6 +669,78 @@ export function rightOf(form, id) {
   const q = form.quiz && form.quiz.on ? questions(form).find(x => x.id === id) : null, a = q && q.key && ["radio", "dropdown", "checkbox"].includes(q.type) ? q.key.answer : null;
   return a == null ? [] : [].concat(a).map(o => `${id}=${o}`);
 }
+/** The same for a figure of one question: what the quiz says, else the answers that the teacher has marked as the right ones. */
+function rightIn(form, def, v) {
+  const known = rightOf(form, v.id);
+  return known.length || !def.right ? known : def.mark.filter(k => k.startsWith(v.key + "="));
+}
+
+// ---------------------------------------------------------------- questions with the same choices, figures in one style
+
+/** What questions have in common that are answered in the same way: their type and their choices, in whichever order and
+ *  width of letters, or the range of their scale. "" for the other types: written answers, and grids, which are one figure. */
+function choicesOf(q) {
+  if (["radio", "dropdown", "checkbox"].includes(q.type)) return JSON.stringify([q.type, !!q.other, ...q.options.map(o => same(o.label)).sort()]);
+  return q.type === "scale" || q.type === "rating" ? JSON.stringify([q.type, q.type === "scale" ? q.lo : 1, q.hi]) : "";
+}
+/**
+ * The questions that go together because they are answered in the same way (環境音クイズ: 1番 to 8番): two or more of one
+ * section, whatever stands between them. by "head": they are also parted where a heading (a text item) stands.
+ * → [{ ids, nos, type, section: { id, title }, head }], in the order of the questionnaire
+ */
+export function seriesOf(form, { by = "section" } = {}) {
+  const nos = new Map(questions(form).map((q, i) => [q.id, i + 1])), out = [];
+  for (const sec of sectionsOf(form)) {
+    const sets = new Map();
+    let part = 0, head = "";
+    for (const it of sec.items) {
+      if (it.type === "text" && clean(it.title)) { part++; head = clean(it.title); continue; }
+      const how = nos.has(it.id) ? choicesOf(it) : "";
+      if (!how) continue;
+      const k = (by === "head" ? part + "|" : "") + how;
+      if (!sets.has(k)) sets.set(k, { ids: [], nos: [], type: it.type, section: { id: sec.id, title: clean(sec.title) }, head: by === "head" ? head : "" });
+      sets.get(k).ids.push(it.id);
+      sets.get(k).nos.push(nos.get(it.id));
+    }
+    out.push(...[...sets.values()].filter(s => s.ids.length > 1));
+  }
+  return out;
+}
+
+/** What makes the style of a figure, for others to take over; and what only means the same where the answers are the same. */
+const STYLE = ["unit", "sort", "top", "stat", "err", "shape", "dots", "join", "fit", "share", "test", "flip", "size", "ratio", "color"];
+const STYLE_ALIKE = ["bins", "line", "score", "xName", "yName"];
+/** The style of a figure. shown: the kind it is drawn as now, where the teacher has not chosen one (R.kind). */
+export const styleOf = (def, shown = "") => ({
+  of: def.of, kind: def.kind, shown: def.kind || shown, ...Object.fromEntries([...STYLE, ...STYLE_ALIKE].map(k => [k, def[k]])),
+  parts: { ...def.parts }, names: def.names, hide: def.hide, order: def.order,
+});
+/** Do these figures show the same answers to choose from? → [the variable of one, those of the other], or null */
+function sameAnswers(form, sources, a, b) {
+  const x = drawn(sources, a)[0], ys = drawn(sources, b), how = v => { const q = v.grid || v.text ? null : questions(form).find(z => z.id === v.key); return q ? choicesOf(q) : ""; };
+  const one = (v, y) => alike(v, y) && (v.type !== "num" || !!v.range || !!v.unit);       // (numbers of no known kind: ms and Hz?)
+  return x && ys.length && ys.every(y => one(x, y) || (how(x) && how(x) === how(y))) ? [x, ys] : null;
+}
+/**
+ * A figure in the style of another one. It keeps its questions, groups, whose answers count, title, what was played, the
+ * result in the teacher's words and what is picked out. items: the names, the order and the hidden ones of the answers come
+ * along too, where both have the same answers to choose from.
+ * → { def, kept }: kept, the kind cannot be drawn from these questions, so that the figure stays with its own
+ */
+export function withStyle(form, def, style, ctx = {}, { items = false } = {}) {
+  const sources = ctx.sources ? ctx.sources("") : sourcesOf(form, ctx), pair = sameAnswers(form, sources, style.of, def.of), next = { ...def, parts: { ...style.parts } };
+  for (const k of [...STYLE, ...(pair ? STYLE_ALIKE : [])]) next[k] = style[k];
+  if (items && pair) {
+    const [x, ys] = pair, key = (v, o) => `${v.key}${v.id.endsWith("#") ? "#" : ""}=${o.id}`, like = o => x.opts.find(z => same(z.label) === same(o.label) && !!z.other === !!o.other);
+    const from = new Map((x.opts ? ys : []).flatMap(y => y.opts.map(o => [key(y, o), like(o)]).filter(e => e[1]).map(([k, o]) => [k, key(x, o)])));      // each of its answers → the same one there
+    const others = l => l.filter(k => !from.has(k)), taken = l => l.flatMap(k => [...from].filter(e => e[1] === k).map(e => e[0]));
+    next.names = Object.fromEntries([...Object.entries(def.names).filter(([k]) => !from.has(k)), ...[...from].filter(e => style.names[e[1]]).map(([k, k0]) => [k, style.names[k0]])]);
+    next.hide = [...others(def.hide), ...taken(style.hide)];
+    next.order = [...others(def.order), ...taken(style.order)];
+  }
+  const want = pair ? style.kind : style.shown, fits1 = !want || figureOf(form, cleanFig(form, { ...next, kind: want }, ctx), ctx.rows || [], ctx).kinds.includes(want);
+  return { def: cleanFig(form, { ...next, kind: fits1 ? want : def.kind }, ctx), kept: !fits1 };
+}
 
 /**
  * The figures a results page starts with, from the copies of what was handed out (js/kept.js), as earlierDefs() in
@@ -648,7 +752,9 @@ export function earlierFigs(form, sid, list, ctx = {}) {
   if (mine) return { figs: mine.figs.map(d => cleanFig(form, d, ctx)).filter(Boolean), at: 0 };
   for (const x of list) {
     if (!x.figs.length) { if (asked(x.form, all) === asked(form, all)) return null; continue; }      // deleted there on purpose
-    const figs = x.figs.map(d => cleanFig(x.form, d, ctx)).filter(d => d && d.of.length && asked(x.form, usedBy(d)) === asked(form, usedBy(d))).map(d => cleanFig(form, d, ctx)).filter(Boolean);
+    const was = playedIn(x.form), now = playedIn(form), newer = id => now.get(id) && now.get(id) !== was.get(id);       // written anew in the questionnaire since then
+    const figs = x.figs.map(d => cleanFig(x.form, d, ctx)).filter(d => d && d.of.length && asked(x.form, usedBy(d)) === asked(form, usedBy(d)))
+      .map(d => cleanFig(form, { ...d, stimulus: Object.fromEntries(Object.entries(d.stimulus).filter(([id]) => !newer(id))) }, ctx)).filter(Boolean);
     if (figs.length) return { figs, at: x.at };
   }
   return null;
