@@ -124,7 +124,7 @@ function newCard() {
 
 function whatCard() {
   const list = (title, key, n) => el("div", {}, el("h2", {}, w(title)), el("ul", {}, Array.from({ length: n }, (_, i) => el("li", {}, w(`${key}.${i + 1}`)))));
-  return el("section", { class: "card" }, el("div", { class: "lists" }, list("what.title", "what", 5), list("not.title", "not", 2)));
+  return el("section", { class: "card" }, el("div", { class: "lists" }, list("what.title", "what", 5), list("not.title", "not", 3)));
 }
 
 /** It was ended on another device. */

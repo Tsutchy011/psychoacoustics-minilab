@@ -6,7 +6,7 @@ import { ENDED_KEY, LIST_KEY, TWICE_KEY, mySessions } from "../../js/sessions.js
 import { LIB_KEY, MORE_KEY, OLD_KEY, UNFILED, memoryStorage, readLibrary } from "../../survey/saved.js";
 import { SETS_KEY, readSets } from "../../survey/sets.js";
 import { DRAFT_KEY, WS_KEY, arrange, change, keepSurvey, readWs, rowsOf } from "../../js/workspace.js";
-import { NOTE_KEY, PANEL_KEY, collect, prepare, settle } from "../../js/sync-store.js";
+import { NOTE_KEY, PANEL_KEY, collect, onlyHere, prepare, settle } from "../../js/sync-store.js";
 import { PART_NAMES, baseOf, hashOf, merge, pick, tidy } from "../../js/sync-merge.js";
 import { cleanForm } from "../../js/survey/form.js";
 import { markOf } from "../../survey/resume.js";
@@ -114,6 +114,20 @@ test("the first time: every store is there, a survey that is only in the editor 
   assert.equal(old.getItem(OLD_KEY), null);
   assert.deepEqual(Object.keys(first).filter(k => k[0] === "s").length, 1);
   assert.deepEqual(itemsOf(old), first, "with the same ids when it is read again");
+});
+
+test("what was done with single answers on a results page is known to be here only", () => {
+  const { st } = teacherBrowser(), key = PANEL_KEY + "sv22222", was = JSON.parse(st.getItem(key));
+  const put = change => { const x = json(was); change(x, x.q.q2); st.setItem(key, JSON.stringify(x)); return onlyHere(st); };
+  const all = put((x, q) => { q.show = {}; });
+  assert.deepEqual(all, [{ sid: "sv22222", what: ["sorted", "picks", "summary", "names"] }]);
+  // Students see them: the other devices take them over from there
+  assert.deepEqual(put((x, q) => { q.show = { picks: true, summary: true }; }), [{ sid: "sv22222", what: ["sorted", "names"] }]);
+  // Nothing of it, and what is shared: names of the categories, analyses, figures with names for the options of a question
+  assert.deepEqual(put((x, q) => { Object.assign(q, { man: {}, picks: [], summary: " ", show: {} }); x.figs = [x.figs[0]]; }), []);
+  assert.deepEqual(put((x, q) => { Object.assign(q, { cats: [], picks: [], summary: "" }); x.figs = []; }), [], "of categories that are deleted");
+  for (const text of ["", "null", "[]", '{"q":3}', '{"q":{"q1":4}}']) { st.setItem(key, text); assert.deepEqual(onlyHere(st), [], text); }
+  assert.deepEqual(onlyHere(memoryStorage()), []);
 });
 
 test("corrected words of a survey that is handed out wait in the editor, on this device", () => {

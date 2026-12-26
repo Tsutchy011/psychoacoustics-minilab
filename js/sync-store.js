@@ -89,6 +89,22 @@ function withWords(next, was, form) {
   return out;
 }
 
+/**
+ * What was done on results pages here and is not shared (see above): [{ sid, what }], what: "sorted" (answers put into
+ * categories by hand or by AI), "picks", "summary", "names" (given to students' words in a figure). Answers picked and a
+ * summary that students see do not count: the other devices take them over from there (js/survey/panel.js).
+ */
+export function onlyHere(storage) {
+  const forms = formsOf(readKept(storage)), size = v => (isObj(v) ? Object.keys(v).length : Array.isArray(v) ? v.length : String(v || "").trim().length);
+  return keysOf(storage).filter(k => k.startsWith(PANEL_KEY)).map(k => {
+    const sid = k.slice(PANEL_KEY.length), state = read(storage, k), form = forms.get(sid);
+    const qs = isObj(state) && isObj(state.q) ? Object.values(state.q).filter(isObj) : [], unseen = name => qs.some(q => size(q[name]) && !(isObj(q.show) && q.show[name]));
+    const figs = form && isObj(state) && Array.isArray(state.figs) ? state.figs.filter(isObj) : [];
+    const has = { sorted: qs.some(q => size(q.cats) && size(q.man)), picks: unseen("picks"), summary: unseen("summary"), names: figs.some(d => size(d.names) > size(shareable(form, d).names)) };
+    return { sid, what: Object.keys(has).filter(x => has[x]) };
+  }).filter(x => x.what.length);
+}
+
 /** The settings of a results page: what the teacher made there, without anything of the students. → items */
 function resultItems(sid, state, form, had) {
   const items = {}, y = {};

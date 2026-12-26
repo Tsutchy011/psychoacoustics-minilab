@@ -108,6 +108,8 @@ export default {
   "tt.sim.low": "Low",
   "tt.simNote": "Answers are grouped by the overlap of their character pairs. A lower setting makes larger groups.",
   "tt.catNote": "Enter a group name and keywords: answers that contain a keyword go to that group (with several, the group with the most matching keywords). You can change the group of a single answer in the List.",
+  "tt.catShared": "On a shared computer, answers that you or the AI put into groups lose their group when you press Finish. If you need it, press Save results (CSV) first. The names of the groups and their keywords are saved with your teacher code.",
+  "tt.catHere": "Answers that you or the AI put into groups are saved on this device only (the teacher code saves the names of the groups and their keywords).",
   "tt.catName": "Group name",
   "tt.catNamePh": "e.g. Loudness",
   "tt.catKw": "Keywords (separated by commas or spaces)",

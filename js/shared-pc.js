@@ -14,10 +14,12 @@
 import { HOME } from "./api.js";
 import { plain, t } from "./i18n.js";
 import { $, el, put } from "./util.js";
-import { OVER_KEY, VISIT_KEY, changedHands, closeShared, isShared, sharedIsOver, sharedNote, usedShared } from "./device.js";
+import { OVER_KEY, VISIT_KEY, changedHands, closeShared, isShared, sharedIsOver, sharedNote, teacherStorage, usedShared } from "./device.js";
 import { leaveThis } from "./teacher-page.js";
 import { onState, sendNow, state, w } from "./sync-page.js";
 import { readAll } from "./place.js";
+import { findSession } from "./sessions.js";
+import { onlyHere } from "./sync-store.js";
 import { rowsOf } from "./workspace.js";
 import { sheet } from "./ui.js";
 
@@ -95,15 +97,26 @@ function unapplied() {
   asking = false;
   return e.defaultPrevented || waiting();
 }
-/** → what was pressed: "again" | "drop" | "" (the sheet was closed) */
-const ask = (title, text, again = false) => new Promise(done => {
+/** → what was pressed: "drop", the name of the first button, or "" (the sheet was closed) */
+const ask = (title, text, { first = "", drop = "shared.drop" } = {}) => new Promise(done => {
   let how = "";
-  const s = sheet({ title: w(title), lead: w(text), testid: "shared-lost", acts: [
+  const s = sheet({ title: w(title), lead: text, testid: "shared-lost", acts: [
     { label: w("cancel"), kind: "quiet", testid: "shared-stay" },
-    { label: w("shared.drop"), kind: "danger", testid: "shared-drop", run: () => { how = "drop"; } },
-    ...(again ? [{ label: w("shared.again"), kind: "primary", testid: "shared-again", run: () => { how = "again"; } }] : [])] });
+    { label: w(drop), kind: "danger", testid: "shared-drop", run: () => { how = "drop"; } },
+    ...(first ? [{ label: w("shared." + first), kind: "primary", testid: "shared-" + first, run: () => { how = first; } }] : [])] });
   s.node.addEventListener("close", () => done(how), { once: true });
 });
+/** What was done on results pages here stays here, so it goes now (js/sync-store.js onlyHere). → go on? */
+async function leaveWork() {
+  const work = onlyHere(teacherStorage());
+  if (!work.length) return true;
+  const name = ({ sid }) => { const s = findSession(sid); return w("shared.name", { name: (s && s.title) || sid }); };
+  const what = ["sorted", "summary", "picks", "names"].filter(x => work.some(y => y.what.includes(x)));
+  const there = new URLSearchParams(location.hash.slice(1)).get("open"), first = work.some(x => x.sid === there) ? "back" : "results";
+  const how = await ask("shared.work", w("shared.workText", { names: work.map(name).join(w("shared.join")), what: what.map(x => w("shared.work." + x)).join(w("shared.join")) }), { first, drop: "shared.dropWork" });
+  if (how === first) location.href = new URL("share.html#open=" + (first === "back" ? there : work[0].sid), HOME).href;
+  return how === "drop";
+}
 
 /** ［終了］ */
 async function end() {
@@ -111,9 +124,10 @@ async function end() {
   busy = true;
   drawBand();
   sendNow();                                              // (first of all, what is just being typed is written down)
-  let go = !unapplied() || (await ask("shared.unsaved", "shared.unsavedText")) === "drop";
+  let go = !unapplied() || (await ask("shared.unsaved", w("shared.unsavedText"))) === "drop";
+  go = go && (await leaveWork());
   while (go && !(await allSent())) {
-    const how = await ask("shared.lost", state().error === "storage" ? "shared.fullText" : "shared.lostText", true);
+    const how = await ask("shared.lost", w(state().error === "storage" ? "shared.fullText" : "shared.lostText"), { first: "again" });
     if (how === "again") continue;
     go = how === "drop";
     break;

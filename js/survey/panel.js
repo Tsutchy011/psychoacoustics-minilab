@@ -27,7 +27,7 @@
 import { t, tIn, lang, plain } from "../i18n.js";
 import { el, store, toast, saveBlob } from "../util.js";
 import { api, DEMO, mySessions } from "../api.js";
-import { keysOf, teacherStorage } from "../device.js";
+import { isShared, keysOf, teacherStorage } from "../device.js";
 import { join } from "../join.js";
 import {
   questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, isWhole, sendsLive, newId, OTHER_MARK,
@@ -978,12 +978,14 @@ export function createPanel(root, ctx) {
       return st.frozen.some(c => !(here.get(c.name) >= c.n));
     }
     const catLabel = c => (c && c.name.trim()) || plain(t("svp.tt.unnamed"));
-    /** The categories for 統計の図: { list: [{ id, name }], of(row) → an id, or null }; null when there are none. */
+    /** The categories for 統計の図 and the CSV: { list: [{ id, name }], of(row) → an id, or null, name(device) → as in the list
+     *  ("" for an answer that is not counted) }; null when there are none. */
     function sorted() {
       const st = s();
       if (!st.cats.length) return null;
       const at = new Map(cats().map((c, i) => [list[i].dev, c.j]));
-      return { list: st.cats.map(c => ({ id: c.id, name: catLabel(c) })), of: row => (at.get(row.dev) >= 0 ? st.cats[at.get(row.dev)].id : null) };
+      return { list: st.cats.map(c => ({ id: c.id, name: catLabel(c) })), of: row => (at.get(row.dev) >= 0 ? st.cats[at.get(row.dev)].id : null),
+        name: dev => (at.has(dev) ? catName(at.get(dev) < 0 ? "none" : st.cats[at.get(dev)].id) : "") };
     }
     const catName = id => (id === "none" ? plain(t("svp.tt.catNone")) : catLabel(s().cats.find(c => c.id === id)));
     function currentPicks() {
@@ -1259,6 +1261,7 @@ export function createPanel(root, ctx) {
         : null;
       viewBox.replaceChildren(...keep([
         el("p", { class: "hint", text: t("svp.tt.catNote") }),
+        isShared() || (ctx.others && ctx.others()) ? el("p", { class: "hint", "data-testid": "cat-here", text: t(isShared() ? "svp.tt.catShared" : "svp.tt.catHere") }) : null,
         frozen,
         editor,
         st.cats.length ? el("p", { class: "sv-cat-none" }, el("span", { text: t("svp.tt.catNone") }), noneBtn) : null,
@@ -1699,14 +1702,18 @@ export function createPanel(root, ctx) {
     const cfg = (ctx.config && ctx.config()) || {};
     const lines = [[t("svp.csv.survey"), P.form.title || ""]];
     if (cfg.title) lines.push([t("svp.csv.title"), cfg.title]);
-    lines.push([t("csv.n"), items.length], [t("csv.when"), localTime(Date.now())], []);
-    const head = [t("csv.no"), t("svp.csv.at"), ...list.map((q, i) => `${plain(t("svp.qno", { n: i + 1 }))} ${q.title || ""}`.trim())];
+    lines.push([t("csv.n"), items.length], [t("csv.when"), localTime(Date.now())]);
+    // With what the teacher made of written answers: the categories beside the answers, and the summary
+    const cols = list.map((q, i) => { const c = P.cards.get(q.id), tools = c && c.tools; return { q, no: plain(t("svp.qno", { n: i + 1 })), cats: tools ? tools.sorted() : null, sum: tools ? qs(q.id).summary.trim() : "" }; });
+    for (const { no, sum } of cols) if (sum) lines.push([`${no} ${t("svp.tt.summary")}`, sum]);
+    lines.push([]);
+    const head = [t("csv.no"), t("svp.csv.at"), ...cols.flatMap(({ q, no, cats }) => [`${no} ${q.title || ""}`.trim(), ...(cats ? [`${no} ${t("svp.tt.cats")}`] : [])])];
     if (quiz) head.push(t("svp.csv.score", { max: maxScore() }));
     if (states) head.push(t("svp.csv.state"));
     lines.push(head);
     items.forEach((it, k) => {
       const a = parseValue(it.value) || {};
-      const row = [k + 1, localTime(it.updated_at), ...list.map(q => answerText(q, a[q.id], t))];
+      const row = [k + 1, localTime(it.updated_at), ...cols.flatMap(({ q, cats }) => [answerText(q, a[q.id], t), ...(cats ? [cats.name(it.device)] : [])])];
       if (quiz) { const sc = isWhole(a) ? scoreOf(P.form, a) : null; row.push(sc ? sc.got : ""); }
       if (states) row.push(stateText(a));
       lines.push(row);

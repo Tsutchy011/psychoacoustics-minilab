@@ -1,6 +1,7 @@
 // 教員コード on a shared PC (js/shared-pc.js): the list is in one tab, and nothing of the teacher is left on the PC when it is
 // over, whichever way it ends.   npm run test:e2e
-import { FORM, comeBack, expect, handOut, has, id, issue, library, mine, plain, says, stored, sync, test, text, useCode } from "./fixtures/teacher.mjs";
+import { readFileSync } from "node:fs";
+import { FORM, answer, comeBack, expect, handOut, has, id, issue, library, mine, plain, says, stored, sync, test, text, useCode } from "./fixtures/teacher.mjs";
 
 const title = page => id(page, "form-title");
 const ready = page => page.waitForFunction(() => !!window.psychoacousticsSurvey);
@@ -245,6 +246,54 @@ test("corrections of what is handed out, not applied yet: ［終了］ asks firs
   await says(id(pc, "shared-lost"), "まだ反映していない変更があります");
   await press(pc, "shared-drop");
   await isOver(pc, "終了しました");
+});
+
+test("answers put into categories by hand are on this PC only: it says so there, they are in the CSV, and ［終了］ asks first", async ({ device }) => {
+  const setup = await device();
+  await setup.goto("./");
+  const sv = await handOut(setup, { exp: "survey", form: FORM("第11回 ふりかえり"), config: { title: "第11回", lang: "ja", link: { mode: "none" } } });
+  await answer(setup, sv.sid, "device-0001", JSON.stringify({ q1: "蝸牛のしくみ" }));
+  await answer(setup, sv.sid, "device-0002", JSON.stringify({ q1: "音がきれいでした" }));
+  const key = "pc.survey.panel." + sv.sid, state = { v: 1, q: { q1: { view: "cats", sim: "mid", cats: [{ id: "c1", name: "耳", kw: "蝸牛" }, { id: "c2", name: "音", kw: "" }] } } };
+  const { mac, pc } = await room(device, { "pc.sessions": [mine(sv, "第11回")], [key]: state });
+  await pc.goto("share.html#open=" + sv.sid);
+  await pc.getByRole("button", { name: "分類", exact: true }).click();
+  await says(id(pc, "cat-here"), "［終了］すると消えます");
+  await press(pc, "shared-end");
+  await isOver(pc, "終了しました");                                             // nothing done by hand yet: nothing to ask
+
+  await useCode(pc, await mac.evaluate(() => JSON.parse(localStorage.getItem("pc.teacher.code")).code), "shared");
+  await pc.goto("share.html#open=" + sv.sid);
+  const row = pc.locator(".sv-ans", { hasText: "音がきれいでした" });
+  await row.locator(".sv-cat-select").selectOption("c2");
+  const save = async () => {
+    const [file] = await Promise.all([pc.waitForEvent("download"), press(pc, "survey-csv")]);
+    return readFileSync(await file.path(), "utf8").replace("\ufeff", "").trim().split("\r\n").map(l => l.split(","));
+  };
+  const lines = await save(), at = lines.findIndex(l => l[0] === "番号");
+  expect(lines[at].slice(2, 4)).toEqual(["Q1 今日の感想を書いてください。", "Q1 分類"]);
+  expect(lines.slice(at + 1).map(l => l.slice(2, 4)).sort()).toEqual([["蝸牛のしくみ", "耳"], ["音がきれいでした", "音"]]);
+
+  // From another page as well: it names the handout, and leads there
+  await pc.goto("./");
+  await press(pc, "shared-end");
+  await says(id(pc, "shared-lost"), "「第11回」の集計画面で行った次の作業は、教員コードでは保存されません：手動・AIによる回答の分類。");
+  await press(pc, "shared-results");
+  await expect(row.locator(".sv-cat-select")).toHaveValue("c2");
+  await press(pc, "shared-end");
+  await press(pc, "shared-back");
+  await expect(row.locator(".sv-cat-select")).toHaveValue("c2");
+  await press(pc, "shared-end");
+  await press(pc, "shared-stay");
+  await expect(id(pc, "shared-band")).toBeVisible();
+  await press(pc, "shared-end");
+  await press(pc, "shared-drop");
+  await isOver(pc, "終了しました");
+
+  // On the teacher's own device, with the same code: a shorter line, and nothing without a code
+  await mac.goto("share.html#open=" + sv.sid);
+  await mac.getByRole("button", { name: "分類", exact: true }).click();
+  await says(id(mac, "cat-here"), "この端末にだけ保存されます");
 });
 
 test("a code that is not right leaves nothing behind, and the PC can still be taken for one's own", async ({ device }) => {
