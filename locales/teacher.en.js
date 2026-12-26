@@ -178,7 +178,7 @@ export default {
   "err.length": "A teacher code has 20 characters. This one has {n}.",
   "err.typo": "This teacher code is not right. Please check it for a typing mistake.",
   "err.device": "Choose how you use this device.",
-  "err.none": "Nothing is saved under this teacher code. Please check it for a typing mistake.",
+  "err.none": "Nothing is saved under this teacher code. Please check it for a typing mistake. If the code is right, open this site on a device where you have used it: the list is then saved again.",
   "err.deleted": "The list of this teacher code has been deleted from the server.",
   "err.renewed": "This teacher code has been replaced by a new one. Please type the new code.",
   "err.network": "No connection. Please check it and try again.",
