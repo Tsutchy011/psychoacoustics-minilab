@@ -138,10 +138,11 @@ test("the settings of 条件別の集計 are kept with the questions, alone, ins
   assert.deepEqual(keptAn(s)[0].an, [], "deleted on purpose: that is kept as well");
 
   // Nothing but objects, and only so many
-  keepAn("k7m3x9p", [null, 3, "x", ["y"], ...Array.from({ length: 30 }, (_, i) => ({ id: "a" + i }))], s);
-  assert.equal(keptAn(s)[0].an.length, 20);
-  keepAn("k7m3x9p", Array.from({ length: 20 }, () => ({ title: "あ".repeat(5000) })), s);
-  assert.ok(JSON.stringify(keptAn(s)[0].an).length < 41_000);
+  keepAn("k7m3x9p", [null, 3, "x", ["y"], ...Array.from({ length: 70 }, (_, i) => ({ id: "a" + i }))], s);
+  assert.equal(keptAn(s)[0].an.length, 60);
+  keepAn("k7m3x9p", Array.from({ length: 30 }, () => ({ title: "あ".repeat(5000) })), s);
+  assert.equal(keptAn(s)[0].an.length, 23);
+  assert.ok(JSON.stringify(keptAn(s)[0].an).length < 121_000);
   assert.equal(keepAn("k7m3x9p", "x", s), false);
 });
 
@@ -170,10 +171,11 @@ test("the settings of the figures are kept beside those of 条件別の集計, e
   keepFigs("k7m3x9p", [], s);
   assert.deepEqual([keptFigs(s)[0].figs, keptAn(s)[0].an], [[], [an]]);
   // Nothing but objects, and only so many
-  keepFigs("k7m3x9p", [null, 3, "x", ["y"], ...Array.from({ length: 40 }, (_, i) => ({ id: "g" + i }))], s);
-  assert.equal(keptFigs(s)[0].figs.length, 30);
+  keepFigs("k7m3x9p", [null, 3, "x", ["y"], ...Array.from({ length: 100 }, (_, i) => ({ id: "g" + i }))], s);
+  assert.equal(keptFigs(s)[0].figs.length, 90);
   keepFigs("k7m3x9p", Array.from({ length: 30 }, () => ({ title: "あ".repeat(5000) })), s);
-  assert.ok(JSON.stringify(keptFigs(s)[0].figs).length < 41_000);
+  assert.equal(keptFigs(s)[0].figs.length, 23);
+  assert.ok(JSON.stringify(keptFigs(s)[0].figs).length < 121_000);
   assert.equal(keepFigs("k7m3x9p", "x", s), false);
 });
 

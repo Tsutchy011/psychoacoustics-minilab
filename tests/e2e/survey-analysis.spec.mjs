@@ -56,6 +56,27 @@ const table = (page, id = "a1") => byId(page, "an-table-" + id).locator("tr").ev
 const save = async (page, id) => { const [file] = await Promise.all([page.waitForEvent("download"), byId(page, id).click()]); return { path: await file.path(), name: file.suggestedFilename().normalize("NFC") }; };
 const noOverflow = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
+test("more of them than one device can add, as from several (教員コード): all are shown, and none goes when one is changed", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL), stored = () => page.evaluate(k => ((JSON.parse(localStorage.getItem(k)) || {}).an || []).map(d => d.title), "pc.survey.panel." + sv.sid);
+  await openResults(page, sv);
+  await byId(page, "an-make-q1").click();
+  await expect(byId(page, "an-card-a1")).toBeVisible();
+  await byId(page, "an-title").fill("集計 1");
+  await expect.poll(stored).toEqual(["集計 1"]);
+  await page.goto("about:blank");                                                          // (the page writes when it is left)
+  await page.goto("./");
+  await page.evaluate(k => {
+    const st = JSON.parse(localStorage.getItem(k));
+    st.an = Array.from({ length: 24 }, (_, i) => ({ ...st.an[0], id: "a" + (i + 1), title: "集計 " + (i + 1) }));
+    localStorage.setItem(k, JSON.stringify(st));
+  }, "pc.survey.panel." + sv.sid);
+  await page.goto(`share.html#open=${sv.sid}`);
+  await expect(page.locator("[data-testid^=an-card-]")).toHaveCount(24);
+  await byId(page, "an-open-a24").click();
+  await byId(page, "an-title").filter({ visible: true }).fill("最後の集計");
+  await expect.poll(stored).toEqual([...Array.from({ length: 23 }, (_, i) => "集計 " + (i + 1)), "最後の集計"]);
+});
+
 test("conditions and right answers chosen by hand give means and SDs; everything is there again after a reload", async ({ page, baseURL }) => {
   const sv = await handOut(page, baseURL);
   await openResults(page, sv);

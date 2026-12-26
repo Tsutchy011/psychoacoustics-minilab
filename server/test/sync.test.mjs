@@ -9,7 +9,7 @@ import { newCode, placeOf, showCode } from "../../js/teacher-code.js";
 import { LIST_KEY, TWICE_KEY, mySessions } from "../../js/sessions.js";
 import { memoryStorage, readLibrary } from "../../survey/saved.js";
 import { DRAFT_KEY, change, keepSurvey, removeRow, rowsOf, readWs } from "../../js/workspace.js";
-import { readKept } from "../../js/kept.js";
+import { findKept, keepAn, keepFigs, readKept } from "../../js/kept.js";
 import { SETS_KEY, readSets } from "../../survey/sets.js";
 import { NOTE_KEY, collect } from "../../js/sync-store.js";
 import { baseOf, tidy } from "../../js/sync-merge.js";
@@ -141,6 +141,25 @@ test("what the server gets: neither the code, nor the key of the encryption, nor
   assert.ok(opened >= 5);
   // The replies, and what the browsers hold: the code is in its own place only
   for (const st of [mac.st, phone.st]) assert.deepEqual(Object.entries(all(st)).filter(([, v]) => v.includes(c)).map(([k]) => k), [CODE_KEY]);
+});
+
+test("analyses and figures of one copy, made on two devices, more than it has room for: both have the same, and all else goes on", async () => {
+  for (const [n, size, an, figs] of [[12, 0, 24, 24], [20, 4000, 29, 29], [50, 0, 60, 90]]) {
+    const mac = device("Mac", teacherBrowser().st), phone = device("iPhone");
+    await phone.sync.link(await mac.sync.issue());
+    for (const [d, who] of [[mac, "m"], [phone, "p"]]) {
+      const some = Array.from({ length: n }, (_, i) => ({ id: who + i, title: `${who} ${i}`, of: ["q1"], text: "x".repeat(size) }));
+      assert.ok(keepAn("sv22222", some, d.st) && keepFigs("sv22222", some, d.st));
+    }
+    for (const d of [phone, mac, phone, mac]) assert.equal(await d.sync.round(), true);
+    assert.deepEqual(items(phone.st), items(mac.st));
+    const e = findKept("sv22222", mac.st);
+    assert.deepEqual([e.an.length, e.figs.length], [an, figs]);
+    save(mac.st, "そのあとの変更");
+    await mac.sync.round();
+    await phone.sync.round();
+    assert.ok(row(phone.st, "そのあとの変更"));
+  }
 });
 
 test("a code that nobody has issued: nothing is linked, and the list here stays as it was", async () => {

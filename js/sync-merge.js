@@ -26,7 +26,7 @@
 
 import { newId } from "./survey/form.js";
 import { sorted, weave } from "./join.js";
-import { fitKept } from "./kept.js";
+import { cleanAn, cleanFigs, fitKept } from "./kept.js";
 import { weekNo } from "./workspace.js";
 import { markOf } from "../survey/resume.js";
 
@@ -178,11 +178,12 @@ export function tidy(items) {
 
 const union = (a, b) => [...a, ...b.filter(x => !a.some(y => y.id === x.id))];
 const later = (a, b) => ((a.seen || 0) > (b.seen || 0) ? a : b);
-/** Two copies of the same handout: what either of them knows. Of its words, the ones that students had later. */
+/** Two copies of the same handout: what either of them knows, as far as a copy has room for it (or no browser could store
+ *  it as it is, and nothing would be the same any more). Of its words, the ones that students had later. */
 function keptOf(r, l) {
   const one = (a, b) => {
     const { form, seen } = !b.form ? a : !a.form ? b : later(a, b);
-    return JSON.parse(JSON.stringify({ ...a, ...b, form, seen, ...(a.an && b.an ? { an: union(b.an, a.an) } : {}), ...(a.figs && b.figs ? { figs: union(b.figs, a.figs) } : {}) }));
+    return JSON.parse(JSON.stringify({ ...a, ...b, form, seen, ...(a.an && b.an ? { an: cleanAn(union(b.an, a.an)) } : {}), ...(a.figs && b.figs ? { figs: cleanFigs(union(b.figs, a.figs)) } : {}) }));
   };
   const e = one(r, l);
   if (r.pack && l.pack) e.pack = { ...l.pack, steps: l.pack.steps.map(s => one(r.pack.steps.find(x => x.sid === s.sid) || {}, s)) };

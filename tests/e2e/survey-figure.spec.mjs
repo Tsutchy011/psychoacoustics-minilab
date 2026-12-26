@@ -51,6 +51,28 @@ const save = async (page, what, id = "g1") => {
 const png = path => { const b = readFileSync(path); expect(b.subarray(1, 4).toString()).toBe("PNG"); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
 const noOverflow = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
+test("more figures than one device can add, as from several (教員コード): all are shown, and none goes when one is changed", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL), key = "pc.survey.panel." + sv.sid, stored = () => page.evaluate(k => ((JSON.parse(localStorage.getItem(k)) || {}).figs || []).map(d => d.title), key);
+  await openResults(page, sv);
+  await byId(page, "fig-make-q3").click();
+  await part(page, "look");
+  await byId(page, "fig-title").fill("見出し 1");
+  await expect.poll(stored).toEqual(["見出し 1"]);
+  await page.goto("about:blank");                                                          // (the page writes when it is left)
+  await page.goto("./");
+  await page.evaluate(k => {
+    const st = JSON.parse(localStorage.getItem(k));
+    st.figs = Array.from({ length: 34 }, (_, i) => ({ ...st.figs[0], id: "g" + (i + 1), title: "見出し " + (i + 1) }));
+    localStorage.setItem(k, JSON.stringify(st));
+  }, key);
+  await page.goto(`share.html#open=${sv.sid}`);
+  await expect(page.locator("[data-testid^=fig-card-]")).toHaveCount(34);
+  await byId(page, "fig-open-g34").click();
+  await part(page, "look");
+  await byId(page, "fig-title").filter({ visible: true }).fill("最後の図");
+  await expect.poll(stored).toEqual([...Array.from({ length: 33 }, (_, i) => "見出し " + (i + 1)), "最後の図"]);
+});
+
 test("a question becomes a figure; kind, groups, a test and a heading at a press; all of it is there after a reload", async ({ page, baseURL }) => {
   await openResults(page, await handOut(page, baseURL));
   await expect(byId(page, "tab-each")).toHaveAttribute("aria-pressed", "true");

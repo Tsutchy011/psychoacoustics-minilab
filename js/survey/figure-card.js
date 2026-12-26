@@ -25,6 +25,7 @@ import { palette, LIGHT, svgToPng } from "../charts.js";
 import { daysText, fileName, reportSvg } from "../report.js";
 import { resultWords } from "../result-words.js";
 import { growFrom, icon, menuButton, OUT_MS } from "../ui.js";
+import { FIGS_READ } from "../kept.js";
 import { parseValue } from "./form.js";
 import { addPageWords } from "./words.js";
 import {
@@ -143,7 +144,7 @@ export function createFigures({
   const defs = [];
   for (const d of Array.isArray(state.figs) ? state.figs : []) {
     const c = clean(d);
-    if (!c || defs.length >= FIG_LIMITS.figs) continue;
+    if (!c || defs.length >= FIGS_READ) continue;           // (more than can be added here: other devices have some as well)
     if (defs.some(x => x.id === c.id)) c.id = newFigId(new Set(defs.map(x => x.id)));
     defs.push(c);
   }

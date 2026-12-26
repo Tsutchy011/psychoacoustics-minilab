@@ -30,6 +30,7 @@ import {
   titleOf, chartWords, resultText, textOf, howText, leftText, tableOf, csvLines, analysisReport, questionList, condName, levelName,
 } from "./analysis-text.js";
 import { aiRequest } from "./analysis-ai.js";
+import { AN_READ } from "../kept.js";
 
 const w = (key, vars) => t("svp.an." + key, vars);
 /** The same for places that draw no line breaks themselves: labels, placeholders, options, files. */
@@ -53,7 +54,7 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
   const defs = [];
   for (const d of Array.isArray(state.an) ? state.an : []) {
     const c = cleanDef(form, d);
-    if (!c || defs.length >= AN_LIMITS.defs) continue;
+    if (!c || defs.length >= AN_READ) continue;             // (more than can be added here: other devices have some as well)
     if (defs.some(x => x.id === c.id)) c.id = newAnId(new Set(defs.map(x => x.id)));
     defs.push(c);
   }

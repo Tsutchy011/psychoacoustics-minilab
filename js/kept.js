@@ -24,8 +24,10 @@ export const KEPT_FORMAT = "psychoacoustics-minilab/kept";    // the file's "for
 export const KEPT_MAX = 600;                 // entries; the oldest go first
 export const KEPT_CHARS = 1_200_000;         // characters of JSON (browsers allow about 2.5 to 5 million in all)
 const FILE_ITEMS = 1000;                     // entries read from one file
-const AN_MAX = 20, AN_CHARS = 40_000;        // 条件別の集計 of one survey, and characters of their JSON
-const FIGS_MAX = 30, FIGS_CHARS = 40_000;    // the same for its figures
+// 条件別の集計 and figures of one survey, and characters of their JSON. (A results page adds 20 and 30 at most, js/survey; those
+// of several browsers may be joined, js/sync-merge.js, so more are read. What is joined has to keep to this as well)
+export const AN_READ = 60, FIGS_READ = 90;
+const SETTINGS_CHARS = 120_000;
 
 const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
@@ -39,14 +41,14 @@ function cleanLink(v) {
 }
 
 /** Settings of a results page; what they say is checked where they are used (js/survey/analysis.js, js/survey/figure.js). */
-function cleanSettings(v, max, chars) {
+function cleanSettings(v, max) {
   if (!Array.isArray(v)) return undefined;
   const out = [];
   let size = 0;
-  for (const { note, ...d } of v.filter(isObj).slice(0, max)) if ((size += JSON.stringify(d).length) <= chars) out.push(d);
+  for (const { note, ...d } of v.filter(isObj).slice(0, max)) if ((size += JSON.stringify(d).length) <= SETTINGS_CHARS) out.push(d);
   return out;
 }
-const cleanAn = v => cleanSettings(v, AN_MAX, AN_CHARS), cleanFigs = v => cleanSettings(v, FIGS_MAX, FIGS_CHARS);
+export const cleanAn = v => cleanSettings(v, AN_READ), cleanFigs = v => cleanSettings(v, FIGS_READ);
 
 /** One entry, checked, or null when nothing can be handed out from it. strict (from a file): the questions are checked in
  *  full as well (in this browser they were when they were handed out, and they are again before the next time). */
