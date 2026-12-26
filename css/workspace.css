@@ -47,6 +47,8 @@
 .screen { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; animation: screen-in 0.2s ease-out; }
 
 /* ---- 授業・マイ教材 ---- */
+/* index.html#my, #catalog: the page opens at its top. (Safari would go to the part of that name, past the header) */
+#my, #catalog { scroll-margin-top: 1000rem; }
 .ws-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; }
 .ws-title h1 { font-size: var(--step-3); }
 /* 教員コード: how the sync with the teacher's other devices stands, and the way to it while it is not in use */

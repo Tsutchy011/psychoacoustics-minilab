@@ -57,6 +57,17 @@ test("a new browser opens the catalogue, one with something of a teacher their m
   await expect(rows(page)).toHaveCount(1);
 });
 
+test("the page of the materials opens at its top, with the header: its address names a part of the page, where Safari would go", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  await has(page, { "pc.survey.library": library(...Array.from({ length: 9 }, (_, i) => `第${i + 1}回 質問`)) });
+  await expect(rows(page).first()).toBeVisible();
+  for (const to of ["my", "catalog", "my"]) {
+    await page.evaluate(h => { scrollTo(0, 0); document.getElementById(h).hidden = false; location.hash = ""; location.hash = h; }, to);
+    await expect(page.locator(`#tabs a[data-tab=${to}]`)).toHaveAttribute("aria-current", "page");
+    expect(await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(Math.round(scrollY))))))).toBe(0);
+  }
+});
+
 test("what this browser kept before is listed once each, with the same buttons in the same places, and is not changed by looking at it", async ({ page, baseURL }) => {
   const sv = await handOut(page, baseURL, { exp: "survey", form: FORM("第11回 ふりかえり"), config: CONFIG("第11回") });
   const ex = await handOut(page, baseURL, { exp: "magnitude", config: CONFIG("第10回") });
@@ -158,7 +169,7 @@ test("a whole term prepared in advance: the empty weeks to come stand in one lin
   await id(page, "form-title").fill("予習アンケート");
   await page.locator(".sve-item .sve-title").first().fill("方向は、何で分かると思いますか。");
   await page.goto("./");
-  expect((await texts(cards)).slice(0, 4)).toEqual(["第8回 両耳聴", "第7回", "第6回", "第5回 音の大きさ"]);
+  await expect.poll(async () => (await texts(cards)).slice(0, 4)).toEqual(["第8回 両耳聴", "第7回", "第6回", "第5回 音の大きさ"]);
   expect(await texts(ahead.locator("button"))).toEqual([9, 10, 11, 12, 13, 14].map(n => `＋第${n}回`));
 
   // While something is looked for there is only what was found
