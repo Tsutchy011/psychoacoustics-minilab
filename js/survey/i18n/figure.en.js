@@ -45,6 +45,8 @@ export default {
   "move.up": "Up: {n}",
   "move.same": "Same: {n}",
   "move.down": "Down: {n}",
+  "played": "{a}: {s}",
+  "rightOf": "{k} of {n} chose the right answer",
 
   "title.empty": "New figure",
   "title.row": "{q} {row}",
@@ -109,6 +111,11 @@ export default {
   "how.over": "Several answers could be chosen, so one person can be in more than one group.",
   "how.test": "A class is not a random sample, so please take the test as a rough guide.",
   "how.n": ({ n }) => `${people(n)}.`,
+
+  // One picture for a section (js/survey/section-report.js)
+  "sheet.right": "The bar in colour is the right answer.",
+  "sheet.none": "Answers that nobody chose are left out.",
+  "sheet.foot": "MiniLab (Psychoacoustics Minilab)",
 
   "folk": "those who answered “{a}”",
   "folk.chose": "those who chose “{a}”",

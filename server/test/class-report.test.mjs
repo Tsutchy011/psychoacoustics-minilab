@@ -8,7 +8,7 @@ import { summarize, topRows } from "../../js/stats.js";
 import { chartSvg, matrixOf, matrixSvg } from "../../js/charts.js";
 import { widthOf, linesOf } from "../../js/svg-text.js";
 import { classTable, chartNotes, classWords, classReport } from "../../js/class-report.js";
-import { reportSvg, daysText, fileName } from "../../js/report.js";
+import { reportSvg, chartRoom, daysText, fileName } from "../../js/report.js";
 import { plain } from "../../js/wrap-ja.js";
 import { wordsOf, ODD } from "./words.mjs";
 
@@ -150,4 +150,83 @@ test("a picture is only as wide as its table and chart need, and never too wide"
   assert.ok(textOf(svg).includes("2行目"));
   const wide = reportSvg({ title: "広い表", table: { head: ["条件", ...Array.from({ length: 14 }, (_, i) => "水準" + i)], rows: [["大", ...Array.from({ length: 14 }, () => ({ text: "100.0%", note: "SD 12.3" }))]] } });
   assert.match(wide, /^<svg viewBox="0 0 1196 /);
+});
+
+// ---------------------------------------------------------------- many charts on one sheet: one or two columns
+
+const box = (w, h, s) => `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" role="img"><rect width="${w}" height="${h}" fill="#FFFFFF"/><text x="4" y="20">${s}</text></svg>`;
+/** The charts on a sheet: { x, y, w, h } in their order; and where a line of text stands: { x, y }. */
+const chartsAt = svg => [...svg.matchAll(/<svg x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => m.slice(1, 5).map(Number)).map(([x, y, w, h]) => ({ x, y, w, h }));
+const lineAt = (svg, s) => { const m = [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]*)<\/text>/g)].find(x => x[3] === s); assert.ok(m, s); return { x: Number(m[1]), y: Number(m[2]) }; };
+const sizeOf = svg => svg.match(/^<svg viewBox="0 0 ([\d.]+) ([\d.]+)"/).slice(1).map(Number);
+
+test("two columns: what stands side by side is aligned, a heading and a wide chart take the whole width", () => {
+  const w = chartRoom(2), c = (i, h, more = {}) => ({ title: `問${i}`, svg: box(w, h, "図" + i), ...more });
+  const svg = reportSvg({ cols: 2, eyebrow: "第11回", title: "環境音クイズ", sub: ["2026年12月25日"], notes: ["色のついた棒が正解です。"], foot: "MiniLab", charts: [
+    c(1, 60, { head: "①（そのままの音）", played: ["水を注ぐ音"], text: ["24人中23人が正解"] }), c(2, 120, { played: ["缶を開ける音"], text: ["24人中21人が正解"] }),
+    c(3, 60, { text: ["24人中24人が正解"] }), c(4, 100, { head: "②（雑音駆動音声）" }), { title: "広い図", svg: box(660, 200, "図5"), wide: true }, c(6, 80), c(7, 80),
+  ] });
+  wellFormed(svg);
+  assert.equal(sizeOf(svg)[0], 728);
+  const at = chartsAt(svg), [a, b, third, fourth, wide, f6, f7] = at;
+  assert.equal(at.length, 7);
+  assert.deepEqual([a.x, b.x, a.w, b.w, a.h, b.h], [34, 34 + w + 28, w, w, 60, 120], "each chart keeps its size");
+  assert.equal(a.y, b.y);
+  for (const [l, r] of [["問1", "問2"], ["水を注ぐ音", "缶を開ける音"], ["24人中23人が正解", "24人中21人が正解"], ["問6", "問7"]]) assert.equal(lineAt(svg, l).y, lineAt(svg, r).y, `${l} and ${r} on one line`);
+  assert.ok(lineAt(svg, "水を注ぐ音").y > b.y + b.h, "under the taller of the two charts");
+  assert.ok(lineAt(svg, "24人中23人が正解").y > lineAt(svg, "水を注ぐ音").y);
+  assert.ok(lineAt(svg, "①（そのままの音）").y < lineAt(svg, "問1").y && lineAt(svg, "②（雑音駆動音声）").y < lineAt(svg, "問4").y);
+  assert.deepEqual([third.x, fourth.x], [34, 34], "after a heading, a new row");
+  assert.ok(fourth.y > third.y + third.h);
+  assert.deepEqual([wide.x, wide.w], [34, 660]);
+  assert.ok(wide.y > fourth.y + fourth.h && f6.y > wide.y + wide.h && f6.y === f7.y && f7.x > f6.x);
+  assert.equal((svg.match(/<ellipse/g) || []).length, 2, "a ♪ before each sound");
+  // Nothing runs over what comes next, or off the sheet
+  const below = at.map(r => r.y + r.h), H = sizeOf(svg)[1];
+  assert.ok(Math.max(...below) < lineAt(svg, "色のついた棒が正解です。").y && lineAt(svg, "MiniLab").y < H);
+});
+
+test("one column: a sheet that a phone shows without zooming, everything one under the other", () => {
+  const charts = [1, 2, 3, 4, 5].map(i => ({ title: `問${i}`, svg: box(444, 90, "図" + i), played: [`音${i}`], text: [`文${i}`], wide: i === 3 }));
+  const one = reportSvg({ cols: 1, title: "環境音クイズ", charts }), at = chartsAt(one);
+  wellFormed(one);
+  assert.equal(sizeOf(one)[0], 500);
+  assert.ok(at.every(r => r.x === 28 && r.w === 444));
+  for (let i = 1; i < 6; i++) {
+    const ys = [lineAt(one, `問${i}`).y, at[i - 1].y + at[i - 1].h, lineAt(one, `音${i}`).y, lineAt(one, `文${i}`).y, i < 5 ? lineAt(one, `問${i + 1}`).y - 16 : 1e9];
+    assert.deepEqual([...ys].sort((a, b) => a - b), ys, `問${i} stands in its place`);
+  }
+  const two = reportSvg({ cols: 2, title: "環境音クイズ", charts: charts.map(c => ({ ...c, wide: false, svg: box(316, 90, "図") })) });
+  assert.ok(sizeOf(two)[1] < sizeOf(one)[1] * 0.75, "two columns are lower");
+});
+
+test("a table under each chart: its own numbers, none of them cut, however many columns there are", () => {
+  const small = { head: ["回答", "割合", "人数"], rows: [["水を注ぐ", "95.8%", "23"], ["わからない", "4.2%", "1"]] }, long = { head: ["項目", ...Array.from({ length: 9 }, (_, i) => "選択肢" + i), "人数"], rows: [["雑音なし・途切れあり", ...Array.from({ length: 9 }, (_, i) => ({ text: `${i}1.8%`, note: "12" })), "24"]] };
+  const svg = reportSvg({ cols: 2, title: "表", charts: [{ svg: box(316, 80, "a"), table: small }, { svg: box(316, 120, "b"), table: small }, { svg: box(660, 80, "c"), table: long, wide: true }] });
+  wellFormed(svg);
+  const all = textOf(svg);
+  for (let i = 0; i < 9; i++) assert.ok(all.includes(`${i}1.8%`), `${i}1.8% is there`);
+  assert.equal((all.match(/95\.8%/g) || []).length, 2);
+  const groups = [...svg.matchAll(/<g transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)"><rect x="0" y="0.0" width="([\d.]+)"/g)].map(m => m.slice(1).map(Number));
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0][1], groups[1][1], "side by side at one height");
+  assert.deepEqual([groups[0][2], groups[0][3]], [1, 316]);
+  assert.ok(groups[2][2] < 1 && Math.abs(groups[2][2] * groups[2][3] - 660) < 1, "a wide one is made smaller as a whole");
+});
+
+test("what teachers wrote is only text on a sheet, and an empty part takes no room", () => {
+  const bad = '<img src=x onerror="alert(1)">&', svg = reportSvg({ cols: 2, title: bad, eyebrow: bad, sub: [bad], notes: [bad], foot: bad, charts: [{ head: bad, title: bad, sub: [bad], svg: box(316, 60, "a"), played: [bad], text: [bad], table: { head: [bad, bad], rows: [[bad, { text: bad, note: bad }]] } }] });
+  wellFormed(svg);
+  assert.ok(!svg.includes("<img") && svg.includes("&lt;img"));
+  const bare = reportSvg({ cols: 1, title: "T", charts: [{ svg: box(444, 100, "a") }] }), empty = reportSvg({ cols: 1, title: "T", sub: ["", null], charts: [{ head: "", title: "", sub: [], svg: box(444, 100, "a"), played: [""], text: [], table: { head: [], rows: [] } }], notes: [""], foot: "" });
+  assert.equal(empty, bare);
+});
+
+test("what was played also stands in the large picture of one figure, between the chart and the words", () => {
+  const svg = reportSvg({ title: "1番", charts: [{ svg: box(720, 200, "図"), played: ["水を注ぐ音", "コップに<b>入れる</b>"] }], summary: ["23人が正解しました。"], heads: { summary: "結果の説明" } });
+  wellFormed(svg);
+  const [c] = chartsAt(svg), at = ["水を注ぐ音", "コップに&lt;b&gt;入れる&lt;/b&gt;", "結果の説明", "23人が正解しました。"].map(s => lineAt(svg, s).y);
+  assert.ok(c.y + c.h < at[0]);
+  assert.deepEqual([...at].sort((a, b) => a - b), at);
+  assert.equal((svg.match(/<ellipse/g) || []).length, 2);
 });

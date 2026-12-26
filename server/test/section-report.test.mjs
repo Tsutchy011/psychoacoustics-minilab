@@ -1,0 +1,180 @@
+// Tests of the pictures to hand out after class, one for each section of a survey (js/survey/section-report.js): which figures
+// stand on which sheet, in one or two columns, what is written under them, and what never gets there by itself (the words
+// that students wrote). The class of 24 is fixtures/sound-class.mjs.
+//   node --test server/test/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { LIGHT } from "../../js/charts.js";
+import { cleanForm } from "../../js/survey/form.js";
+import { cleanFig, firstFig } from "../../js/survey/figure.js";
+import { sourceWords } from "../../js/survey/figure-text.js";
+import { cleanSheet, colsOf, figsIn, sheetScale, sheetsOf, sheetSvg } from "../../js/survey/section-report.js";
+import { FORM, ROWS, RIGHT, PLAYED } from "./fixtures/sound-class.mjs";
+import { FORM as CLASS, ROWS as CLASS_ROWS, QUIZ, QUIZ_ROWS } from "./fixtures/figure-class.mjs";
+import { wordsOf, ODD } from "./words.mjs";
+
+const T = { ja: await wordsOf("ja"), en: await wordsOf("en") };
+const ctxOf = (rows = ROWS, lang = "ja") => ({ rows, lang, words: sourceWords(T[lang]) });
+const figs = (list, form = FORM, rows = ROWS) => list.map((raw, i) => cleanFig(form, { id: "g" + (i + 1), ...raw }, ctxOf(rows)));
+/** A figure for each of the eight sounds, with its right answer and what was played. */
+const EIGHT = figs(Object.entries(RIGHT).map(([id, o]) => ({ of: [id], mark: [`${id}=${o}`], right: true, stimulus: { [id]: PLAYED[id] } })));
+const keys = list => list.map(s => [s.title, s.figs.map(f => f.key).join(" ")]);
+const draw = (sheet, raw = {}, { form = FORM, rows = ROWS, lang = "ja", ...more } = {}) => sheetSvg(form, sheet, T[lang], { ctx: ctxOf(rows, lang), options: cleanSheet(raw), day: "2026年12月25日", ...more });
+const linesOf = svg => [...svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map(m => m[1].replace(/<[^>]+>/g, " ").replace(/\u00a0/g, " "));
+const wordsIn = svg => linesOf(svg).join("").replace(/\s/g, "");
+const sizeOf = svg => svg.match(/^<svg viewBox="0 0 ([\d.]+) ([\d.]+)"/).slice(1).map(Number);
+function wellFormed(svg) {
+  const open = [];
+  for (const m of svg.matchAll(/<(\/?)([a-zA-Z]+)((?:\s+[\w:-]+="[^"<]*")*)\s*(\/?)>|<|&(?!(?:amp|lt|gt|quot|#39|#\d+);)/g)) {
+    assert.ok(m[2], `stray character in …${svg.slice(Math.max(0, m.index - 60), m.index + 40)}…`);
+    if (m[1]) assert.equal(open.pop(), m[2]); else if (!m[4]) open.push(m[2]);
+  }
+  assert.deepEqual(open, []);
+}
+
+test("one sheet for each section, with every question on it, before any figure has been made", () => {
+  const list = sheetsOf(FORM, [], ctxOf());
+  assert.deepEqual(keys(list), [["まず聴いてみる", "q:g1"], ["音韻修復", "q:a1"], ["環境音クイズ", "q:e1 q:e2 q:e3 q:e4 q:e5 q:e6 q:e7 q:e8"]], "what was written (a2) is not among them");
+  assert.deepEqual(list[2].figs.map(f => [f.no, f.made]), [4, 5, 6, 7, 8, 9, 10, 11].map(n => [n, false]));
+  assert.deepEqual(list[2].figs.map(f => f.head), ["①（そのままの音）", "", "", "", "②（雑音駆動音声）", "", "", ""]);
+  // A survey without sections is one sheet under its own title; numbers and times are figures, words are not
+  assert.deepEqual(keys(sheetsOf(CLASS, [], ctxOf(CLASS_ROWS))), [["第13回 ふりかえり", "q:q1 q:q2 q:q3 q:q4 q:q5 q:q6 q:q7 q:q8"]]);
+});
+
+test("a question with a figure stands there as the teacher made it; the others get the usual one, in the same style where the choices are the same", () => {
+  const made = figs([{ of: ["e2"], kind: "column", color: "3", title: "2番の音", mark: ["e2=o3"], right: true }, { of: ["a2"], kind: "cloud" }, { of: ["a1"] }, { of: ["a1"], by: "e5" }]), list = sheetsOf(FORM, made, ctxOf());
+  assert.deepEqual(keys(list), [["まず聴いてみる", "q:g1"], ["音韻修復", "f:g3 f:g4 f:g2"], ["環境音クイズ", "q:e1 f:g1 q:e3 q:e4 q:e5 q:e6 q:e7 q:e8"]], "written answers only where a figure of them was made; two figures of one question both stand there");
+  const sound = list[2].figs;
+  assert.deepEqual(sound.map(f => [f.def.kind, f.def.color]), Array.from({ length: 8 }, () => ["column", "3"]));
+  assert.deepEqual(sound.map(f => [f.def.title, f.def.right]), sound.map(f => (f.made ? ["2番の音", true] : ["", false])), "its title and its right answer are its own");
+  assert.equal(made.length, 4, "no figure was made for the page");
+  // Someone's own style of a part of the class is no example for the others
+  assert.equal(firstFig(FORM, "e1", figs([{ of: ["e2"], kind: "donut", where: [{ v: "a1", in: ["o0"] }] }]), ctxOf()).kind, "");
+  // In a quiz the right answer is picked out without being asked for
+  assert.deepEqual(firstFig(QUIZ, "k2", [], ctxOf(QUIZ_ROWS)).mark, ["k2=o1"]);
+});
+
+test("a figure of several questions stands with the last of them, and takes the place of their own; points of a quiz come last", () => {
+  const both = figs([{ of: ["e1", "e2", "e3", "e4"] }, { of: ["a1", "e6"] }, { of: [] }]);
+  assert.deepEqual(keys(sheetsOf(FORM, both, ctxOf())), [["まず聴いてみる", "q:g1"], ["音韻修復", "q:a1"], ["環境音クイズ", "f:g1 q:e5 f:g2 q:e7 q:e8"]]);
+  const rows = figs([{ of: ["g1.r0", "g1.r2"] }]);
+  assert.deepEqual(keys(sheetsOf(FORM, rows, ctxOf()))[0], ["まず聴いてみる", "f:g1"]);
+  const quiz = figs([{ of: ["$score"] }, { of: ["k3"] }], QUIZ, QUIZ_ROWS);
+  assert.deepEqual(keys(sheetsOf(QUIZ, quiz, ctxOf(QUIZ_ROWS))), [["小テスト", "q:k1 q:k2 f:g2 f:g1"]]);
+});
+
+test("a section with headings can be parted into one sheet for each of them", () => {
+  const list = sheetsOf(FORM, EIGHT, ctxOf(), { split: true });
+  assert.deepEqual(keys(list), [["まず聴いてみる", "q:g1"], ["音韻修復", "q:a1"], ["環境音クイズ　①（そのままの音）", "f:g1 f:g2 f:g3 f:g4"], ["環境音クイズ　②（雑音駆動音声）", "f:g5 f:g6 f:g7 f:g8"]]);
+  assert.equal(new Set(list.map(s => s.id)).size, 4);
+  assert.ok(list.every(s => s.figs.every(f => !f.head)), "the heading is in the title");
+  // Questions before the first heading, and a heading with nothing to show
+  const q = id => ({ id, type: "radio", title: id, options: [{ id: "x", label: "A" }, { id: "y", label: "B" }] });
+  const form = cleanForm({ title: "T", items: [q("a"), { id: "h1", type: "text", title: "見出し1" }, { id: "w", type: "paragraph", title: "感想" }, { id: "h2", type: "text", title: "見出し2" }, q("b")] }), c = ctxOf([]);
+  assert.deepEqual(keys(sheetsOf(form, [], c, { split: true })), [["T", "q:a"], ["T　見出し2", "q:b"]]);
+  assert.deepEqual(sheetsOf(form, [], c)[0].figs.map(f => f.head), ["", "見出し2"]);
+});
+
+test("the sheet of the quiz with sounds: names, sounds, how many were right, in two columns and in both languages", () => {
+  for (const lang of ["ja", "en"]) {
+    const [, , sheet] = sheetsOf(FORM, EIGHT, ctxOf(ROWS, lang)), svg = draw(sheet, {}, { lang, eyebrow: "音響学2 <第11回>" });
+    wellFormed(svg);
+    assert.doesNotMatch(svg, ODD);
+    assert.equal(sizeOf(svg)[0], 728, "eight figures: two columns");
+    const all = wordsIn(svg);
+    for (const s of Object.values(PLAYED)) assert.ok(all.includes(s.replace(/\s/g, "")), s);
+    assert.ok(all.includes("音響学2&lt;第11回&gt;") && all.includes("環境音クイズ"));
+    for (const [k, n] of [[23, 1], [21, 1], [24, 2], [15, 1], [12, 1], [14, 1], [16, 1]]) assert.equal(all.split(lang === "ja" ? `24人中${k}人が正解` : `${k}of24chosetherightanswer`).length - 1, n, `${k} were right`);
+    assert.ok(all.includes(lang === "ja" ? "色のついた棒が正解です。だれも選ばなかった選択肢は省いています。" : "Thebarincolouristherightanswer.Answersthatnobodychoseareleftout."));
+    assert.equal((svg.match(/<svg x=/g) || []).length, 8);
+    assert.equal((svg.match(/<ellipse/g) || []).length, 8);
+  }
+});
+
+test("choices that nobody made are left out, never the right one, a step of a scale or an answer that was given", () => {
+  const [, , sheet] = sheetsOf(FORM, EIGHT, ctxOf()), all = wordsIn(draw(sheet, { every: true })), some = wordsIn(draw(sheet));
+  assert.equal(all.split("教会の鐘").length - 1, 9, "in each of the eight figures, and once as a sound");
+  assert.equal(some.split("教会の鐘").length - 1, 2);
+  assert.ok(!all.includes("省いています"));
+  // Nobody was right: the right answer is still there, at 0%
+  const wrong = ROWS.map(r => ({ ...r, answers: { ...r.answers, e1: "o8" } })), one = figs([{ of: ["e1"], mark: ["e1=o7"], right: true }]);
+  const svg = draw(sheetsOf(FORM, one, ctxOf(wrong))[2], { skip: ["e2", "e3", "e4", "e5", "e6", "e7", "e8"].map(id => "q:" + id) }, { rows: wrong }), words = wordsIn(svg);
+  assert.ok(words.includes("水を注ぐ") && words.includes("24人中0人が正解") && !words.includes("足音"));
+  assert.equal(sizeOf(svg)[0], 500, "one figure: one column");
+  // A scale is shown from end to end, also where nobody chose 1; so are shares of a grid in words that stand in an order
+  const scales = wordsIn(draw(sheetsOf(CLASS, [], ctxOf(CLASS_ROWS))[0], {}, { form: CLASS, rows: CLASS_ROWS }));
+  assert.ok(scales.includes("0%12345") || /0%/.test(scales), "授業の後の理解度: 1 at 0%");
+  // What the teacher left out is told, what was only empty is not
+  const hidden = figs([{ of: ["e5"], hide: ["e5=o8"] }]), lines = linesOf(draw(sheetsOf(FORM, hidden, ctxOf())[2]));
+  assert.deepEqual(lines.filter(s => s.includes("を除く")), ["「わからない」を除く"]);
+});
+
+test("the parts of a sheet: each can be left out, tables are only there when asked for", () => {
+  const [, , sheet] = sheetsOf(FORM, EIGHT, ctxOf()), all = raw => wordsIn(draw(sheet, raw));
+  assert.ok(!all({ parts: { title: false } }).includes("①1番") && all({}).includes("①1番"));
+  assert.ok(!all({ parts: { stimulus: false } }).includes("水を注ぐ音"));
+  assert.ok(!all({ parts: { text: false } }).includes("人が正解"));
+  assert.ok(!all({}).includes("95.8%") && all({ parts: { table: true } }).includes("95.8%"));
+  // One figure without its sound: the teacher took it out of that one
+  const own = EIGHT.map((d, i) => (i ? d : { ...d, parts: { ...d.parts, stimulus: false } }));
+  const words = wordsIn(draw(sheetsOf(FORM, own, ctxOf())[2]));
+  assert.ok(!words.includes("水を注ぐ音") && words.includes("缶を開ける音"));
+  // Left out by its key, whether it is one of the page or the usual one; a heading goes with the last of its figures
+  const less = draw(sheet, { skip: ["f:g1", "f:g5", "f:g6", "f:g7", "f:g8"] });
+  assert.ok(!wordsIn(less).includes("①1番") && wordsIn(less).includes("①2番") && wordsIn(less).includes("①（そのままの音）") && !wordsIn(less).includes("②（雑音駆動音声）"));
+});
+
+test("columns: by the number of figures that are drawn, or as chosen; a figure of many rows takes both", () => {
+  const list = sheetsOf(FORM, EIGHT, ctxOf()), cols = (s, raw = {}) => colsOf(s, cleanSheet(raw));
+  assert.deepEqual(list.map(s => cols(s)), [1, 1, 2]);
+  assert.deepEqual([cols(list[2], { cols: 1 }), cols(list[0], { cols: 2 }), cols(list[2], { skip: ["f:g1", "f:g2", "f:g3", "f:g4", "f:g5"] })], [1, 2, 1]);
+  const svg = draw(list[0], { cols: 2 }), [, x, , w] = svg.match(/<svg x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/);
+  assert.deepEqual([Number(x), Number(w)], [34, 660]);
+  const one = draw(list[2], { cols: 1 }), two = draw(list[2], { cols: 2 });
+  assert.ok(sizeOf(one)[1] / sizeOf(one)[0] > 4 && sizeOf(two)[1] / sizeOf(two)[0] < 1.9, "for a phone, and for a page");
+});
+
+test("figures nobody has answered are not drawn, and people are counted by section", () => {
+  const rows = ROWS.map((r, i) => ({ ...r, answers: i < 10 ? r.answers : { g1: r.answers.g1, a1: r.answers.a1 } })).map(r => { const { e8: _, ...rest } = r.answers; return { ...r, answers: rest }; });
+  const list = sheetsOf(FORM, [], ctxOf(rows)), n = s => linesOf(draw(s, {}, { rows })).find(l => /回答者 \d+人$/.test(l));
+  assert.deepEqual(list.map(n), ["2026年12月25日　回答者 24人", "2026年12月25日　回答者 24人", "2026年12月25日　回答者 10人"]);
+  assert.equal(figsIn(list[2], cleanSheet({})).length, 7);
+  assert.ok(!wordsIn(draw(list[2], {}, { rows })).includes("②8番"));
+  assert.deepEqual(figsIn(sheetsOf(FORM, [], ctxOf([]))[2], cleanSheet({})), []);
+});
+
+test("words of students get on a sheet only by a figure that the teacher made, and only as text", () => {
+  const rows = ROWS.map((r, i) => ({ ...r, answers: { ...r.answers, a2: i % 2 ? "秘密の感想<b>です</b>" : "秘密の感想" } }));
+  for (const s of sheetsOf(FORM, [], ctxOf(rows))) for (const raw of [{}, { every: true, parts: { table: true } }]) assert.ok(!draw(s, raw, { rows }).includes("秘密"));
+  const [, sheet] = sheetsOf(FORM, figs([{ of: ["a2"] }], FORM, rows), ctxOf(rows)), svg = draw(sheet, {}, { rows });
+  assert.ok(svg.includes("秘密"));
+  wellFormed(svg);
+  assert.ok(!svg.includes("<b>"));
+});
+
+test("equal shares are equally long bars all over the sheet", () => {
+  const svg = draw(sheetsOf(FORM, EIGHT, ctxOf())[2]), bars = [...svg.matchAll(/<path d="M(-?[\d.]+) (-?[\d.]+)h(-?[\d.]+)q([\d.]+) 0[^"]*" fill="([^"]+)"/g)].map(m => ({ x: Number(m[1]), w: Number(m[3]) + Number(m[4]), fill: m[5] }));
+  const right = bars.filter(b => b.fill === LIGHT.cats[0]);
+  assert.equal(right.length, 8);
+  [23, 21, 24, 24, 15, 12, 14, 16].forEach((k, i) => assert.ok(Math.abs(right[i].w / right[2].w - k / 24) < 0.01, `figure ${i + 1}: ${(right[i].w / right[2].w).toFixed(3)} is ${k} of 24`));
+  assert.equal(new Set(bars.map(b => b.x)).size, 1, "and begin at the same place");
+});
+
+test("made-up numbers are marked, and the picture is large enough without being too large for a phone", () => {
+  const [, , sheet] = sheetsOf(FORM, EIGHT, ctxOf()), svg = draw(sheet, {}, { made: "見本の数値（実際の回答ではありません）" });
+  assert.ok(wordsIn(svg).includes("見本の数値（実際の回答ではありません）"));
+  const px = s => sizeOf(s).map(v => Math.round(v * sheetScale(s)));
+  assert.equal(px(svg)[0], 1920);
+  assert.equal(px(draw(sheet, { cols: 1 }))[0], 1080);
+  const long = `<svg viewBox="0 0 728 20000">`, [w, h] = px(long);
+  assert.ok(w * h <= 16.1e6 && w >= 728);
+});
+
+test("the choices of the dialog, from storage: what is not known goes", () => {
+  const plain = { cols: 0, split: false, every: false, parts: { title: true, stimulus: true, text: true, table: false }, skip: [] };
+  for (const raw of [undefined, null, 3, "x", [], {}]) assert.deepEqual(cleanSheet(raw), plain);
+  assert.deepEqual(cleanSheet({ cols: 3, split: "yes", parts: { title: 0, table: 1 }, skip: "f:g1" }), plain);
+  const own = { cols: 2, split: true, every: true, parts: { title: false, stimulus: false, text: false, table: true }, skip: ["f:g1", "q:e1", "q:$score"] };
+  assert.deepEqual(cleanSheet({ ...own, more: 1, skip: [...own.skip, "f:g1", "<b>", 3, "x:g1"] }), own);
+  assert.deepEqual(cleanSheet(own), own);
+});

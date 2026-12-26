@@ -43,6 +43,8 @@ export default {
   "move.up": "上がった人 {n}人",
   "move.same": "変わらない人 {n}人",
   "move.down": "下がった人 {n}人",
+  "played": "{a}：{s}",
+  "rightOf": "{n}人中{k}人が正解",
 
   // 題名と、だれの回答か
   "title.empty": "新しい図",
@@ -110,6 +112,11 @@ export default {
   "how.over": "複数を選べる設問で分けているため、同じ人が複数のグループに入っています。",
   "how.test": "授業の回答は無作為に選んだ標本ではないため、検定の結果は目安としてください。",
   "how.n": "回答者 {n}人。",
+
+  // セクションごとのまとめ画像（js/survey/section-report.js）
+  "sheet.right": "色のついた棒が正解です。",
+  "sheet.none": "だれも選ばなかった選択肢は省いています。",
+  "sheet.foot": "MiniLab（聴覚心理学 ミニ実験サイト）",
 
   // 結果の説明
   "folk": "「{a}」と答えた人",

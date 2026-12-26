@@ -8,8 +8,10 @@ import { cleanForm } from "../../js/survey/form.js";
 import { LIGHT } from "../../js/charts.js";
 import { KINDS, cleanFig, figureOf, suggestions } from "../../js/survey/figure.js";
 import { figSvg } from "../../js/survey/figure-chart.js";
-import { sourceWords, titleOf, figWords, resultText, howText, textOf, tableOf, csvLines, figReport, valueText } from "../../js/survey/figure-text.js";
+import { sourceWords, titleOf, figWords, resultText, howText, textOf, shortText, playedText, tableOf, csvLines, figReport, valueText } from "../../js/survey/figure-text.js";
+import { widthOf } from "../../js/svg-text.js";
 import { FORM, ROWS, QUIZ, QUIZ_ROWS, opt } from "./fixtures/figure-class.mjs";
+import * as SOUND from "./fixtures/sound-class.mjs";
 import { wordsOf, ODD } from "./words.mjs";
 
 const T = { ja: await wordsOf("ja"), en: await wordsOf("en") };
@@ -184,4 +186,88 @@ test("what teachers and students wrote is only text: in the picture, and in the 
       wellFormed(svg);
     }
   }
+});
+
+// ---------------------------------------------------------------- after class: what was played, who was right
+
+const sound = (raw, lang = "ja") => make(raw, lang, { form: SOUND.FORM, rows: SOUND.ROWS });
+
+test("what was played, in words: alone for one question, with its name where there are several questions or rows", () => {
+  const said1 = (raw, lang) => { const { R, def, t } = sound(raw, lang); return playedText(SOUND.FORM, R, def, t); };
+  assert.deepEqual(said1({ of: ["e1"], stimulus: SOUND.PLAYED }), ["水を注ぐ音"]);
+  assert.deepEqual(said1({ of: ["e1"] }), []);
+  assert.deepEqual(said1({ of: ["e2", "e1"], stimulus: SOUND.PLAYED, names: { e1: "1番" } }), ["① 2番：缶を開ける音", "1番：水を注ぐ音"]);
+  assert.deepEqual(said1({ of: ["g1"], stimulus: { g1: "純音", "g1.r1": "雑音に重ねた純音" } }), ["純音", "雑音あり・途切れあり：雑音に重ねた純音"]);
+  assert.deepEqual(said1({ of: ["g1"], stimulus: { "g1.r1": "a tone in noise" } }, "en"), ["雑音あり・途切れあり: a tone in noise"]);
+});
+
+test("the result in a few words: how many were right, where that is known; else the usual sentences, or the teacher's", () => {
+  const short = (raw, lang) => { const { R, def, t } = sound(raw, lang); return shortText(R, def, t); };
+  assert.deepEqual(short({ of: ["e1"], mark: ["e1=o7"], right: true }), ["24人中23人が正解"]);
+  assert.deepEqual(short({ of: ["e1"], mark: ["e1=o7"], right: true }, "en"), ["23 of 24 chose the right answer"]);
+  assert.deepEqual(short({ of: ["e6"], mark: ["e6=o0", "e6=o3"], right: true }), ["24人中14人が正解"], "two that count as right");
+  const usual = sound({ of: ["e1"], mark: ["e1=o7"] });
+  assert.deepEqual(short({ of: ["e1"], mark: ["e1=o7"] }), textOf(usual.R, usual.def, usual.t), "a mark alone does not say that it is right");
+  assert.deepEqual(short({ of: ["e1"], mark: ["e1=o7"], right: true, note: "ほぼ全員が\n正解しました。" }), ["ほぼ全員が", "正解しました。"]);
+  const { R, def, t } = make({ of: ["k1"], mark: ["k1=o0"] }, "ja", { form: QUIZ, rows: QUIZ_ROWS });
+  assert.deepEqual(shortText(R, def, t), ["4人中3人が正解"], "a quiz knows it by itself");
+  // The usual sentences name the right answer as well, and how to read the colour
+  const marked = sound({ of: ["e5"], mark: ["e5=o2"], right: true });
+  assert.ok(resultText(marked.R, marked.def, marked.t).join("").includes("正解は「教会の鐘」です。"));
+  assert.ok(howText(marked.R, marked.def, marked.t).includes("色のついた回答が正解です。"));
+  assert.ok(!howText(usual.R, usual.def, usual.t).includes("色のついた回答が正解です。"));
+});
+
+test("a picture of one figure carries what was played under it, unless the teacher takes it out", () => {
+  const { R, def, t } = sound({ of: ["e5"], mark: ["e5=o2"], right: true, stimulus: SOUND.PLAYED }), played = playedText(SOUND.FORM, R, def, t), words = { ...figWords(R, def, t), played };
+  const svg = figSvg(R, def, { words, width: 640 }), bare = figSvg(R, def, { words: figWords(R, def, t), width: 640 }), tall = s => Number(s.match(/viewBox="0 0 [\d.]+ ([\d.]+)"/)[1]);
+  wellFormed(svg);
+  assert.ok(svg.includes("教会の鐘（雑音駆動音声、8チャンネル）") && svg.includes("<ellipse"));
+  assert.ok(tall(svg) > tall(bare) + 20 && !bare.includes("雑音駆動"), "on the page it stands beside the picture");
+  assert.equal(figSvg(R, { ...def, parts: { ...def.parts, stimulus: false } }, { words, width: 640 }), bare);
+  // Between the figure and how to read it
+  const y = s => Number(svg.match(new RegExp(`y="([\\d.]+)"[^>]*>${s}`))[1]);
+  assert.ok(y("教会の鐘（雑音") < y("色のついた回答が") && y("教会の鐘（雑音") > 200);
+  const report = figReport(R, def, t, { form: SOUND.FORM });
+  wellFormed(report);
+  assert.ok(report.includes("教会の鐘（雑音駆動音声"));
+  assert.ok(!figReport(R, { ...def, parts: { ...def.parts, stimulus: false } }, t, { form: SOUND.FORM }).includes("教会の鐘（雑音駆動音声"));
+});
+
+/** The bars of a figure that lie: { x, y, w } */
+const lying = svg => [...svg.matchAll(/<path d="M(-?[\d.]+) (-?[\d.]+)h(-?[\d.]+)q([\d.]+) 0/g)].map(m => ({ x: Number(m[1]), y: Number(m[2]), w: Number(m[3]) + Number(m[4]) }));
+
+test("the number beside a bar of 100% is not cut off", () => {
+  const { R, def, t } = sound({ of: ["e3"] });
+  for (const width of [316, 444, 720]) {
+    const svg = figSvg(R, def, { width, words: figWords(R, def, t) }), W = Number(svg.match(/viewBox="0 0 ([\d.]+)/)[1]), m = svg.match(/<text x="([\d.]+)"[^>]*font-size="([\d.]+)"[^>]*font-weight="700"[^>]*>100%</);
+    // Measured in a browser: 41 px for letters of 13 px in bold
+    assert.ok(Number(m[1]) + 3.15 * Number(m[2]) <= W, `${width}: from ${m[1]} in ${W}`);
+  }
+});
+
+test("the small picture to choose from shows the answers that were given, not only the first ones", () => {
+  const { R, def, t } = sound({ of: ["e1"] }), small = kind => figSvg(R, { ...def, kind }, { width: 104, small: true, words: figWords(R, def, t) });
+  const bars = lying(small("bar")).filter(b => b.w > 1);
+  assert.equal(bars.length, 2, "23 people chose the eighth answer and one the ninth");
+  assert.ok(Math.max(...bars.map(b => b.w)) > 80);
+  // A table whose cells are darker: among nine of ten answers, those that were given
+  const many = cleanForm({ title: "T", quiz: { on: false }, items: [{ id: "m", type: "grid", title: "m", rows: [{ id: "a", label: "A" }, { id: "b", label: "B" }], cols: opt(..."abcdefghij") }] }), given = [{ no: 1, answers: { m: { a: "o9", b: "o9" } } }];
+  const heat = make({ of: ["m"], kind: "heat" }, "ja", { form: many, rows: given }), last = heat.R.cats.length - 1;
+  assert.equal(last, 9);
+  const pic = figSvg(heat.R, heat.def, { width: 104, small: true, words: figWords(heat.R, heat.def, heat.t) }), cells = [...pic.matchAll(/<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="[\d.]+" fill="([^"]+)" rx="3"/g)].map(m => m[1]);
+  assert.equal(cells.length, 18);
+  assert.ok(new Set(cells).size > 1, "not all of them empty");
+  // In their order, and as many as before where there are only a few
+  const few = sound({ of: ["a1"] });
+  assert.equal(lying(figSvg(few.R, few.def, { width: 104, small: true, words: figWords(few.R, few.def, few.t) })).length, 3);
+});
+
+test("bars that stand side by side share their ends: equal shares are equally long", () => {
+  const w = (id, same) => { const { R, def, t } = sound({ of: [id] }); return lying(figSvg(R, def, { width: 316, words: figWords(R, def, t), same })); };
+  const same = { top: 100, names: widthOf("ガラスが割れる", 13), values: widthOf("100%", 13) }, long = l => Math.max(...l.map(b => b.w));
+  const [a, b] = [w("e3", same), w("e6", same)];
+  assert.equal(a[0].x, b[0].x);
+  assert.ok(Math.abs(long(b) / long(a) - 0.5) < 0.01, "50% is half of 100%");
+  assert.ok(long(w("e6", {})) > long(b) * 1.5, "alone, a figure uses its whole width");
 });

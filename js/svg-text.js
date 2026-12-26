@@ -64,6 +64,9 @@ export function linesOf(s, max, size, most = 3) {
   return out.map(x => cutTo(x.trim()));
 }
 
+/** A small ♪ of this height, drawn as a shape (not every font has one): before what was played. */
+export const noteMark = (x, y, size, fill) => `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(size / 14.8).toFixed(3)})" fill="${fill}"><ellipse cx="3.6" cy="12.2" rx="3.4" ry="2.6" transform="rotate(-18 3.6 12.2)"/><path d="M6.1 1h1.5v11.2H6.1z"/><path d="M7.6 1c.3 2.6 4.2 3.2 3.4 7-.5-2-2-2.7-3.4-2.9z"/></g>`;
+
 /** One line of text as an SVG element. */
 export const text = (x, y, s, { size = 12, fill, anchor = "middle", bold = false, extra = "" }) =>
   `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${size}" text-anchor="${anchor}" fill="${fill}"${bold ? ' font-weight="700"' : ""}${extra}>${esc(plain(String(s)))}</text>`;

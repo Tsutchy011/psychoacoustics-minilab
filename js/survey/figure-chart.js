@@ -2,21 +2,24 @@
 // (js/survey/figure-text.js). A sheet holds the title, whose answers they are, the legend, the plot with the names of
 // its axes, and how to read it. The page, the picture to save and the small pictures to choose from are drawn by the
 // same functions.
-//   figSvg(result, def, { width, pal, words, small, aspect }) → "<svg …>"
+//   figSvg(result, def, { width, pal, words, small, aspect, same }) → "<svg …>"
 //     small: only the marks, without a word (js/survey/figure-card.js uses it to choose a figure from)
 //     aspect: height / width to fill, instead of the teacher's own ratio (大きく表示)
+//     same: { top, names, values }, for bars that stand next to other figures with the same answers: the highest value of all
+//     of them, and the width of the longest name and value, so that equal bars are equally long (js/survey/section-report.js)
 //     words.made: a line that says that the numbers are made up, which every such figure carries
+//     words.played: what was played, [line], under the figure with a small ♪ (in pictures to save: the page has it as text)
 // A mark that says more under the pointer has it in data-tip.
 // No DOM code.
 
 import { FONT, esc, LIGHT } from "../charts.js";
 import { plain } from "../wrap-ja.js";
-import { widthOf, longest, linesOf, text } from "../svg-text.js";
+import { widthOf, longest, linesOf, text, noteMark } from "../svg-text.js";
 import { SERIES, classesOf, showsDots } from "./figure.js";
 import { shapeOf } from "./figure-stats.js";
 import { nice, ticksOf, spread, mostAlike } from "./analysis-chart.js";
 
-const F = { title: 17, sub: 12.5, axis: 13, value: 13, tick: 12, small: 11 };
+const F = { title: 17, sub: 12.5, axis: 13, value: 13, tick: 12, small: 11, played: 14 };
 const PAD = 12;
 /** How large the words are, against the sheet: for a page, for slides, for the back row of a large room. */
 export const SCALE = { m: 1, l: 1.3, xl: 1.65 };
@@ -105,9 +108,12 @@ function bar(x, y, w, h, way, fill, more = "") {
 }
 const ring = (pal, w = 2) => ` stroke="${pal.chartBg}" stroke-width="${w}"`;
 
-export function figSvg(R, def, { width = 720, pal = LIGHT, words = {}, small = false, aspect: fill = 0 } = {}) {
+/** How wide a figure has to be (px, with letters of its own size) for its names to be read. */
+export const roomFor = (R, def, words) => (R.kind && R.people ? Math.ceil(needed({ R, def, words })) * (SCALE[def.size] || 1) : 0);
+
+export function figSvg(R, def, { width = 720, pal = LIGHT, words = {}, small = false, aspect: fill = 0, same = {} } = {}) {
   const k = small ? 1 : SCALE[def.size] || 1, has = !!R.kind && R.people > 0;
-  const g = { R, def, pal, words, small, c: coloursOf(R, def, pal), W: Math.max(small ? 60 : 280, Math.round(width / k)) };
+  const g = { R, def, pal, words, small, same, c: coloursOf(R, def, pal), W: Math.max(small ? 60 : 280, Math.round(width / k)) };
   if (!small && has) g.W = Math.max(g.W, Math.min(1200, Math.ceil(needed(g))));
   const head = headOf(g), foot = footOf(g), aspect = fill || SHAPE[def.ratio];
   const want = small ? Math.round(g.W * 0.56) : aspect ? Math.max(120, g.W * aspect - head.h - foot.h) : 0;
@@ -145,7 +151,10 @@ function headOf(g) {
 function footOf(g) {
   if (g.small) return { h: 0, html: () => "" };
   const { W, pal, words, def } = g, notes = def.parts.note && words.note ? linesOf(words.note, W - 2 * PAD, F.tick, 5) : [];
-  return { h: notes.length ? 8 + notes.length * 17 + 6 : 8, html: H => notes.map((l, i) => text(PAD, H - 10 - (notes.length - 1 - i) * 17, l, { fill: pal.muted, anchor: "start" })).join("") };
+  const played = (def.parts.stimulus && words.played ? words.played : []).flatMap(p => String(p).split("\n").flatMap(l => linesOf(l, W - 2 * PAD - 20, F.played, 99)).filter(Boolean).map((l, i) => ({ l, first: !i })));
+  const h1 = notes.length ? 8 + notes.length * 17 + 6 : 8, h2 = played.length ? 8 + played.length * 21 : 0;
+  return { h: h1 + h2, html: H => played.map(({ l, first }, i) => { const y = H - h1 - h2 + 8 + i * 21; return (first ? noteMark(PAD + 3, y + 2, F.played, pal.accent) : "") + text(PAD + 20, y + F.played, l, { size: F.played, fill: pal.ink, anchor: "start" }); }).join("")
+    + notes.map((l, i) => text(PAD, H - 10 - (notes.length - 1 - i) * 17, l, { fill: pal.muted, anchor: "start" })).join("") };
 }
 
 function nothing(g, want) {
@@ -199,7 +208,12 @@ function guide(g, V, way, a0, a1, say = g.words.num) {
 const scale = (lo, hi, p0, p1) => Object.assign(v => p0 + ((v - lo) / (hi - lo || 1)) * (p1 - p0), { lo: Math.min(p0, p1), hi: Math.max(p0, p1) });
 
 /** On a narrow sheet, long names stand above their bars instead of beside them. */
-const above = (g, names) => !g.small && g.W < 460 && Math.max(0, ...names.map(s => widthOf(s, F.axis))) > g.W * 0.3;
+const above = (g, names) => !g.small && g.W < 460 && Math.max(g.same.names || 0, ...names.map(s => widthOf(s, F.axis))) > g.W * 0.3;
+/** The answers that are drawn (their places): all of them; in a small picture with too many, those that most people gave. */
+function drawn(g, most) {
+  const { cats, bands } = g.R, all = cats.map((_, i) => i), k = i => Math.max(...bands.map(b => b.cells[i].k));
+  return !g.small || all.length <= most ? all : [...all].sort((a, b) => k(b) - k(a) || a - b).slice(0, most).sort((a, b) => a - b);
+}
 
 /** How wide a figure has to be for its names to be read. */
 function needed(g) {
@@ -226,12 +240,12 @@ const faint = (g, cat) => (g.R.bands.length > 1 && !g.c.lit(cat.key) ? ' fill-op
 const bandLegend = g => (g.R.bands.length > 1 ? g.R.bands.map(b => ({ label: g.words.band(b), color: barColour(g, b, { key: "" }) })) : []);
 
 function bars(g, want) {
-  const { R, def, W, pal, small, words } = g, T = small ? () => "" : text, cats = small ? R.cats.slice(0, 6) : R.cats, nb = R.bands.length, n = cats.length;
+  const { R, def, W, pal, small, words, same } = g, T = small ? () => "" : text, at = drawn(g, 6), cats = at.map(i => R.cats[i]), nb = R.bands.length, n = cats.length;
   const shares = def.unit !== "n", whisk = shares && def.share && !small, show = def.parts.values && !small;
-  const cells = R.bands.map(b => cats.map((c, i) => b.cells[i])), flat = cells.flat();
-  const up = above(g, small ? [] : cats.map(c => words.cat(c))), names = cats.map(c => (small ? [] : linesOf(words.cat(c), up ? W - 2 * PAD : Math.min(W * 0.42, 320), F.axis, up ? 2 : 3))), lw = small ? 0 : Math.max(20, ...names.flat().map(l => widthOf(l, F.axis)));
-  const label = c => (c.n ? words.share(cellValue(def, c)) : ""), vw = show ? Math.max(...flat.map(c => widthOf(label(c), F.value))) + 12 : 12;
-  const x0 = small ? 10 : up ? PAD + 2 : PAD + lw + 10, x1 = W - (small ? 10 : vw + 4), top = Math.max(1e-9, def.line || 0, ...flat.map(c => (whisk && c.hi != null ? c.hi : cellValue(def, c))));
+  const cells = R.bands.map(b => at.map(i => b.cells[i])), flat = cells.flat(), beside = Math.min(W * 0.42, 320);
+  const up = above(g, small ? [] : cats.map(c => words.cat(c))), names = cats.map(c => (small ? [] : linesOf(words.cat(c), up ? W - 2 * PAD : beside, F.axis, up ? 2 : 3))), lw = small ? 0 : Math.max(20, Math.min(beside, same.names || 0), ...names.flat().map(l => widthOf(l, F.axis)));
+  const label = c => (c.n ? words.share(cellValue(def, c)) : ""), vw = show ? Math.max(same.values || 0, ...flat.map(c => widthOf(label(c), F.value))) + 18 : 12;
+  const x0 = small ? 10 : up ? PAD + 2 : PAD + lw + 10, x1 = W - (small ? 10 : vw + 4), top = Math.max(1e-9, same.top || 0, def.line || 0, ...flat.map(c => (whisk && c.hi != null ? c.hi : cellValue(def, c))));
   const ax = shares ? shareAxis(top, x1 - x0) : countAxis(top, x1 - x0, 44), X = scale(0, small ? top : ax.hi, x0, x1);
   const axis = axisNames(g, words.value), base = baseName(g, axis.x, x0, x1), over1 = def.line != null && !small ? 16 : 4, under = small ? 6 : 22 + base.h;
   const most = Math.max(1, ...names.map(l => l.length)), lead = up ? most * 17 + 1 : 0;
@@ -256,9 +270,9 @@ function bars(g, want) {
 }
 
 function columns(g, want) {
-  const { R, def, W, pal, small, words } = g, T = small ? () => "" : text, cats = small ? R.cats.slice(0, 10) : R.cats, nb = R.bands.length, n = cats.length;
-  const shares = def.unit !== "n", whisk = shares && def.share && !small, cells = R.bands.map(b => cats.map((_, i) => b.cells[i])), flat = cells.flat();
-  const top = Math.max(1e-9, def.line || 0, ...flat.map(c => (whisk && c.hi != null ? c.hi : cellValue(def, c)))), axis = axisNames(g, words.across, words.value), side = sideName(g, axis.y, want ? want - 60 : 200);
+  const { R, def, W, pal, small, words, same } = g, T = small ? () => "" : text, at = drawn(g, 11), cats = at.map(i => R.cats[i]), nb = R.bands.length, n = cats.length;
+  const shares = def.unit !== "n", whisk = shares && def.share && !small, cells = R.bands.map(b => at.map(i => b.cells[i])), flat = cells.flat();
+  const top = Math.max(1e-9, same.top || 0, def.line || 0, ...flat.map(c => (whisk && c.hi != null ? c.hi : cellValue(def, c)))), axis = axisNames(g, words.across, words.value), side = sideName(g, axis.y, want ? want - 60 : 200);
   const ml = small ? 10 : 56 + side.w, x1 = W - (small ? 10 : PAD), slot = (x1 - ml) / n, names = cats.map(c => (small ? [] : linesOf(words.cat(c), Math.max(18, slot - 6), F.tick, 4)));
   const base = baseName(g, axis.x, ml, x1), under = small ? 6 : 8 + Math.max(1, ...names.map(l => l.length)) * 15 + 4 + base.h;
   const ph = want ? Math.max(small ? 20 : 90, want - under - (small ? 8 : 4)) : Math.max(180, Math.min(300, W * 0.4)), head = small ? 0 : def.parts.values ? 22 : 8, y0 = small ? 8 : 4, y1 = y0 + ph;
@@ -367,13 +381,13 @@ const answerLegend = g => { const fills = g.c.answers(g.R.cats); let list = g.R.
 
 /** A table whose cells are darker where more people are. */
 function heat(g, want) {
-  const { R, def, W, pal, small, words, c } = g, T = small ? () => "" : text, bands = small ? R.bands.slice(0, 7) : R.bands, cats = small ? R.cats.slice(0, 9) : R.cats, n = cats.length;
+  const { R, def, W, pal, small, words, c } = g, T = small ? () => "" : text, bands = small ? R.bands.slice(0, 7) : R.bands, some = drawn(g, 9), cats = some.map(i => R.cats[i]), n = cats.length;
   const names = bands.map(b => (small ? [] : linesOf(words.bandFull(b), Math.min(W * 0.36, 280), F.axis, 3))), lw = small ? 0 : Math.max(24, ...names.flat().map(l => widthOf(l, F.axis))), x0 = small ? 10 : PAD + lw + 12, x1 = W - (small ? 10 : PAD), cw = Math.min(small ? 1e9 : 150, (x1 - x0) / n);
   // The answers over their columns; where one of them has no room, all of them stand upright
   const level = cats.map(x => (small ? [] : linesOf(words.cat(x), cw - 8, F.tick, 4))), turned = level.some(ls => ls.some(l => l.endsWith("…"))), heads = turned ? cats.map(x => linesOf(words.cat(x), 150, F.tick, Math.max(1, Math.floor((cw - 4) / 15)))) : level;
   const top = small ? 8 : (turned ? Math.max(...heads.flat().map(l => widthOf(l, F.tick))) + 4 : Math.max(1, ...heads.map(h => h.length)) * 15) + 12, axis = axisNames(g, "", "");
   const base = baseName(g, axis.x, x0, x0 + n * cw), hMin = Math.max(34, ...names.map(l => l.length * 17 + 8)), ch = small ? (want - 16) / bands.length : want ? Math.max(hMin, Math.min(64, (want - top - base.h - 6) / bands.length)) : hMin;
-  const val = x => cellValue(def, x), most = Math.max(1e-9, ...bands.flatMap(b => cats.map((_, i) => val(b.cells[i])))), dark = isDark(pal), [h, C] = hueOf(c.main), out = [];
+  const val = x => cellValue(def, x), most = Math.max(1e-9, ...bands.flatMap(b => some.map(i => val(b.cells[i])))), dark = isDark(pal), [h, C] = hueOf(c.main), out = [];
   const shade = p => (dark ? colour(0.27 + 0.5 * p, C * (0.25 + 0.75 * p), h) : colour(0.965 - 0.46 * p, C * (0.12 + 0.88 * p), h));
   heads.forEach((ls, j) => ls.forEach((l, k) => {
     const x = x0 + (j + 0.5) * cw + (turned ? 4 + (k - (ls.length - 1) / 2) * 15 : 0), y = top - 9 - (turned ? 0 : (ls.length - 1 - k) * 15);
@@ -383,7 +397,7 @@ function heat(g, want) {
     const y = top + i * ch;
     names[i].forEach((l, k) => out.push(T(x0 - 10, y + ch / 2 + 5 + (k - (names[i].length - 1) / 2) * 17, l, { size: F.axis, fill: pal.ink, anchor: "end" })));
     cats.forEach((x, j) => {
-      const cell = b.cells[j], p = val(cell) / most, fill = c.lit(x.key) ? shade(p) : shade(0), wide = words.share ? words.share(val(cell)) : "";
+      const cell = b.cells[some[j]], p = val(cell) / most, fill = c.lit(x.key) ? shade(p) : shade(0), wide = words.share ? words.share(val(cell)) : "";
       out.push(tipped(g, words.tipShare && words.tipShare(x, b, cell), rect(x0 + j * cw + 1, y + 1, cw - 2, ch - 2, fill, ' rx="3"') + (small || !def.parts.values ? "" : T(x0 + (j + 0.5) * cw, y + ch / 2 + 5, cell.n ? (widthOf(wide, F.axis) + 6 <= cw ? wide : wide.replace(/%$/, "")) : "—", { size: F.axis, fill: cell.n ? over(fill) : pal.muted, bold: p > 0.6 }))));
     });
   });

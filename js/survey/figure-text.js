@@ -7,7 +7,7 @@
 import { LIGHT } from "../charts.js";
 import { reportSvg } from "../report.js";
 import { plain } from "../wrap-ja.js";
-import { FAMILY, showsDots } from "./figure.js";
+import { FAMILY, showsDots, playedOf } from "./figure.js";
 import { figSvg } from "./figure-chart.js";
 import { fixed } from "./analysis-chart.js";
 
@@ -88,6 +88,15 @@ export function whereText(R, def, t) {
   });
 }
 
+/** What was played, line by line: 「水を注ぐ音」; where the figure has several questions or rows, with what each belongs to. */
+export function playedText(form, R, def, t) {
+  const several = new Set(R.vars.map(v => v.key)).size > 1;
+  return playedOf(form, def, R.vars).map(x => {
+    const v = x.v || R.vars.find(y => y.key === x.id), name = x.v ? varName(v, def, t) : several ? (v.grid ? plain(v.title || "") || say(t, "q", { n: v.no }) : varName(v, def, t)) : "";
+    return name ? say(t, "played", { a: name, s: plain(x.text) }) : plain(x.text);
+  });
+}
+
 /** The key of an answer in names, hide, order and mark. */
 const keyOf = (v, o) => `${v.key}${v.id.endsWith("#") ? "#" : ""}=${o.id}`;
 /** Answers that the teacher left out: whoever gave one of them is not counted (of several ticks, only the tick is missing). */
@@ -102,6 +111,10 @@ const axisText = (v, axis, def, t, alone) => (axis.scale ? endsText(axis, t) : a
 
 // ---------------------------------------------------------------- the figure's own words (js/survey/figure-chart.js)
 
+/** What has to be said about a figure besides its title: by whose answers it is divided, whose answers are in it, what was
+ *  left out; people: and how many they are. */
+export const aboutText = (R, def, t, { people = true } = {}) => [R.group ? groupText(R.group, def, t) : "", ...whereText(R, def, t).map(s => say(t, "where", { s })), ...withoutText(R, def, t), people && R.kind ? say(t, "respondents", { n: R.people }) : ""].filter(Boolean).join(say(t, "gap"));
+
 export function figWords(R, def, t) {
   const fam = FAMILY[R.kind], group = R.group, v0 = R.vars[0], values = R.cells ? R.cells.flat().flatMap(c => c.vals.map(x => x.v)) : [];
   const unit = R.axis ? R.axis.unit : "", d = digitsOf(R.axis, values), level = l => levelText(l, group, t), num = v => valueText(v, unit), mean = v => valueText(v, unit, d);
@@ -113,7 +126,7 @@ export function figWords(R, def, t) {
   const byName = group ? varName(group.v.chosen ? { ...group.v, row: "" } : group.v, def, t) : "";
   const words = {
     title: titleOf(R, def, t),
-    sub: [[group ? groupText(group, def, t) : "", ...whereText(R, def, t).map(s => say(t, "where", { s })), ...withoutText(R, def, t), R.kind ? say(t, "respondents", { n: R.people }) : ""].filter(Boolean).join(say(t, "gap"))].filter(Boolean),
+    sub: [aboutText(R, def, t)].filter(Boolean),
     note: howText(R, def, t).join(say(t, "sp")), none: noneText(R, def, t),
     legend: group && !def.parts.title && (["box", "violin", "mean"].includes(R.kind) ? R.several : ["bar", "column", "scatter"].includes(R.kind)) ? byName : "",
     cat, level, band, bandFull, place, n, num, mean, unit: say(t, "unit"), noAnswer: say(t, "noAnswer"),
@@ -328,6 +341,13 @@ export function testText(R, def, t, w = figWords(R, def, t)) {
 
 export const textOf = (R, def, t) => (def.note ? def.note.split("\n").filter(x => x.trim()) : resultText(R, def, t));
 
+/** The result in a few words, under a small figure among others: how many were right, where that is known. */
+export function shortText(R, def, t) {
+  const b = R.bands && R.bands.length === 1 ? R.bands[0] : null, v = R.vars[0];
+  if (def.note || !b || !b.n || !v || v.type === "multi" || !R.right || !R.right.length) return textOf(R, def, t);
+  return [say(t, "rightOf", { n: b.n, k: sum(R.cats.map((c, i) => (R.right.includes(c.key) ? b.cells[i].k : 0))) })];
+}
+
 // ---------------------------------------------------------------- the table and the CSV
 
 /** { head: [text], rows: [[text | { text, note }]] } */
@@ -381,12 +401,12 @@ export function csvLines(R, def, t, { title, about = [], text = [] }) {
 
 // ---------------------------------------------------------------- the picture with everything
 
-/** A figure with its table, the result in words and how to read it, as one SVG string. */
-export function figReport(R, def, t, { eyebrow = "", sub = [], width = 760 } = {}) {
+/** A figure with what was played, its table, the result in words and how to read it, as one SVG string. */
+export function figReport(R, def, t, { eyebrow = "", sub = [], width = 760, form = null } = {}) {
   const w = figWords(R, def, t);
   return reportSvg({
     eyebrow, title: w.title, sub: [...sub, ...w.sub],
-    charts: [{ svg: figSvg(R, { ...def, parts: { ...def.parts, title: false, note: false } }, { width, pal: LIGHT, words: w }) }],
+    charts: [{ svg: figSvg(R, { ...def, parts: { ...def.parts, title: false, note: false } }, { width, pal: LIGHT, words: w }), played: form && def.parts.stimulus ? playedText(form, R, def, t) : [] }],
     table: tableOf(R, def, t), summary: textOf(R, def, t), notes: [howText(R, { ...def, parts: { ...def.parts, title: true } }, t).join(say(t, "sp"))],
     heads: { summary: plain(t("rep.text")), notes: plain(t("rep.how")) }, foot: plain(t("rep.foot")),
   });

@@ -664,6 +664,14 @@ export function suggestions(form, ctx = {}, most = 10) {
     .sort((a, b) => a.n - b.n || a.i - b.i).map(e => e.x).slice(0, most);
 }
 
+/** The figure that a question without one starts with. Where another question with the same choices has a figure (of its own
+ *  answers alone), it is one in the same style; else the usual kind. In a quiz the right answer is picked out. */
+export function firstFig(form, id, defs, ctx = {}) {
+  const def = cleanFig(form, { of: [id], mark: rightOf(form, id) }, ctx), set = seriesOf(form).find(s => s.ids.includes(id));
+  const like = set && defs.find(d => d.of.length === 1 && d.of[0] !== id && set.ids.includes(d.of[0]) && !d.by && !d.where.length);
+  return like ? withStyle(form, def, styleOf(like, figureOf(form, like, ctx.rows || [], ctx).kind), ctx).def : def;
+}
+
 /** The keys of the right answers to a question of a quiz; [] where none can be pointed out among the answers. */
 export function rightOf(form, id) {
   const q = form.quiz && form.quiz.on ? questions(form).find(x => x.id === id) : null, a = q && q.key && ["radio", "dropdown", "checkbox"].includes(q.type) ? q.key.answer : null;
