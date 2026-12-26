@@ -17,6 +17,7 @@ import { LIB_KEY, MORE_KEY, OLD_KEY, UNFILED, findSubject, memoryStorage, readLi
 import { SETS_KEY, readSets, writeSets } from "../survey/sets.js";
 import { DRAFT_KEY, WS_KEY, change, fileSlot, nameWith, readWs, rowsOf, topicsOf, writeWs } from "./workspace.js";
 import { figForKeeping } from "./survey/figure.js";
+import { markOf } from "../survey/resume.js";
 import { contentOf, endOf, hashOf, tidy } from "./sync-merge.js";
 
 export const PANEL_KEY = "pc.survey.panel.", NOTE_KEY = "pc.report.";
@@ -29,6 +30,11 @@ const boxOf = storage => ({ get: (key, d) => read(storage, key) ?? d, set: (key,
 const idOf = key => key.slice(2);
 /** The stores that are synced. (Not what js/sync.js keeps for itself.) */
 const isOurs = key => isTeacherKey(key) && !key.startsWith("pc.teacher.");
+
+/** What is stored now: a Map of the synced keys. */
+export const stored = storage => new Map(keysOf(storage).filter(isOurs).map(k => [k, storage.getItem(k)]));
+/** The keys that differ between two of them. */
+export const changedKeys = (was, is) => [...new Set([...was.keys(), ...is.keys()])].filter(k => was.get(k) !== is.get(k));
 
 // ---------------------------------------------------------------- before
 
@@ -188,7 +194,7 @@ export function settle(storage, { items: all, moved = {} }, { base = null, now =
   const items = { ...all };
   for (const k of Object.keys(items)) if (k[0] === "h" && items[k].expires_at <= now) delete items[k];
   tidy(items);
-  const was = new Map(keysOf(storage).filter(isOurs).map(k => [k, storage.getItem(k)])), sc = memoryStorage();
+  const was = stored(storage), sc = memoryStorage();
   for (const [k, s] of was) sc.setItem(k, s);
   const have = collect(sc, { base, now }).items;
   const to = key => moved[key] || key, hash = new Map();
@@ -241,7 +247,7 @@ export function settle(storage, { items: all, moved = {} }, { base = null, now =
   const after = tidy(collect(sc, { base, now }).items), wrong = Object.keys({ ...after, ...items }).filter(k => !(k in after) || !(k in items) || contentOf(hashOf(k, after[k])) !== h(items, k));
   if (wrong.length) return { ok: false, code: "differs", keys: wrong };
 
-  const is = new Map(keysOf(sc).map(k => [k, sc.getItem(k)])), keys = [...new Set([...was.keys(), ...is.keys()])].filter(k => was.get(k) !== is.get(k));
+  const is = new Map(keysOf(sc).map(k => [k, sc.getItem(k)])), keys = changedKeys(was, is);
   if (keysOf(storage).filter(isOurs).length !== was.size || [...was].some(([k, s]) => storage.getItem(k) !== s)) return { ok: false, code: "busy" };
   return write(storage, was, is, keys) ? { ok: true, keys } : { ok: false, code: "storage" };
 }
@@ -312,6 +318,13 @@ function settleSlot(sc, items, have, to) {
       const e = readLibrary(sc).lib.surveys.find(x => x.id === next.savedId);
       if (e && same(e.form, slot.form)) next.base = JSON.stringify(slot.form);
     }
+  }
+  // Handed out on another device meanwhile, just as it is here: what is in the editor is out now
+  const mark = !(isObj(slot.out) && !slot.out.copy && "h:" + slot.out.sid in items) && next.savedId && markOf(next.form);
+  if (mark) {
+    const forms = formsOf(Object.keys(items).filter(k => k[0] === "k").map(k => items[k])), made = k => k.startsWith("l:s:") && !(k in have) && items[k] === "f:" + next.savedId;
+    const sid = Object.keys(items).filter(made).map(k => k.slice(4)).find(x => "h:" + x in items && forms.has(x) && markOf(forms.get(x)) === mark);
+    if (sid) next.out = { sid, at: items["h:" + sid].created_at, mark, copy: false };
   }
   // (As it is in the editor, it has the date of the editor)
   const e = items["s:" + next.savedId];

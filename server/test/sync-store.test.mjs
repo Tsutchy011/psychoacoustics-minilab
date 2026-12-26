@@ -8,6 +8,8 @@ import { SETS_KEY, readSets } from "../../survey/sets.js";
 import { DRAFT_KEY, WS_KEY, arrange, change, keepSurvey, readWs, rowsOf } from "../../js/workspace.js";
 import { NOTE_KEY, PANEL_KEY, collect, prepare, settle } from "../../js/sync-store.js";
 import { PART_NAMES, baseOf, hashOf, merge, pick, tidy } from "../../js/sync-merge.js";
+import { cleanForm } from "../../js/survey/form.js";
+import { markOf } from "../../survey/resume.js";
 import { DAY, NOW, SECRET, resultsState, surveyForm, teacherBrowser } from "./fixtures/teacher-browser.mjs";
 
 const json = v => JSON.parse(JSON.stringify(v));
@@ -286,6 +288,20 @@ test("the survey in the editor follows its saved one, but never loses what is ty
     type(two.st);
     const { m } = receive(two.st, tidy(Object.fromEntries(Object.entries(two.items).filter(([k]) => k !== two.key))), { base: two.base });
     assert.deepEqual([m.items[two.key].form, slotOf(two.st).form], [typed, typed]);
+  }
+  { // handed out elsewhere: the editor knows it, when students have what is in the editor
+    const out = ["hand333", "hand444"], form = cleanForm(readLibrary(start().st).lib.surveys.find(x => x.title === "予習").form);
+    const more = (items, key, sid, f) => ({ ...items, ["h:" + sid]: { ...items["h:sv22222"], created_at: NOW - 5, title: "予習" }, ["k:" + sid]: { ...items["k:sv22222"], sid, title: "予習", form: f },
+      ["p:s:" + sid]: items["p:f:" + key.slice(2)], ["l:s:" + sid]: "f:" + key.slice(2) });
+    const { st, key, items, base } = start();
+    receive(st, more(items, key, out[0], form), { base });
+    assert.deepEqual(slotOf(st).out, { sid: out[0], at: NOW - 5, mark: markOf(form), copy: false });
+    receive(st, more(itemsOf(st), key, out[1], form), { base: baseOf({ items: itemsOf(st), gone: {} }) });
+    assert.equal(slotOf(st).out.sid, out[0], "it is out already: a second one changes nothing");
+    const two = start();
+    type(two.st);
+    receive(two.st, more(two.items, two.key, out[0], form), { base: two.base });
+    assert.equal(slotOf(two.st).out, null, "changed since: that is not what students have");
   }
   { // the library was lost and comes back, while something was typed: that is another survey now
     const { st, id, key, items, base } = start();

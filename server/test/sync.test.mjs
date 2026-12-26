@@ -8,7 +8,7 @@ import worker from "../src/index.js";
 import { newCode, placeOf, showCode } from "../../js/teacher-code.js";
 import { LIST_KEY, TWICE_KEY, mySessions } from "../../js/sessions.js";
 import { memoryStorage, readLibrary } from "../../survey/saved.js";
-import { change, keepSurvey, removeRow, rowsOf, readWs } from "../../js/workspace.js";
+import { DRAFT_KEY, change, keepSurvey, removeRow, rowsOf, readWs } from "../../js/workspace.js";
 import { readKept } from "../../js/kept.js";
 import { SETS_KEY, readSets } from "../../survey/sets.js";
 import { NOTE_KEY, collect } from "../../js/sync-store.js";
@@ -72,6 +72,7 @@ const refuse = (e, status = 500) => new Response(JSON.stringify({ ok: false, err
 test("a code on one computer, the same list on the phone, changes in both directions, and nothing sent when nothing changes", async () => {
   const mac = device("Mac", teacherBrowser().st), phone = device("iPhone");
   const c = await mac.sync.issue();
+  assert.deepEqual(seen.map(x => x.path), ["/v1/box/create"], "a new code: nothing to ask for first");
   assert.equal(JSON.parse(mac.st.getItem(CODE_KEY)).code, c);
   // How much there is, before the phone takes part: nothing is stored on it by asking
   const there = await phone.sync.look(c);
@@ -162,7 +163,7 @@ test("the connection fails while a code is made: no code, unless the place is th
   wire = async (path, go) => { const r = await go(); if (path.endsWith("/create") && first) { first = false; throw new TypeError("Failed to fetch"); } return r; };
   const c = await mac.sync.issue();
   wire = null;
-  assert.equal(seen.filter(x => x.path.endsWith("/create")).length, 1, "one place, not two");
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM boxes").first()).n, 1, "one place, not two");
   assert.ok((await device("iPhone").sync.look(c)).items);
   assert.equal(mac.sync.base().sent, undefined);
 });
@@ -490,4 +491,27 @@ test("a page can have the last word before the stores are read, and hears of the
   let deep = 0;
   for (const x of order) { if (x === "quiet") deep++; if (x === "loud") deep--; if (x === "before" || x === "after") assert.equal(deep, 0, x + " runs outside: what the page writes then is the teacher's"); }
   assert.equal(deep, 0);
+});
+
+test("the survey that is only in the editor gets a saved copy: the editor hears of it, even when the round fails after that", async () => {
+  const { st } = teacherBrowser(), mac = device("Mac", st), draft = title => st.setItem(DRAFT_KEY, JSON.stringify({ v: 1, form: surveyForm(title, 2), savedId: "", base: "", created: NOW, at: NOW }));
+  await mac.sync.issue();
+  mac.done.length = 0;
+  draft("書きかけの質問");
+  await mac.sync.round({ read: false });
+  const d = JSON.parse(st.getItem(DRAFT_KEY));
+  assert.ok(d.savedId, "it is among the saved ones");
+  assert.ok(mac.done.some(x => x.keys.includes(DRAFT_KEY)), "else the editor would go on without knowing, and make a second copy");
+  assert.equal(items(st)["s:" + d.savedId] !== undefined, true);
+
+  // The stores take the copy, but not what comes after it
+  mac.done.length = 0;
+  st.removeItem(DRAFT_KEY);
+  draft("もう1つの質問");
+  const put = st.setItem;
+  st.setItem = (k, v) => { if (k === BASE_KEY) throw new Error("full"); return put.call(st, k, v); };
+  assert.equal(await code(mac.sync.round({ read: false })), "storage");
+  st.setItem = put;
+  assert.ok(JSON.parse(st.getItem(DRAFT_KEY)).savedId);
+  assert.ok(mac.done.some(x => x.keys.includes(DRAFT_KEY)));
 });

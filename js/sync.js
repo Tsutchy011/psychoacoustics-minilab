@@ -14,7 +14,7 @@
 import { newCode, placeOf } from "./teacher-code.js";
 import { mySessions, writeSessions } from "./sessions.js";
 import { baseOf, baseWith, merge, news } from "./sync-merge.js";
-import { collect, prepare, settle } from "./sync-store.js";
+import { changedKeys, collect, prepare, settle, stored } from "./sync-store.js";
 
 export const CODE_KEY = "pc.teacher.code", BASE_KEY = "pc.teacher.base";
 export const PART_V = 1;                                // of what is sent. A page that meets a higher one has to be loaded again
@@ -39,7 +39,7 @@ function fits(base, r) {
  * server      { box(action, body), rekey(sid, key, next) }, both throw errors with a .code (js/api.js)
  * words()     { device: "Mac", version: title → its name for a second version }
  * before()    called just before the stores are read: pages write down what is still being typed
- * after({ keys, moved, twice })   the stores have changed: at once, before anything else runs
+ * after({ keys, moved, twice })   the stores have changed (keys: those of the storage): at once, before anything else runs
  * quiet(fn)   runs fn, whose writing is no change of the teacher's
  */
 export function teacherSync({ storage, server, words = () => ({ device: "", version: s => s }), before = () => {}, after = () => {}, quiet = fn => fn(), clock = () => Date.now() }) {
@@ -69,11 +69,12 @@ export function teacherSync({ storage, server, words = () => ({ device: "", vers
 
   /**
    * One round. read: also ask what is new when nothing is new here. make: a place that is not there is made (else the error
-   * "no_box"). Throws an Error with a .code when it could not be done: of the server or the connection (js/api.js), or
+   * "no_box"). first: nobody can have made it yet, so nothing is asked before. Throws an Error with a .code when it could
+   * not be done: of the server or the connection (js/api.js), or
    *   "storage" this browser takes nothing more   "newer" the page is too old   "unreadable"   "differs" (js/sync-store.js)
    *   "busy" too much is going on   "gone" (.why): the place was deleted (this browser is not linked any more, its list stays)
    */
-  async function round({ read = true, make = true } = {}) {
+  async function round({ read = true, make = true, first = false } = {}) {
     const own = mine();
     if (!own) return false;
     const p = await placeFor(own.code);
@@ -82,7 +83,7 @@ export function teacherSync({ storage, server, words = () => ({ device: "", vers
 
     for (let i = 0; i < TRIES; i++) {
       if (!r) {
-        try { r = await ask(p, b && !all ? b.rev : 0); } catch (e) { throw ended(e); }
+        try { r = first && !i ? null : await ask(p, b && !all ? b.rev : 0); } catch (e) { throw ended(e); }
         if (!r && !make) throw coded("no_box");
         if (!r) { b = b && fresh(b.skew, b.gone); r = { rev: 0, born: 0, by: [], from: 0, now: clock() + (b ? b.skew : 0), guess: true, parts: {} }; }
       }
@@ -122,9 +123,9 @@ export function teacherSync({ storage, server, words = () => ({ device: "", vers
   /** What came and what is here become one, here. → { ok: true | "busy" | "again", m, there } */
   function joined(b, r, theirs, skew) {
     before();
-    const st = storage(), now = clock();
-    let res = null;
-    quiet(() => {
+    const st = storage(), now = clock(), was = stored(st);
+    let res = null, done = { moved: {}, twice: [] };
+    try { quiet(() => {
       if (!prepare(st, { base: b, now })) throw coded("storage");
       const { items, lost } = collect(st, { base: b, now }), w = words();
       const m = merge({ base: b, mine: items, lost, theirs, named: w.version, device: w.device, now: now + skew, clock: now, over: r.guess ? 0 : now + skew });
@@ -132,10 +133,14 @@ export function teacherSync({ storage, server, words = () => ({ device: "", vers
       const s = settle(st, m, { base: b, now });
       if (!s.ok) { if (s.code === "busy") { res = { ok: "busy" }; return; } throw coded(s.code, { keys: s.keys }); }
       const there = baseWith(b || EMPTY, theirs), same = r.rev > 0 && !Object.keys(news(m, there)).length;
-      if (!set(BASE_KEY, { ...fresh(skew), born: r.born, rev: r.rev, by: r.by[0] || "", at: same ? now : b ? b.at : 0, ...there })) throw coded("storage");
-      res = { ok: true, m, there, done: { keys: s.keys, moved: m.moved, twice: m.twice } };
-    });
-    if (res.done && (res.done.keys.length || Object.keys(res.done.moved).length)) after(res.done);
+      if (!set(BASE_KEY, { ...fresh(skew), born: r.born, rev: r.rev, by: r.by[0] || "", at: same && !r.guess ? now : b ? b.at : 0, ...there })) throw coded("storage");
+      res = { ok: true, m, there };
+      done = { moved: m.moved, twice: m.twice };
+    }); } finally {
+      // (Also what prepare() has written, when it did not get further than that: the editor's survey has a saved copy now)
+      const keys = changedKeys(was, stored(st));
+      if (keys.length || Object.keys(done.moved).length) after({ keys, ...done });
+    }
     return res;
   }
 
@@ -149,7 +154,7 @@ export function teacherSync({ storage, server, words = () => ({ device: "", vers
 
   /** A new place with the list of this browser. (Did the answer get lost? Then the second round finds the place.) */
   async function make() {
-    try { await round(); } catch (e) { const b = base(); if (!b || !b.sent) throw e; await round(); }
+    try { await round({ first: true }); } catch (e) { const b = base(); if (!b || !b.sent) throw e; await round(); }
   }
 
   /** A code of one's own, and a place for the list of this browser. → the code */
