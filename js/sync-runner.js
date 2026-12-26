@@ -101,8 +101,8 @@ export function syncRunner({ sync, alone = fn => fn(), tell = () => {}, hidden =
       plan(hidden() ? 0 : delay(key));
       say();
     },
-    /** The page is left. */
-    leave() { unplan(); if (on() && n !== done) go(); },
+    /** The page is left: what is not sent yet goes at once. → true: everything has been sent */
+    leave() { unplan(); return on() && n !== done ? go() : Promise.resolve(true); },
     /** The stores are read now: every change so far is in this round. */
     reading() { read = n; },
     /** Now, with everything that is new there. → true: all is the same */

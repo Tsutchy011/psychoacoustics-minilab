@@ -57,6 +57,14 @@
 .sync-line[hidden], .band[hidden], .in-sync .only { display: none; }
 .sync-sign { font-variant-numeric: tabular-nums; }
 .sync-sign .ic { width: 0.85rem; height: 0.85rem; stroke-width: 2.6; }
+/* a shared PC (js/shared-pc.js): the band under the header, on each page of the teacher. A page that is left shows nothing */
+.banner.shared { justify-content: space-between; flex-wrap: nowrap; min-height: 3.6rem; background: var(--warn-soft); border-color: var(--warn); line-height: 1.7; }
+.banner.shared.over { background: var(--navy-soft); border-color: var(--navy); }
+.banner.shared p { flex: 1 1 12rem; min-width: 0; margin: 0; }
+.banner.shared .btn { flex: none; min-height: 2.5rem; padding: 0.3rem 1.1rem; background: var(--paper); }
+.banner.shared .btn[aria-disabled="true"] { opacity: 0.6; }
+.put-away body { visibility: hidden; }
+@media (max-width: 40rem) { .banner.shared { flex-wrap: wrap; } .banner.shared p { flex-basis: 100%; } }
 .only { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1rem 1rem; font-size: var(--step-0); }
 .only.hint { justify-content: flex-start; gap: 0 0.5rem; }
 .btn .dn { width: 0.8rem; height: 0.8rem; transform: rotate(90deg); }

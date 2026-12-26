@@ -79,6 +79,6 @@ export async function comeBack(page) {
   const turn = hidden => page.evaluate(h => { Object.defineProperty(document, "hidden", { configurable: true, get: () => h }); document.dispatchEvent(new Event("visibilitychange")); }, hidden);
   await turn(true);
   await expect.poll(() => page.evaluate(() => import("/js/sync-page.js").then(m => m.state().busy))).toBe(false);
-  await page.evaluate(() => { const b = JSON.parse(localStorage.getItem("pc.teacher.base")); b.at -= 300_000; localStorage.setItem("pc.teacher.base", JSON.stringify(b)); });
+  await page.evaluate(() => { const s = sessionStorage.getItem("pc.teacher.shared") ? sessionStorage : localStorage, b = JSON.parse(s.getItem("pc.teacher.base")); b.at -= 300_000; s.setItem("pc.teacher.base", JSON.stringify(b)); });
   await turn(false);
 }

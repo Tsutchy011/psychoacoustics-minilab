@@ -2,6 +2,8 @@
 //   survey/?s=<code>   (#s=<code> in the trial version) a class survey; the answers go to the teacher's results page.
 //   survey/?preview=1  the teacher's preview of the form in localStorage "pc.survey.preview" (written by the editor):
 //                      everything works except sending, which shows the result of the check instead.
+//                      &from=<visit>: on a shared PC (js/shared-pc.js). The form comes from the editor's tab, and neither
+//                      the form nor the answers are stored
 // One page at a time (sections and jumps as in Google Forms), a check before Next and Send, sending that keeps
 // trying until the answers arrive (as sendBox in js/exp-client.js), quiz marks, and the class results that the
 // teacher lets students see. Those are fetched only while this page is on screen, every 5 s while they change and
@@ -49,6 +51,8 @@ const PREVIEW = param("preview") === "1";
 const SAMPLE = inSample();
 const AS_PREVIEW = PREVIEW && !SAMPLE;      // the editor's preview: its own words after "sending"
 const PREVIEW_FORM = "pc.survey.preview";   // written by the editor
+const FROM = AS_PREVIEW ? param("from") : null;       // … on a shared PC: the number of the teacher's visit
+let given = null, writing = null;           // FROM: the form, and the answers being written
 const PENDING = "pc.pending";               // answers not sent yet (shared with js/exp-client.js)
 // The server takes at most LIMITS.submitBytes per "send" request (BODY_LIMIT.submit in server/src/index.js).
 // Japanese needs 3 bytes a character, so this is checked here as well as the 8,000-character limit.
@@ -124,7 +128,7 @@ function dropStale(form, a) {
 
 /** The answers being written, from this browser. true when there were some. */
 function restore() {
-  const rec = store.get(ansKey(), null);
+  const rec = FROM ? writing : store.get(ansKey(), null);
   if (!isObj(rec) || !isObj(rec.a)) return false;
   S.answers = rec.f === S.fp ? { ...rec.a } : dropStale(S.form, rec.a);
   S.page = Number.isInteger(rec.p) && rec.p >= 0 ? rec.p : 0;
@@ -138,7 +142,8 @@ function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 3
 function saveNow() {
   clearTimeout(saveTimer);
   if (!S.form || !(PREVIEW || S.sid)) return;
-  store.set(ansKey(), { a: S.answers, p: S.page, f: S.fp, at: Date.now(), ...(S.no ? { n: S.no, h: S.there } : {}) });
+  const rec = { a: S.answers, p: S.page, f: S.fp, at: Date.now(), ...(S.no ? { n: S.no, h: S.there } : {}) };
+  if (FROM) writing = rec; else store.set(ansKey(), rec);
 }
 
 function loadClass(c) {
@@ -180,7 +185,7 @@ function loadClass(c) {
 }
 
 function loadPreview() {
-  const raw = SAMPLE ? S.lesson && S.lesson.form() : store.get(PREVIEW_FORM, null);
+  const raw = SAMPLE ? S.lesson && S.lesson.form() : FROM ? given : store.get(PREVIEW_FORM, null);
   S.form = null;
   if (!raw) { S.mode = "nopreview"; return; }
   try {
@@ -1193,6 +1198,7 @@ draw();
 const cls = PREVIEW ? null : await joinClass();
 S.lesson = SAMPLE ? await sampleStep("survey") : cls && cls.lesson && cls.lesson.index >= 0 ? cls.lesson : null;
 setupHeader(cls);
+if (FROM) await firstForm();
 if (PREVIEW) loadPreview();
 else loadClass(cls);
 lessonSent();          // sent before (perhaps outside the pack): the pack's record says so too
@@ -1232,11 +1238,27 @@ document.addEventListener("visibilitychange", () => {
   later(Date.now() - poll.last > 5000 ? 0 : 5000);
 });
 // The preview follows the editor: a new form there is drawn here (answers that still fit are kept).
-addEventListener("storage", e => {
-  if (!AS_PREVIEW || e.key !== PREVIEW_FORM) return;
+function follow() {
   S.checked = null;
   S.errors = {};
   S.confirm = false;
   loadPreview();
   draw();
-});
+}
+addEventListener("storage", e => { if (AS_PREVIEW && !FROM && e.key === PREVIEW_FORM) follow(); });
+/** On a shared PC the editor's tab gives the form, now and after each change there; once the teacher has pressed ［終了］,
+ *  nothing is shown here any more. → when the first one has come (or none does) */
+function firstForm() {
+  return new Promise(done => {
+    if (typeof BroadcastChannel !== "function") { done(); return; }
+    const line = new BroadcastChannel("pc.teacher.shared");
+    line.onmessage = ({ data }) => {
+      if (!isObj(data) || (data.preview !== FROM && data.end !== FROM)) return;
+      given = data.form || null;
+      if (!given) { writing = null; S.answers = {}; }
+      if (S.mode === "loading") done(); else follow();
+    };
+    line.postMessage({ ask: FROM });
+    setTimeout(done, 2000);
+  });
+}

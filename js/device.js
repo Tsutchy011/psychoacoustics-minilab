@@ -1,8 +1,9 @@
 // Where this tab keeps the teacher's things: the list of handouts with their keys, saved surveys, the teacher code (js/sync.js).
 //   as a rule       localStorage: this browser, until something is deleted
-//   on a shared PC  sessionStorage: this tab only (共用のPC, js/teacher.js), gone when the tab is closed, when the teacher
+//   on a shared PC  sessionStorage: this tab only (共用のPC, js/shared-pc.js), gone when the tab is closed, when the teacher
 //                   presses ［終了］, or SHARED_MS after the last use (browsers bring a closed tab back with its sessionStorage).
-//                   What the PC itself holds of somebody else is neither shown nor touched meanwhile.
+//                   What the PC itself holds of somebody else is neither shown nor touched meanwhile, nor afterwards by a
+//                   page that is still there.
 // Everything that reads or writes the teacher's things asks teacherStorage(), so that nothing of them stays on a shared PC,
 // and so that what changes in this tab is heard of (onTeacherChange). What belongs to somebody who answers (codes joined,
 // answers being written) and the language and colours are not the teacher's: they stay in localStorage.
@@ -12,14 +13,22 @@
 const TEACHER = /^pc\.(?:sessions|kept|workspace(?:\.(?:sessions|surveys|ended))?|survey\.(?:library|saved|sets|draft|panel\..+)|report\..+|teacher\..+)$/;
 export const isTeacherKey = key => TEACHER.test(key);
 
-export const SHARED_KEY = "pc.teacher.shared";          // in sessionStorage: this tab is on a shared PC; when it was last used
+// In sessionStorage: this tab is on a shared PC, and when it was last used | the same number in all tabs of this visit (a tab
+// can be duplicated) | why it ended ("ended", "over", "renewed", "deleted"), until the top page has said so
+export const SHARED_KEY = "pc.teacher.shared", VISIT_KEY = "pc.teacher.visit", OVER_KEY = "pc.teacher.over";
 export const SHARED_MS = 2 * 3600_000;
+const VIEW_KEY = "pc.workspace.view";                   // (what is open in the list, js/workspace-view.js: it goes as well)
 
 const own = name => { try { return globalThis[name] || null; } catch { return null; } };       // (a browser may refuse even to be asked)
 const read = (s, key) => { try { return s ? s.getItem(key) : null; } catch { return null; } };
 
 /** Is this tab on a shared PC? */
 export const isShared = () => read(own("sessionStorage"), SHARED_KEY) != null;
+const visit = () => (isShared() ? read(own("sessionStorage"), VISIT_KEY) || "?" : "");
+let began = "";                                         // the visit that this page belongs to ("": it is not on a shared PC)
+/** The tab is not what it was when this page was opened (the browser's Back: after ［終了］, or when somebody else has begun).
+ *  What the page has in its memory is another teacher's: it must be left, and until then it reads and writes nothing. */
+export const changedHands = () => visit() !== began;
 
 // ---------------------------------------------------------------- the storage, with ears
 
@@ -46,9 +55,9 @@ function withEars(s) {
   return w;
 }
 
-/** The storage for the teacher's things in this tab; null where the browser refuses. */
+/** The storage for the teacher's things in this tab; null where the browser refuses, and on a page that must be left. */
 export function teacherStorage() {
-  const s = own(isShared() ? "sessionStorage" : "localStorage");
+  const s = changedHands() ? null : own(began ? "sessionStorage" : "localStorage");
   return s && withEars(s);
 }
 /** The storage that a key belongs in. */
@@ -56,24 +65,38 @@ export const storageFor = key => (isTeacherKey(key) ? teacherStorage() : own("lo
 
 // ---------------------------------------------------------------- a shared PC
 
+const note = (key, value) => { try { sessionStorage.setItem(key, String(value)); return true; } catch { return false; } };
+function clear() {
+  const s = own("sessionStorage");
+  if (s) for (const key of keysOf(s)) if (isTeacherKey(key) || key === VIEW_KEY) s.removeItem(key);
+}
+
 /** From now on this tab is on a shared PC. false: the browser refuses. */
 export function startShared(now = Date.now()) {
-  try { sessionStorage.setItem(SHARED_KEY, String(now)); return true; } catch { return false; }
-}
-/** It is in use (noted once a minute at most). */
-export function usedShared(now = Date.now()) {
-  if (isShared() && now - Number(read(own("sessionStorage"), SHARED_KEY)) > 60_000) startShared(now);
-}
-/** Nothing of the teacher is left in this tab. */
-export function endShared() {
-  const s = own("sessionStorage");
-  if (s) for (const key of keysOf(s)) if (isTeacherKey(key)) s.removeItem(key);
-}
-/** Not used for a while: over. → true when it was over */
-export function sharedIsOver(now = Date.now()) {
-  if (!isShared() || now - Number(read(own("sessionStorage"), SHARED_KEY)) <= SHARED_MS) return false;
-  endShared();
+  clear();
+  if (!note(VISIT_KEY, Math.random().toString(36).slice(2)) || !note(SHARED_KEY, now)) { clear(); return false; }
+  began = visit();
   return true;
 }
-/** Was it over when this page was opened? (Then the page says so.) Asked before any other code reads what is stored. */
-export const wasOver = sharedIsOver();
+/** It did not come to anything (the code was not right): the page goes on as before. */
+export function endShared() { clear(); began = ""; }
+/** It is in use (noted once a minute at most). */
+export function usedShared(now = Date.now()) {
+  if (isShared() && now - Number(read(own("sessionStorage"), SHARED_KEY)) > 60_000) note(SHARED_KEY, now);
+}
+/** The end: nothing of the teacher is left in this tab. The page has to be left at once (changedHands). why: OVER_KEY */
+export function closeShared(why) { clear(); note(OVER_KEY, why); }
+/** Not used for a while: that is the end as well. → true when it was over */
+export function sharedIsOver(now = Date.now()) {
+  if (!isShared() || now - Number(read(own("sessionStorage"), SHARED_KEY)) <= SHARED_MS) return false;
+  closeShared("over");
+  return true;
+}
+/** One of the notes above; "": there is none. */
+export const sharedNote = key => read(own("sessionStorage"), key) || "";
+
+// Before any other code reads what is stored. A tab that was closed may be brought back after hours; and a page may have been
+// left while the code was still being looked up: then there is nothing yet
+sharedIsOver();
+if (isShared() && read(own("sessionStorage"), "pc.teacher.code") == null) clear();
+began = visit();

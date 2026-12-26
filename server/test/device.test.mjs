@@ -2,12 +2,15 @@
 // Run from the repository root:  npm test
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { SHARED_KEY, SHARED_MS, endShared, isShared, isTeacherKey, keysOf, onTeacherChange, sharedIsOver, startShared, storageFor, teacherStorage, usedShared } from "../../js/device.js";
+import {
+  OVER_KEY, SHARED_KEY, SHARED_MS, VISIT_KEY, changedHands, closeShared, endShared, isShared, isTeacherKey, keysOf, onTeacherChange, sharedIsOver, sharedNote, startShared, storageFor,
+  teacherStorage, usedShared,
+} from "../../js/device.js";
 import { memoryStorage, readLibrary, addSubject, writeLibrary, LIB_KEY } from "../../survey/saved.js";
 import { mySessions, rememberSession, updateSession, findSession, forgetSession, endedSessions, LIST_KEY, TWICE_KEY } from "../../js/sessions.js";
 import { store } from "../../js/util.js";
 
-beforeEach(() => { globalThis.localStorage = memoryStorage(); globalThis.sessionStorage = memoryStorage(); });
+beforeEach(() => { globalThis.localStorage = memoryStorage(); globalThis.sessionStorage = memoryStorage(); endShared(); });
 const all = s => Object.fromEntries(keysOf(s).sort().map(k => [k, s.getItem(k)]));
 const HOUR = 3600_000, handout = (sid, more) => ({ sid, key: "k".repeat(22), exp: "srm", title: "", expires_at: Date.now() + 24 * HOUR, ...more });
 
@@ -72,6 +75,63 @@ test("on a shared PC: nothing in the browser, nothing left afterwards, and what 
   assert.deepEqual(mySessions().map(s => s.sid), ["aaaaaaa"]);
 });
 
+// A page that is opened now: js/device.js looks at the tab when it loads
+let pages = 0;
+const open = () => import(`../../js/device.js?page=${++pages}`);
+
+test("a page that is still there after the end reads and writes nothing, and what somebody else has then is not touched", async () => {
+  rememberSession(handout("aaaaaaa"));
+  const before = all(localStorage);
+  startShared();
+  store.set("pc.teacher.code", { code: "x" });
+  sessionStorage.setItem("pc.workspace.view", "{}");
+  const first = await open(), number = sharedNote(VISIT_KEY);
+  assert.ok(first.isShared() && !first.changedHands() && first.teacherStorage().getItem("pc.teacher.code"));
+  assert.ok(number.length > 5);
+
+  closeShared("ended");
+  assert.deepEqual(all(sessionStorage), { [OVER_KEY]: "ended" }, "nothing but the reason, for the top page");
+  for (const page of [first, { changedHands, teacherStorage, storageFor }]) {
+    assert.ok(page.changedHands());
+    assert.equal(page.teacherStorage(), null);
+    assert.equal(page.storageFor("pc.survey.draft"), null);
+  }
+  assert.equal(store.set("pc.survey.draft", { form: { items: [] } }), false);
+  store.del("pc.survey.draft");
+  assert.deepEqual([all(localStorage), all(sessionStorage)], [before, { [OVER_KEY]: "ended" }]);
+
+  // The top page belongs to nobody's visit: it shows what the PC has
+  const top = await open();
+  assert.ok(!top.isShared() && !top.changedHands() && top.teacherStorage().getItem(LIST_KEY));
+
+  // The next teacher in the same tab: the pages of the one before stay out of it
+  const next = await open();
+  assert.ok(next.startShared());
+  assert.notEqual(sharedNote(VISIT_KEY), number);
+  assert.equal(sharedNote(OVER_KEY), "", "that was about the one before");
+  next.teacherStorage().setItem("pc.survey.draft", "theirs");
+  assert.ok(!next.changedHands() && first.changedHands() && first.isShared());
+  assert.equal(first.teacherStorage(), null);
+  assert.ok(top.changedHands(), "the list of the PC is not shown in between either");
+  next.closeShared("ended");
+});
+
+test("a page that is left while the code is still being looked up: the tab is not on a shared PC", async () => {
+  startShared();
+  const page = await open();
+  assert.equal(page.isShared(), false);
+  assert.deepEqual(keysOf(sessionStorage), []);
+  assert.ok(page.teacherStorage());
+});
+
+test("a tab that was closed and is brought back after two hours has nothing left", async () => {
+  startShared(Date.now() - SHARED_MS - 1000);
+  for (const [k, v] of [["pc.teacher.code", { code: "x" }], ["pc.survey.draft", { form: { items: [] } }], ["pc.workspace", {}]]) store.set(k, v);
+  const page = await open();
+  assert.deepEqual(all(sessionStorage), { [OVER_KEY]: "over" });
+  assert.ok(!page.isShared() && !page.changedHands());
+});
+
 test("a shared PC that was not used for two hours: over, also when the browser brings the closed tab back", () => {
   const t0 = 1_800_000_000_000;
   startShared(t0);
@@ -82,7 +142,7 @@ test("a shared PC that was not used for two hours: over, also when the browser b
   assert.equal(sharedIsOver(t0 + HOUR + SHARED_MS), false);
   assert.ok(isShared());
   assert.equal(sharedIsOver(t0 + HOUR + SHARED_MS + 1), true);
-  assert.deepEqual(keysOf(sessionStorage), []);
+  assert.deepEqual(all(sessionStorage), { [OVER_KEY]: "over" }, "only the reason, which the top page says");
   assert.equal(sharedIsOver(t0 + 9 * HOUR), false, "said once");
   usedShared(t0 + 9 * HOUR);
   assert.equal(isShared(), false, "using a page afterwards does not make it one again");
@@ -93,6 +153,7 @@ test("a browser that refuses to store anything breaks nothing", () => {
   try {
     assert.equal(isShared(), false);
     assert.equal(startShared(), false);
+    assert.equal(changedHands(), false);
     assert.equal(teacherStorage(), null);
     assert.equal(storageFor("pc.lang"), null);
     endShared();

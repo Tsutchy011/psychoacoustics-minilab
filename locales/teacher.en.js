@@ -11,6 +11,7 @@ export default {
   "name": "Teacher code",
   "nameUnnoted": "Keep your teacher code",
   "device.other": "another device",
+  "device.shared": "a shared computer",
   "version": "{title} (from {device})",
 
   // the page
@@ -140,15 +141,22 @@ export default {
   // a shared PC
   "shared.band": "You are using a shared computer. Press Finish when you are done: the list is removed from this device.",
   "shared.end": "Finish",
+  "shared.ending": "Finishing…",
   "shared.title": "You are using a shared computer",
   "shared.text": "The list is removed from this device when you close this tab or press Finish, and when it is not used for 2 hours.",
   "shared.no": "Use your own device to show, renew or delete the teacher code.",
-  "shared.ended": "Finished. The list and the teacher code are no longer on this device.",
+  "shared.ended": "Finished. The list and the teacher code are no longer on this device. Files that you downloaded stay: delete them if they are not needed.",
   "shared.over": "The shared computer was not used for 2 hours, so the list was removed. Type your teacher code to go on.",
+  "shared.renewed": "The teacher code was renewed on another device, so the list was removed from this one. Type the new code to go on.",
+  "shared.deleted": "The list was deleted from the server on another device, so it was removed from this one as well.",
+  "shared.enter": "Type the teacher code",
+  "shared.elsewhere": "A teacher code is in use in another tab on this computer. Use \u201cMy classes\u201d in that tab.",
   "shared.lost": "Some changes have not been sent yet",
-  "shared.lostText": "There is no connection, so the changes made here cannot be sent to the server. If you finish now, they are lost.",
+  "shared.lostText": "The changes made here could not be sent to the server. Check the connection and try again. If you finish now, they are lost.",
   "shared.again": "Try again",
   "shared.drop": "Finish without them",
+  "shared.unsaved": "Some changes to a live material have not been applied yet",
+  "shared.unsavedText": "To show them to students, press Apply the changes where you edit the material. If you finish now, they are lost.",
 
   // what went wrong
   "err.empty": "Please type your teacher code.",

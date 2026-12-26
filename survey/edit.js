@@ -30,7 +30,8 @@
 //                      taken into it once). When another survey takes the draft's place, the draft is kept there by
 //                      itself (putAway): nothing that was made is lost, and 授業・マイ教材 lists it
 //   pc.survey.sets     template sets (survey/sets.js)
-//   pc.survey.preview  the form that the student page shows with ?preview=1 (nothing is sent anywhere)
+//   pc.survey.preview  the form that the student page shows with ?preview=1 (nothing is sent anywhere). Not on a shared
+//                      PC (js/shared-pc.js), where the student page asks this one for it
 // Files: ファイルに保存 writes one HTML file (survey/keepfile.js) that reads and prints well and carries the draft;
 // 開く・取り込む → ファイルを開く (or a file dropped on the page) reads it back, template sets, older JSON files,
 // and AI answers saved as JSON too.
@@ -50,7 +51,7 @@
 import { t, tIn, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i18n.js";
 import { $, $$, el, put, param, store, saveBlob } from "../js/util.js";
 import { api, DEMO, CONFIGURED, NO_ITEMS, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks, updateSession } from "../js/api.js";
-import { teacherStorage } from "../js/device.js";
+import { VISIT_KEY, isShared, sharedNote, teacherStorage } from "../js/device.js";
 import { KEPT_KEY, findKept, fixKept, keepHandout, keptForm, readKept } from "../js/kept.js";
 import { PACK } from "../js/lesson-pack.js";
 import { itemBar, newRow, pagesOf, rowWhere } from "../js/item-bar.js";
@@ -109,7 +110,9 @@ const TABS = ["q", "s"], PANELS = [...TABS, "d"];     // d: the last look before
 const DAYS = { lo: 1, hi: 90, dflt: 30 };
 const SAVED_FIRST = 4;                               // saved surveys shown at first in 開く・取り込む
 // The student page. Inside the trial viewer, folders do not open their index.html by themselves.
-const PREVIEW_URL = DEMO ? "index.html?preview=1" : "./?preview=1";
+const VISIT = isShared() ? sharedNote(VISIT_KEY) : "";      // on a shared PC (js/shared-pc.js)
+const PREVIEW_URL = (DEMO ? "index.html?preview=1" : "./?preview=1") + (VISIT && "&from=" + VISIT);
+const previewLine = VISIT && typeof BroadcastChannel === "function" ? new BroadcastChannel("pc.teacher.shared") : null;
 // Text areas that grow with their text: CSS does it where field-sizing is known, this page elsewhere.
 const SIZES = typeof CSS !== "undefined" && !!CSS.supports && CSS.supports("field-sizing", "content");
 
@@ -559,7 +562,7 @@ function notify(msg, { undo = false, error = false, link = null } = {}) {
   box.className = "sve-msg" + (error ? " err" : "");
   box.replaceChildren(el("span", { class: "sve-msg-text" }, msg));
   if (undo) box.append(el("button", { type: "button", class: "btn sve-undo", "aria-keyshortcuts": "Control+Z Meta+Z", "data-testid": "msg-undo", onclick: undoFromMsg }, el("span", {}, t("sve.undo")), chips("undo")));
-  if (link) box.append(el("a", { class: "btn sve-undo", href: link.href, target: "_blank", rel: "noopener", "data-testid": "msg-link" }, link.text));
+  if (link) box.append(el("a", { class: "btn sve-undo", href: link.href, ...(VISIT ? {} : { target: "_blank", rel: "noopener" }), "data-testid": "msg-link" }, link.text));
   box.hidden = false;
   renderDock();
   say(msg);
@@ -3030,10 +3033,17 @@ function readHash() {
 
 // ---------------------------------------------------------------- preview and handing out
 
-/** The student page shows pc.survey.preview with ?preview=1. Only a form that passes the checks goes there. */
+/** The student page shows pc.survey.preview with ?preview=1. Only a form that passes the checks goes there. On a shared PC
+ *  nothing is stored for it: it gets the form when it asks, and after each change, as long as this page is open. */
 function writePreview() {
-  try { store.set(PREVIEW, cleanForm(S.form)); return true; } catch { return false; }
+  try {
+    const form = cleanForm(S.form);
+    if (!VISIT) store.set(PREVIEW, form);
+    else if (previewLine) previewLine.postMessage({ preview: VISIT, form });
+    return true;
+  } catch { return false; }
 }
+if (previewLine) previewLine.onmessage = ({ data }) => { if (isObj(data) && data.ask === VISIT) writePreview(); };
 function onPreview(e) {
   runCheck();
   if (S.problems.length || !writePreview()) {
@@ -3491,6 +3501,7 @@ function start() {
   });
   for (const a of $$(".sve-preview")) {
     a.href = PREVIEW_URL;
+    if (VISIT) a.rel = "noopener";                         // (else the browser gives the new tab a copy of what this one keeps)
     a.addEventListener("click", onPreview);
     a.addEventListener("auxclick", onPreview);             // middle click: a new tab too
   }

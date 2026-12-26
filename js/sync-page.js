@@ -11,7 +11,7 @@ import { add, fmtDate, fmtTime, plain, t } from "./i18n.js";
 import { $$, el, put, store } from "./util.js";
 import { api } from "./api.js";
 import { cleanName, NAME_MAX } from "../survey/saved.js";
-import { isShared, onTeacherChange, teacherStorage } from "./device.js";
+import { OVER_KEY, isShared, onTeacherChange, sharedNote, teacherStorage } from "./device.js";
 import { teacherSync } from "./sync.js";
 import { PASSES, delayFor, syncRunner } from "./sync-runner.js";
 
@@ -28,6 +28,7 @@ export const UNNOTED_KEY = "pc.teacher.unnoted";
 
 /** What this device is called on the others. */
 function deviceName() {
+  if (isShared()) return plain(w("device.shared"));
   const ua = navigator.userAgent || "", touch = navigator.maxTouchPoints > 1;
   if (/iPhone|iPod/.test(ua)) return "iPhone";
   if (/iPad/.test(ua) || (/Macintosh/.test(ua) && touch)) return "iPad";
@@ -93,8 +94,11 @@ export function onState(fn) { ears.add(fn); return () => ears.delete(fn); }
 export function syncNow() { flush(); return runner.now(); }
 /** Something with the code (sync.issue …), while nothing else runs. */
 export const act = fn => runner.act(() => fn(sync));
-/** What is not sent yet goes at once. */
-export function sendNow() { flush(); runner.leave(); }
+/** What is not sent yet goes at once. → true: everything has been sent */
+export function sendNow() { flush(); return runner.leave(); }
+
+/** 共用のPC: its band with ［終了］ (once more when the connection is back, should it not come) */
+const sharedPc = () => import("./shared-pc.js").then(m => m.watch(), () => addEventListener("online", sharedPc, { once: true }));
 
 let started = false;
 /** From now on this page keeps itself the same as the other devices. */
@@ -110,6 +114,7 @@ export function start() {
   addEventListener("online", () => runner.online());
   addEventListener("offline", drawSigns);
   addEventListener("storage", e => { if (!e.key || e.key.startsWith("pc.teacher.")) runner.refresh(); });
+  if (isShared() || sharedNote(OVER_KEY)) sharedPc();
   runner.open();
 }
 

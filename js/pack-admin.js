@@ -34,6 +34,7 @@ import { madeWords, nameOf, readAll, subjectsOf, w as ws, whyNot } from "./place
 import { PLANS_MAX, change, fileSlot, findPlan, findTopic, followTitle, formNow, handedOut, keepSurvey, placeAt, putPlan, removePlan, rowsOf } from "./workspace.js";
 import { addSurveyWords } from "./survey/words.js";
 import { idNow, placeWith, syncing, withKey } from "./teacher-page.js";
+import { isShared } from "./device.js";
 
 addSurveyWords();            // "sv." words: a survey's name, and why its questions cannot be handed out
 
@@ -737,7 +738,7 @@ function drawNew(root, ctx) {
   /** ［質問を編集］ of a survey among the steps: its own page. */
   const questionsOf = (s, i) => {
     const to = s.exp !== SURVEY ? "" : s.src === "mine" ? findSession(s.sid) && `live=${s.sid}` : s.fid && `saved=${s.fid}`;
-    return to ? el("a", { class: "btn pill pack-questions" + (isEmpty(s) ? " todo" : ""), href: new URL(`survey/edit.html#${to}`, SITE_ROOT).href, target: N.edit ? "_blank" : null, rel: N.edit ? "noopener" : null,
+    return to ? el("a", { class: "btn pill pack-questions" + (isEmpty(s) ? " todo" : ""), href: new URL(`survey/edit.html#${to}`, SITE_ROOT).href, ...(N.edit && !isShared() ? { target: "_blank", rel: "noopener" } : {}),
       "aria-label": plain(t("pack.questionsOf", { n: i + 1 })), "data-testid": `pack-step-${i + 1}-questions` }, t(isEmpty(s) ? "pack.questionsNew" : "pack.questions")) : null;
   };
   const drawSteps = () => {

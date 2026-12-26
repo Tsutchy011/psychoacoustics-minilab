@@ -10,6 +10,7 @@
 import { fmtDate, initLangButtons, plain, t } from "./i18n.js";
 import { $, copyText, el, put, saveBlob, store, toast } from "./util.js";
 import { DEMO, fixHomeLinks } from "./api.js";
+import "./teacher-page.js";
 import { endShared, isShared, isTeacherKey, keysOf, startShared, teacherStorage } from "./device.js";
 import { collect } from "./sync-store.js";
 import { PASSES } from "./sync-runner.js";
