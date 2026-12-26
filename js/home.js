@@ -16,6 +16,7 @@ const PACK = "pack";     // a 授業パック (js/lesson-pack.js): its students 
 import { SITE_ROOT } from "../config.js";
 import { lessonUrl } from "./lesson-bar.js";
 import { SAMPLE, resetSample } from "./lesson-sample.js";
+import { syncing } from "./teacher-page.js";
 import ja from "../locales/ja.js";
 import en from "../locales/en.js";
 
@@ -280,12 +281,21 @@ function closeJoin() {
   if (typeof dlg.close === "function") dlg.close();
   else dlg.removeAttribute("open");
 }
+/** A teacher code (20 characters) in the box for class codes: it is not sent anywhere, and its own page takes it over. */
+async function isTeacherCode() {
+  const typed = $("#joinCode").value, { readCode } = await import("./teacher-code.js"), r = readCode(typed);
+  if (DEMO || !(r.code || r.error === "typo" || (r.error === "length" && Math.abs(r.n - 20) <= 2))) return false;
+  setJoinMsg(t("home.teacherCode"), true);
+  $("#joinMsg").append(" ", el("a", { href: "teacher.html#have", "data-testid": "join-teacher", onclick: () => { try { sessionStorage.setItem("pc.teacher.typed", typed); } catch { /* typed again there */ } } }, t("home.teacherCodeGo")));
+  return true;
+}
 for (const id of ["#joinBtn", "#joinBtn2"]) $(id).addEventListener("click", () => openJoin());
 $("#joinCancel").addEventListener("click", closeJoin);
 dlg.addEventListener("click", e => { if (e.target === dlg) closeJoin(); });   // a click on the dimmed background
 $("#joinForm").addEventListener("submit", async ev => {
   ev.preventDefault();
   const code = normalizeCode($("#joinCode").value);
+  if (code.length > 14 && (await isTeacherCode())) return;
   if (!SID_RE.test(code)) { setJoinMsg(t("home.badCode"), true); $("#joinCode").focus(); return; }
   setJoinMsg(t("home.joinChecking"));
   $("#joinGo").disabled = true;
@@ -308,6 +318,8 @@ $("#q").addEventListener("input", () => { renderTopics(); toListTop(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && tab === "my") page.draw(); });
 addEventListener("pageshow", e => { if (e.persisted) route(); });
 addEventListener("storage", e => { if (tab === "my" && !document.hidden && /^pc\.(sessions|kept|survey\.|workspace$)/.test(e.key || "")) page.draw(); });
+// From the teacher's other devices (教員コード, js/sync-page.js): shown once nobody is in the middle of something
+addEventListener("pc:synced", () => syncing().then(m => m.whenCalm(() => { if (tab === "my") page.draw({ hold: true }); })));
 
 const linkCode = normalizeCode(param("s") || param("p"));
 if (linkCode) openClass(linkCode);

@@ -121,6 +121,7 @@ export default {
   "handed": "handed out {date}",
   "pending": "has changes that are not applied yet",
   "since.handed": "changed since it was handed out",
+  "ofDevice": "from {device}",
   "inPack": "a step of a lesson pack",
   "edit": "Edit",
   "editOf": "Edit “{name}”",
@@ -155,6 +156,8 @@ export default {
   "bar.wait": "The results are there once it is handed out.",
   "bar.n": "{n}",
   "band.draft": "This is a draft. Changes are saved automatically. Students do not see it until you hand it out.",
+  "band.gone": "This draft was deleted or handed out on another device. If you change something here, it is kept as a new draft.",
+  "band.goneSurvey": "This survey was deleted on another device. If you change something here, it is kept as a new draft.",
   "band.step": "This is a step of the lesson pack “{title}”. Changes are saved automatically, and the pack takes them.",
   "band.stepAlone": "This is a step of the lesson pack “{title}”. To hand it out with the pack, go on from the pack. Handed out here, the survey gets a QR code of its own.",
   "band.live": "You are editing a survey that is handed out (class code {code}). Corrected words can go to the students' pages under the same QR code. Adding or removing questions needs a new QR code.",
@@ -206,5 +209,11 @@ export default {
 
   // kept in this browser
   "file.empty": "A file saved with Save the copies to a file, in another browser or on another computer, can be read here.",
-  "file.note": "This list is kept in this browser. Copies of what you handed out can be saved to a file and used on another computer (without the students' answers).",
+  "file.note": "Copies of what you handed out can also be saved to a file (without the students' answers).",
+  "planGone": "This draft was deleted or handed out on another device. If you start here, it is handed out as a new one.",
+  // The teacher code (teacher.html): the way to it, while it is not in use
+  "only": "This list is kept in this browser only.",
+  "onlyGo": "Use it on other devices",
+  "empty.have": "A list made on another device opens with your teacher code.",
+  "empty.haveGo": "Type the teacher code",
 };

@@ -49,6 +49,14 @@
 /* ---- 授業・マイ教材 ---- */
 .ws-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; }
 .ws-title h1 { font-size: var(--step-3); }
+/* 教員コード: how the sync with the teacher's other devices stands, and the way to it while it is not in use */
+.ws-h { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.9rem; }
+.sync-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.7rem; font-size: var(--step--1); }
+.sync-line[hidden], .band[hidden], .in-sync .only { display: none; }
+.sync-sign { font-variant-numeric: tabular-nums; }
+.sync-sign .ic { width: 0.85rem; height: 0.85rem; stroke-width: 2.6; }
+.only { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1rem 1rem; font-size: var(--step-0); }
+.only.hint { justify-content: flex-start; gap: 0 0.5rem; }
 .btn .dn { width: 0.8rem; height: 0.8rem; transform: rotate(90deg); }
 .ws-grid { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .ws-main { display: flex; flex-direction: column; gap: 1.1rem; min-width: 0; }

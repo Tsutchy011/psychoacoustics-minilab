@@ -206,6 +206,7 @@ export function onlyWords(out, form) {
  *   pack        a survey that is a step of a pack: the pack's key ("s:…", or "p:…" for a draft). It is in the state of its
  *               pack: handed out with it, its answers are at hand (sid: the step's own class code; no: which step, from 1)
  *   closed      handed out, and no longer open for answers
+ *   dev         a draft that was changed on two devices: this is the version of that one (its name)
  * sessions: mySessions(); kept: readKept(); lib: readLibrary().lib; draft: pc.survey.draft. None of them is changed.
  */
 export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
@@ -310,7 +311,7 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
 
   // 5. chosen, not handed out yet
   for (const p of ws.plans) {
-    put({ key: "p:" + p.id, kind: p.kind, exp: p.exp, state: "draft", title: p.kind === PACK ? p.title : "", cls: p.kind === PACK ? "" : p.title, plan: p.id, at: p.at,
+    put({ key: "p:" + p.id, kind: p.kind, exp: p.exp, state: "draft", title: p.kind === PACK ? p.title : "", cls: p.kind === PACK ? "" : p.title, plan: p.id, at: p.at, ...(p.dev ? { dev: p.dev } : {}),
       steps: stepsIn(p).map(s => ({ exp: str(s.exp), title: str(s.title) || named(formNow({ lib, draft: slot }, s.fid) || s.form) })) }, spotOf("p:" + p.id));
   }
   for (const r of rows) { r.order ||= r.at; delete r.loose; }

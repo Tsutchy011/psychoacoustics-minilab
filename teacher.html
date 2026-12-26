@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script>try{if(localStorage.getItem("pc.theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>教員コード | 聴覚心理学ミニ実験</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/pages.css">
+<link rel="stylesheet" href="css/workspace.css">
+<link rel="stylesheet" href="css/teacher.css">
+<link rel="stylesheet" href="css/feel.css">
+<script type="module" src="js/teacher.js"></script>
+</head>
+<body>
+<div class="wrap narrow">
+  <header class="bar">
+    <a class="crumb" href="./#my" data-i18n="tc.back" data-testid="tc-back"></a>
+    <div class="bar-tools">
+      <button id="themeBtn" class="icon-btn" type="button"></button>
+      <div class="seg" role="group" aria-label="Language / 言語">
+        <button type="button" data-lang-btn="ja">日本語</button>
+        <button type="button" data-lang-btn="en">English</button>
+      </div>
+    </div>
+  </header>
+
+  <p id="demoBanner" class="banner demo" hidden data-i18n="demo.banner"></p>
+
+  <!-- Drawn by js/teacher.js: getting a code or typing one; the code that has just been made; managing the one in use -->
+  <main id="main" class="stack tc"></main>
+
+  <footer class="site">
+    <p><span data-i18n="home.privacy"></span> <a href="privacy.html" data-i18n="home.privacyLink"></a></p>
+    <p data-i18n="home.license"></p>
+  </footer>
+</div>
+</body>
+</html>

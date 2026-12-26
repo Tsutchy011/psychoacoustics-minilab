@@ -4,7 +4,7 @@
 import { fmtDate, lang, plain, t } from "./i18n.js";
 import { $, $$, el, put, store, toast } from "./util.js";
 import { breakJa } from "./wrap-ja.js";
-import { api, NO_ITEMS, findSession, forgetSession, updateSession } from "./api.js";
+import { api, DEMO, NO_ITEMS, findSession, forgetSession, updateSession } from "./api.js";
 import { pageUrl } from "./experiments.js";
 import { cleanName, PER_SUBJECT, SUBJECTS_MAX, addSubject, renameSubject } from "../survey/saved.js";
 import {
@@ -14,6 +14,7 @@ import {
 import { always, askPlace, kindBadge, madeWords, nameOf, readAll, stateBadge, stateOf, subjectsOf, told, w, weekFields, whyNot } from "./place.js";
 import { closeMenu, icon, menuButton, sheet } from "./ui.js";
 import { keepMissing, keptFiles } from "./kept-list.js";
+import { syncing, withKey } from "./teacher-page.js";
 
 const DAY = 86_400_000, SOON = 7;         // days before the answers are deleted: said clearly from then on
 const FIRST = 12;                         // rows of a week shown at first
@@ -59,6 +60,7 @@ export function workspaceView(root, { examples, tried }) {
     if (r.questions) out.push(quiet(w("questions", { n: r.questions })));
     if (r.pack) out.push(quiet(w("inPack")));
     if (r.since) out.push(quiet(w("since." + r.since)));
+    if (r.dev) out.push(quiet(w("ofDevice", { device: r.dev })));
     if (r.pending) out.push(el("span", { class: "pend" }, w("pending")));
     if (r.state === "draft") out.push(quiet(w(r.plan ? "added" : "edited", { date: dated(r.at) })));
     if (r.state === "past") out.push(quiet(w("handed", { date: dated(r.at) })));
@@ -266,7 +268,8 @@ export function workspaceView(root, { examples, tried }) {
   q.addEventListener("input", e => { if (!e.isComposing) typed(); });
   q.addEventListener("compositionend", typed);
 
-  const box = { side: el("nav", { class: "ws-side" }), pills: el("div", { class: "ws-pills", role: "group" }), list: el("div", { class: "ws-list", "data-testid": "ws-list" }) };
+  const box = { side: el("nav", { class: "ws-side" }), pills: el("div", { class: "ws-pills", role: "group" }), list: el("div", { class: "ws-list", "data-testid": "ws-list" }),
+    sync: el("span", { class: "sync-line", hidden: true }), gone: el("div", { class: "band warn", hidden: true, "data-testid": "tc-gone" }) };
 
   function side() {
     const button = (id, name, n) => el("button", { class: "subj", type: "button", "aria-pressed": String(S.sub === id), "data-testid": `subject-${id || "none"}`, onclick: () => {
@@ -330,8 +333,11 @@ export function workspaceView(root, { examples, tried }) {
         card("survey", el("a", { class: "btn primary", href: "survey/edit.html#new&at=first", "data-testid": "start-survey" }, w("empty.make")), tried1("survey")),
         card("pack", el("a", { class: "btn tint", href: "share.html#exp=pack&at=first", "data-testid": "start-pack" }, w("empty.make")), tried1("pack")),
         card("exp", el("a", { class: "btn tint", href: "#catalog", "data-testid": "start-exp" }, w("empty.pick")), null)),
+      box.gone, box.sync,
       el("p", { class: "hint" }, w("empty.keep")),
-      el("div", { class: "ws-foot" }, el("p", { class: "hint" }, w("file.empty")), keptFiles(draw)),
+      el("div", { class: "ws-foot" },
+        DEMO ? null : el("p", { class: "hint only", "data-testid": "tc-only" }, w("empty.have"), " ", el("a", { href: "teacher.html#have", "data-testid": "tc-enter" }, w("empty.haveGo"))),
+        el("p", { class: "hint" }, w("file.empty")), keptFiles(draw)),
     ];
   }
 
@@ -339,10 +345,13 @@ export function workspaceView(root, { examples, tried }) {
     wide = el("div", { class: "ws-grid" }, box.side, el("div", { class: "ws-main" },
       el("div", { class: "ws-filter" }, box.pills, el("label", { class: "search" }, el("span", { class: "sr-only" }, w("q")), icon("find"), q)),
       box.list,
-      el("div", { class: "ws-foot" }, el("p", { class: "hint" }, w("file.note")), keptFiles(draw))));
+      el("div", { class: "ws-foot" },
+        DEMO ? null : el("p", { class: "only", "data-testid": "tc-only" }, el("span", {}, w("only")), el("a", { href: "teacher.html", "data-testid": "tc-enter" }, w("onlyGo"))),
+        el("p", { class: "hint" }, w("file.note")), keptFiles(draw))));
     q.placeholder = plain(w("qPh"));
     return [
-      el("div", { class: "ws-title" }, el("h1", {}, w("title")), el("div", { class: "row" },
+      box.gone,
+      el("div", { class: "ws-title" }, el("div", { class: "ws-h" }, el("h1", {}, w("title")), box.sync), el("div", { class: "row" },
         el("button", { class: "btn", type: "button", "data-testid": "week-add", onclick: addWeek }, w("week.add")),
         menuButton({ class: "btn primary", "data-testid": "ws-new" }, [w("new"), icon("chev", "dn")], () => [
           ...newItems(S.sub !== "all" && S.sub ? "s-" + S.sub : subjectsOf(d.lib).length ? "" : "first", "new"), { line: true },
@@ -353,9 +362,10 @@ export function workspaceView(root, { examples, tried }) {
   }
 
   /** Read everything again and draw it. focus: the testid to give the focus to (else it stays where it was); arrived: the
-   *  key of a material (or the id of a week) that has just come to its place. */
+   *  key of a material (or the id of a week) that has just come to its place; hold: what is on the screen stays there. */
   let look1 = "";
-  function draw({ focus = "", arrived = "" } = {}) {
+  function draw({ focus = "", arrived = "", hold = false } = {}) {
+    const first = hold && scrollY > 0 && $$(".item[data-key]", box.list).find(e => e.getBoundingClientRect().bottom > 0), top = first && first.getBoundingClientRect().top;
     const at = focus || (root.contains(document.activeElement) && document.activeElement.dataset.testid) || "";
     d = readAll();
     rows = rowsOf(d);
@@ -363,12 +373,36 @@ export function workspaceView(root, { examples, tried }) {
     const any = hasAny(d), kind = `${any ? "list" : "start"} ${lang()}`;
     if (kind !== look1) { look1 = kind; put(root, any ? page() : start()); }
     if (any) { side(); pills(); list(); }
+    synced();
     if (at && !(document.activeElement && document.activeElement.dataset.testid === at)) {
       const back = $(`[data-testid="${CSS.escape(at)}"]`, root);
       if (back) (back.matches("a, button, input") ? back : $("a, button", back) || back).focus({ preventScroll: !focus });
     }
+    if (first) {
+      const now = $$(".item[data-key]", box.list).find(e => e.dataset.key === first.dataset.key);
+      if (now) scrollBy({ top: now.getBoundingClientRect().top - top, behavior: "instant" });
+    }
     if (arrived) arrive(arrived);
   }
+  // ---------------------------------------------------------------- the same list on the teacher's other devices (教員コード)
+
+  let hears = false;
+  /** Beside the heading: how the sync stands. Above it: that it was ended on another device. */
+  function synced() {
+    const p = syncing(), show = (sync, gone) => { box.sync.hidden = !sync; box.gone.hidden = !gone; root.classList.toggle("in-sync", !!sync); };
+    if (!p) { show(false, false); return; }
+    p.then(m => {
+      if (!m) return;
+      const s = m.state(), g = !s.on && store.get(m.GONE_KEY);
+      if (!hears) { hears = true; m.onState(x => { if (x.on === box.sync.hidden) synced(); }); }
+      if (s.on) put(box.sync, m.syncSign(), el("a", { href: "teacher.html", "data-testid": "tc-page" }, m.w(store.get(m.UNNOTED_KEY) ? "nameUnnoted" : "name")));
+      if (g) put(box.gone, el("p", {}, m.w(g.why === "renewed" ? "gone.renewed" : "gone.deleted")), el("div", { class: "row" },
+        g.why === "renewed" ? el("a", { class: "btn", href: "teacher.html#have", "data-testid": "tc-gone-go" }, m.w("gone.enter")) : null,
+        el("button", { class: "btn", type: "button", "data-testid": "tc-gone-close", onclick: () => { store.del(m.GONE_KEY); synced(); } }, m.w("close"))));
+      show(s.on, !!g);
+    });
+  }
+
   function arrive(key) {
     const e = $$("[data-key], [data-topic]", root).find(x => x.dataset.key === key || x.dataset.topic === key);
     if (!e) return;
@@ -407,14 +441,14 @@ export function workspaceView(root, { examples, tried }) {
     const r = rows.find(x => x.sid === sid && x.state === "live"), m = findSession(sid);
     if (!r || !m) return;
     try {
-      const res = await api.results(sid, m.key, NO_ITEMS);
+      const res = await withKey(sid, key => api.results(sid, key, NO_ITEMS));
       let n = res.devices;
       // A pack: the step that most students have answered
       for (const s of r.steps) {
         const k = findSession(s.sid);
         if (!k) continue;
         asked.set(s.sid, Date.now());                    // it may have a row of its own: the same answer for both
-        const one = (await api.results(s.sid, k.key, NO_ITEMS)).devices;
+        const one = (await withKey(s.sid, key => api.results(s.sid, key, NO_ITEMS))).devices;
         n = Math.max(n, one);
         counted(s.sid, one);
       }
