@@ -156,6 +156,7 @@ test("the next section of a survey comes from the right, the one before from the
   await page.locator(".sva-nav .btn:not(.primary)").first().click();
   await expect(page.locator(".sva-page")).toHaveClass(/\bback\b/);
   await expect(page.getByText("一つ目の質問")).toBeVisible();
+  await settled(page);                                                                   // (what starts is told with the next frame)
   expect((await moved(page)).filter(m => m.startsWith("page-"))).toEqual(["page-next sva-page", "page-back sva-page"]);
   // An answer draws the page again where it is: nothing slides
   await watch(page);
