@@ -27,6 +27,7 @@ export default {
   "respondents": ({ n }) => people(n),
   "noAnswer": "no answers",
   "chosen": "Chosen",
+  "unnamed": "(No name)",
   "notChosen": "Not chosen",
   "right": "Right",
   "wrong": "Wrong",

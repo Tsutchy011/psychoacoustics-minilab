@@ -170,7 +170,7 @@ export function sourcesOf(form, ctx = {}, score = "") {
       } }], { what: "words" });
       const c = ctx.cats && ctx.cats(q.id);
       if (c && c.list.length) {
-        const list = [...c.list.map(x => ({ id: x.id, label: clean(x.name) || "—" })), { id: "~", label: words.other || "~", other: true }];
+        const list = [...c.list.map(x => ({ id: x.id, label: clean(x.name) || words.unnamed || "—" })), { id: "~", label: words.other || "~", other: true }];
         add([{ ...base, id: q.id + "#", type: "cat", opts: list, pts: null, at: r => { if (text(r) == null) return null; const id = c.of(r); return id == null ? list.length - 1 : orNull(list.findIndex(o => o.id === id)); } }], { id: q.id + "#", what: "cats" });
       }
     }
@@ -184,6 +184,14 @@ export function sourcesOf(form, ctx = {}, score = "") {
       vars: [{ id: "$score", key: "$score", no: 0, title: words.score || "", row: "", type: "num", unit: "", range: [0, top], hard: true, at: r => { const s = isWhole(r.answers) ? scoreOf(form, r.answers) : null; return s ? s.got : null; } }] });
   }
   return out;
+}
+
+/** What figureOf() and the others take as ctx, for a page that draws many figures of the same answers: the sources are worked
+ *  out once. more: lang, words, cats, hide. */
+export function ctxOf(form, rows, more = {}) {
+  const memo = new Map(), ctx = { rows, ...more };
+  ctx.sources = (score = "") => { if (!memo.has(score)) memo.set(score, sourcesOf(form, ctx, score)); return memo.get(score); };
+  return ctx;
 }
 
 const isNum = v => v.type === "num" || (v.type === "ord" && !!v.pts);
@@ -323,6 +331,18 @@ export function cleanFig(form, raw, ctx = {}) {
   const p = isObj(raw.parts) ? raw.parts : {};
   out.parts = { title: p.title !== false, stimulus: p.stimulus !== false, note: p.note !== false, values: p.values !== false };
   return out;
+}
+
+/** The figures of a page as they are stored, checked: without those whose questions are gone, each with an id of its own. */
+export function readFigs(form, list, ctx = {}, most = Infinity) {
+  const defs = [];
+  for (const d of Array.isArray(list) ? list : []) {
+    const c = cleanFig(form, d, ctx);
+    if (!c || defs.length >= most) continue;
+    if (defs.some(x => x.id === c.id)) c.id = newFigId(new Set(defs.map(x => x.id)));
+    defs.push(c);
+  }
+  return defs;
 }
 
 // ---- what was played

@@ -16,7 +16,7 @@ const say = (t, key, vars) => plain(t("svf." + key, vars));
 const sum = list => list.reduce((a, b) => a + b, 0);
 
 /** The words that the variables themselves need (sourcesOf(), figureOf()). */
-export const sourceWords = t => ({ other: plain(t("sv.res.other")), yes: say(t, "chosen"), no: say(t, "notChosen"), right: say(t, "right"), wrong: say(t, "wrong"), score: say(t, "score"), rightRate: say(t, "rightRate") });
+export const sourceWords = t => ({ other: plain(t("sv.res.other")), yes: say(t, "chosen"), no: say(t, "notChosen"), right: say(t, "right"), wrong: say(t, "wrong"), score: say(t, "score"), rightRate: say(t, "rightRate"), unnamed: say(t, "unnamed") });
 
 // ---------------------------------------------------------------- names and numbers
 

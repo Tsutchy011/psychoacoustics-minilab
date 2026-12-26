@@ -33,7 +33,7 @@ import { growFrom, icon, menuButton, OUT_MS } from "../ui.js";
 import { FIGS_READ } from "../kept.js";
 import { LIMITS, parseValue, questions } from "./form.js";
 import {
-  FIG_LIMITS, FAMILY, SERIES, sourcesOf, groupings, pick, figureOf, cleanFig, drawnIn, firstFig, newFigId, itemsOf, moved, notesNow, playedIn, playedOf, swapped, rightOf, seriesOf, styleOf, suggestions,
+  FIG_LIMITS, FAMILY, SERIES, ctxOf, groupings, pick, figureOf, cleanFig, drawnIn, firstFig, newFigId, itemsOf, moved, notesNow, playedIn, playedOf, readFigs, swapped, rightOf, seriesOf, styleOf, suggestions,
   withNotes, withStyle,
 } from "./figure.js";
 import { figSvg, footHeight } from "./figure-chart.js";
@@ -88,13 +88,7 @@ export function createFigures({
     }
   }
   const clean = raw => cleanFig(form, raw, { words: sourceWords(t) });
-  const defs = [];
-  for (const d of Array.isArray(state.figs) ? state.figs : []) {
-    const c = clean(d);
-    if (!c || defs.length >= FIGS_READ) continue;           // (more than can be added here: other devices have some as well)
-    if (defs.some(x => x.id === c.id)) c.id = newFigId(new Set(defs.map(x => x.id)));
-    defs.push(c);
-  }
+  const defs = readFigs(form, state.figs, { words: sourceWords(t) }, FIGS_READ);           // (more than can be added here: other devices have some as well)
   const cards = new Map(), buttons = new Map();
   let gone = null;                                          // the figure deleted last: { def, i, title }
   let D = null;                                             // the answers that are drawn: { rows, ctx, made }
@@ -113,10 +107,8 @@ export function createFigures({
     return tab.made;
   }
   function read() {
-    const real = anyone(), list = real ? rows() : madeUp(), memo = new Map();
-    const ctx = { rows: list, lang: lang(), words: sourceWords(t), ...(real ? { cats, hide } : {}) };
-    ctx.sources = (score = "") => { if (!memo.has(score)) memo.set(score, sourcesOf(form, ctx, score)); return memo.get(score); };
-    D = { rows: list, ctx, made: !real && list.length > 0 };
+    const real = anyone(), list = real ? rows() : madeUp();
+    D = { rows: list, ctx: ctxOf(form, list, { lang: lang(), words: sourceWords(t), ...(real ? { cats, hide } : {}) }), made: !real && list.length > 0 };
   }
   const work = def => figureOf(form, def, D.rows, D.ctx);
   const wordsFor = (R, def) => { const x = figWords(R, def, t); if (D.made) x.made = p("c.madeMark"); return x; };

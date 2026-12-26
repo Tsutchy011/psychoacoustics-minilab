@@ -30,12 +30,13 @@ import { api, DEMO, mySessions } from "../api.js";
 import { isShared, keysOf, teacherStorage } from "../device.js";
 import { join } from "../join.js";
 import {
-  questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, isWhole, sendsLive, newId, OTHER_MARK,
+  questions, isQuestion, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, isWhole, sendsLive, newId, OTHER_MARK,
 } from "./form.js";
 import { aggregate, studentView, studentSees, isTextual, PUB_MAX } from "./aggregate.js";
 import { resultNode, answerText, fmtNum, growOn } from "./charts.js";
 import { addSurveyWords, addPageWords } from "./words.js";
-import { normText, groupSame, groupSimilar, keywords, wordsOf, categorize } from "./text-tools.js";
+import { normText, groupSame, groupSimilar, keywords, wordsOf } from "./text-tools.js";
+import { PANEL_KEY as STORE, catsOf, choicesOf, fingerprint, inOrder, rowsOf, sortInto, stateOf, textsOf } from "./answers.js";
 import { createAnalyses } from "./analysis-card.js";
 import { earlierDefs } from "./analysis.js";
 import { createFigures } from "./figure-card.js";
@@ -49,7 +50,6 @@ import en from "./i18n/panel.en.js";
 addSurveyWords();
 addPageWords("svp.", ja, en);
 
-const STORE = "pc.survey.panel.";
 const PUB_GAP = 3000;          // what students see is sent at most this often (the server takes one every 2 s)
 const PUB_RETRY = 2500;        // after the server answered "too_fast"
 const PUB_ERR_RETRY = 10000;   // after a network or server error
@@ -69,13 +69,6 @@ const pct = (k, n) => (n ? Math.round((100 * k) / n) : 0);
 const pad = n => String(n).padStart(2, "0");
 const utcDay = () => new Date().toISOString().slice(0, 10);   // the server counts AI requests per UTC day
 const keep = list => list.filter(x => x != null && x !== false);
-
-/** A short fingerprint of a text (FNV-1a), to notice when a student has changed an answer. */
-function fingerprint(s) {
-  let h = 0x811c9dc5;
-  for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
-  return h.toString(36);
-}
 
 /** One answer as the server's AI route cleans it (cleanText in server/src/index.js), so both count alike. */
 function aiLine(v) {
@@ -230,7 +223,6 @@ export function sampleValue(form, L = "ja") {
 
 // ---------------------------------------------------------------- the panel
 
-const stateOf = s => (isObj(s) && s.v === 1 && isObj(s.q) ? s : { v: 1, q: {} });
 const loadState = sid => stateOf(store.get(STORE + sid, null));
 /** The state in the text that is stored. */
 const stateIn = text => { try { return stateOf(JSON.parse(text)); } catch { return stateOf(null); } };
@@ -301,18 +293,7 @@ export function createPanel(root, ctx) {
     if (!isObj(s)) s = P.st.q[id] = {};
     if (!VIEWS.includes(s.view)) s.view = "list";
     if (!SIM[s.sim]) s.sim = "mid";
-    if (!Array.isArray(s.cats)) s.cats = [];
-    if (s.cats.some(c => !isObj(c) || typeof c.id !== "string")) s.cats = s.cats.filter(c => isObj(c) && typeof c.id === "string");
-    for (const c of s.cats) {
-      if (typeof c.name !== "string") c.name = "";
-      if (typeof c.kw !== "string") c.kw = "";
-    }
-    if (!isObj(s.man)) s.man = {};
-    if (!Array.isArray(s.picks) || s.picks.some(x => typeof x !== "string")) s.picks = Array.isArray(s.picks) ? s.picks.filter(x => typeof x === "string") : [];
-    if (typeof s.summary !== "string") s.summary = "";
-    if (!isObj(s.show)) s.show = {};
-    if (!Array.isArray(s.hide) || s.hide.some(x => typeof x !== "string")) s.hide = Array.isArray(s.hide) ? s.hide.filter(x => typeof x === "string") : [];
-    return s;
+    return choicesOf(s);
   }
   function vs(id) {
     let v = P.view.get(id);
@@ -471,18 +452,6 @@ export function createPanel(root, ctx) {
     return `${n}:${at}:${off.join(",")}`;
   }
 
-  function rowsOf(items) {
-    const rows = [], no = new Map(inCsv(items).map((i, k) => [i.device, k + 1]));
-    for (const i of items.values()) {
-      if (i.omit) continue;
-      const answers = parseValue(i.value);
-      if (answers) rows.push({ answers, dev: i.device, at: i.updated_at, no: no.get(i.device) });
-    }
-    return rows.sort((a, b) => b.at - a.at);   // newest first: lists show the latest answers on top
-  }
-  /** The responses in the order (and with the numbers) of the CSV. */
-  const inCsv = items => [...items.values()].filter(i => !i.omit).sort((a, b) => a.updated_at - b.updated_at);
-
   /** The responses changed (or `force`): count again, redraw, and send students' results. */
   function refresh(items, force = false) {
     if (P.dead) return;
@@ -492,7 +461,7 @@ export function createPanel(root, ctx) {
     const sig = signature(P.items);
     if (!force && sig === P.sig) return;
     P.sig = sig;
-    P.all = rowsOf(P.items);
+    P.all = rowsOf(P.items.values());          // newest first: lists show the latest answers on top
     P.rows = P.st.whole ? P.all.filter(r => isWhole(r.answers)) : P.all;
     P.agg = aggregate(P.form, P.rows);
     drawHead();
@@ -866,7 +835,7 @@ export function createPanel(root, ctx) {
         result.replaceChildren(n);
       }
       if (tools) {
-        const list = textsOf(q, !textual);
+        const list = textsOf(q, P.rows, !textual);
         if (otherBox) {
           otherBox.hidden = !list.length;
           otherHead.textContent = t("svp.otherHead", { n: list.length });
@@ -876,21 +845,6 @@ export function createPanel(root, ctx) {
     }
 
     return { q, node, tools, update, drawVis };
-  }
-
-  /** Written answers of a question (or the "Other" texts of a choice), newest first: [{ dev, at, text }]. */
-  function textsOf(q, other) {
-    const out = [];
-    for (const r of P.rows) {
-      const v = r.answers[q.id];
-      if (v == null) continue;
-      let text = null;
-      if (!other) text = typeof v === "string" || typeof v === "number" ? String(v) : null;
-      else if (typeof v === "string") text = isOther(v) ? otherText(v) : null;
-      else if (Array.isArray(v)) { const x = v.find(isOther); text = x ? otherText(x) : null; }
-      if (text != null && text.trim()) out.push({ dev: r.dev, at: r.at, text });
-    }
-    return out;
   }
 
   // ---- the text tools of one question
@@ -954,17 +908,7 @@ export function createPanel(root, ctx) {
     /** The category of each answer: { j: index in cats (−1 none), manual, auto }. */
     function cats() {
       if (!memo.cats) {
-        const st = s();
-        const auto = categorize(texts(), st.cats);
-        memo.cats = list.map((a, i) => {
-          const m = st.man[a.dev];
-          // a hand-made choice counts while the student's answer is still the same text
-          if (Array.isArray(m) && m[1] === fingerprint(a.text)) {
-            const j = m[0] === "" ? -1 : st.cats.findIndex(c => c.id === m[0]);
-            if (m[0] === "" || j >= 0) return { j, manual: true, auto: auto[i] };
-          }
-          return { j: auto[i], manual: false, auto: auto[i] };
-        });
+        memo.cats = sortInto(list, s());
       }
       return memo.cats;
     }
@@ -987,11 +931,8 @@ export function createPanel(root, ctx) {
     /** The categories for 統計の図 and the CSV: { list: [{ id, name }], of(row) → an id, or null, name(device) → as in the list
      *  ("" for an answer that is not counted) }; null when there are none. */
     function sorted() {
-      const st = s();
-      if (!st.cats.length) return null;
-      const at = new Map(cats().map((c, i) => [list[i].dev, c.j]));
-      return { list: st.cats.map(c => ({ id: c.id, name: catLabel(c) })), of: row => (at.get(row.dev) >= 0 ? st.cats[at.get(row.dev)].id : null),
-        name: dev => (at.has(dev) ? catName(at.get(dev) < 0 ? "none" : st.cats[at.get(dev)].id) : "") };
+      const st = s(), c = st.cats.length ? catsOf(list, st, cats()) : null;
+      return c && { ...c, name: dev => { const j = c.at(dev); return j == null ? "" : catName(j < 0 ? "none" : st.cats[j].id); } };
     }
     const catName = id => (id === "none" ? plain(t("svp.tt.catNone")) : catLabel(s().cats.find(c => c.id === id)));
     function currentPicks() {
@@ -1703,7 +1644,7 @@ export function createPanel(root, ctx) {
 
   function saveCsv() {
     if (!P.form) return;
-    const items = inCsv(P.items);
+    const items = inOrder(P.items.values());
     if (!items.length) return;
     const list = questions(P.form);
     const quiz = hasKeys(), states = inParts();

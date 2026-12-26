@@ -25,6 +25,7 @@ export default {
   "respondents": "回答者\u00a0{n}人",
   "noAnswer": "回答なし",
   "chosen": "選んだ",
+  "unnamed": "（名前なし）",
   "notChosen": "選ばなかった",
   "right": "正答",
   "wrong": "誤答",
