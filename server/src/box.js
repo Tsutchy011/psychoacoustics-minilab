@@ -14,6 +14,8 @@
 //          the newest first: a page whose reply got lost finds out that its write had arrived
 //   born   when the place was made (one that was made anew counts from 1 again)      now   the time here
 // Each write is one transaction: all its parts or none.
+// Anybody can make a place, also for nothing. So the new ones, to which nobody has come back on another day yet, have a room of
+// their own (NEW_MAX): whoever fills it takes nothing from the teachers who use theirs, and it becomes free by itself.
 
 import { BAD, DAY_MS, KEY_RE, fail, limitOf, ok, readBody, sameText, sha256hex } from "./http.js";
 
@@ -22,9 +24,11 @@ const PARTS = 8;                                        // parts of one place
 const PART_MAX = 1_900_000;                             // characters (a row of D1 takes 2 MB)
 const BOX_MAX = 3_000_000;                              // characters of one place, all parts together
 const ALL_MAX = 200_000_000;                            // … of all places together (a D1 database takes 500 MB on the free plan)
+const NEW_MAX = 50_000_000;                             // … of the new ones among them
 const STEP = 32_768;                                    // room is set aside in such steps: only a new step asks how much is taken in all
 const PER_MIN = 20;                                     // new places a minute, everybody together
 const KEEP_DAYS = 730;                                  // a place that nobody has used for so long is deleted
+const NEW_DAYS = 30;                                    // … a new one after so long, when the new ones take more than half of their room
 const LAST = 10;                                        // names of the last writes
 const BODY = BOX_MAX + 60_000;                          // bytes
 
@@ -38,6 +42,10 @@ const ACTIONS = { create, read, write, delete: remove };
 const isPlace = x => !!x && typeof x.id === "string" && ID_RE.test(x.id) && typeof x.key === "string" && KEY_RE.test(x.key);
 
 // ---------------------------------------------------------------- helpers
+
+/** A new place: nobody has come back to it a day after it was made, or later. (NEW: the same for a row, in SQL) */
+const isNew = (b, now) => Math.max(b.used_at, now) < b.created_at + DAY_MS;
+const NEW = `used_at < created_at + ${DAY_MS}`;
 
 async function load(env, { id, key }) {
   const b = await env.DB.prepare("SELECT id, write_hash, rev, last, room, created_at, used_at, gone_at, why FROM boxes WHERE id = ?").bind(id).first();
@@ -69,13 +77,14 @@ function sent({ by, parts }) {
   return list;
 }
 
-/** The room for `size` characters, once it is clear that there is some. had: what this place has set aside already. */
-async function roomFor(env, size, had) {
+/** The room for `size` characters, once it is clear that there is some. had: what this place has set aside already.
+ *  fresh: it is a new one. */
+async function roomFor(env, size, had, fresh) {
   if (size > limitOf(env, "BOX_MAX", BOX_MAX)) fail(413, "box_full");
   const room = Math.max(had, Math.ceil(size / STEP) * STEP);
   if (room > had) {
-    const all = await env.DB.prepare("SELECT COALESCE(SUM(room), 0) AS s FROM boxes").first("s");
-    if (all - had + room > limitOf(env, "BOX_ALL_MAX", ALL_MAX)) fail(507, "full");
+    const taken = await env.DB.prepare(`SELECT COALESCE(SUM(room), 0) AS all_, COALESCE(SUM(CASE WHEN ${NEW} THEN room END), 0) AS new_ FROM boxes`).first();
+    if (taken.all_ - had + room > limitOf(env, "BOX_ALL_MAX", ALL_MAX) || (fresh && taken.new_ - had + room > limitOf(env, "BOX_NEW_MAX", NEW_MAX))) fail(507, "full");
   }
   return room;
 }
@@ -110,10 +119,11 @@ async function create(body, env, now, request) {
   const recent = await env.DB.prepare("SELECT COUNT(*) AS c FROM boxes WHERE created_at > ?").bind(now - 60_000).first("c");
   if (recent >= limitOf(env, "BOX_PER_MIN", PER_MIN)) fail(429, "too_fast");
 
-  const size = list.reduce((a, [, d]) => a + d.length, 0), room = await roomFor(env, size, old ? old.room : 0), last = JSON.stringify([body.by]);
+  const inUse = !!old && !isNew(old, now);                                         // it comes instead of one that is in use: so is this one
+  const size = list.reduce((a, [, d]) => a + d.length, 0), room = await roomFor(env, size, old ? old.room : 0, !inUse), last = JSON.stringify([body.by]);
   const [made] = await env.DB.batch([
     env.DB.prepare("INSERT INTO boxes (id, write_hash, rev, last, room, created_at, used_at) SELECT ?, ?, 1, ?, ?, ?, ? WHERE ? = '' OR EXISTS (SELECT 1 FROM boxes WHERE id = ? AND gone_at = 0)"
-      + " ON CONFLICT(id) DO NOTHING").bind(body.id, await sha256hex(body.key), last, room, now, now, old ? old.id : "", old ? old.id : ""),
+      + " ON CONFLICT(id) DO NOTHING").bind(body.id, await sha256hex(body.key), last, room, now, inUse ? now + DAY_MS : now, old ? old.id : "", old ? old.id : ""),
     ...put(env, body.id, 1, last, list),
     ...(old ? drop(env, old.id, now, "renewed", " AND EXISTS (SELECT 1 FROM boxes WHERE id = ? AND rev = 1 AND last = ?)", body.id, last) : []),
   ]);
@@ -128,8 +138,8 @@ const revOf = v => (Number.isSafeInteger(v) && v >= 0 ? v : BAD());
 
 async function read(body, env, now) {
   const since = revOf(body.since), b = await load(env, body), out = await news(env, b, since, now);
-  // (written once a day at most: reading alone also keeps a place in use)
-  if (now - b.used_at > DAY_MS) await env.DB.prepare("UPDATE boxes SET used_at = ? WHERE id = ?").bind(now, b.id).run();
+  // (written once a day at most: reading alone also keeps a place in use, and says that somebody has come back)
+  if (now - b.used_at > DAY_MS || (b.used_at < b.created_at + DAY_MS && !isNew(b, now))) await env.DB.prepare("UPDATE boxes SET used_at = ? WHERE id = ?").bind(now, b.id).run();
   return ok(out);
 }
 
@@ -140,10 +150,10 @@ async function write(body, env, now) {
   const sizes = new Map((await env.DB.prepare("SELECT part, size FROM box_parts WHERE id = ?").bind(b.id).all()).results.map(p => [p.part, p.size]));
   for (const [part, data] of list) sizes.set(part, data.length);
   if (sizes.size > PARTS) BAD();
-  const size = [...sizes.values()].reduce((a, n) => a + n, 0), room = await roomFor(env, size, b.room);
+  const size = [...sizes.values()].reduce((a, n) => a + n, 0), room = await roomFor(env, size, b.room, isNew(b, now));
   const rev = seen + 1, last = JSON.stringify([body.by, ...JSON.parse(b.last)].slice(0, LAST));
   const [won] = await env.DB.batch([
-    env.DB.prepare("UPDATE boxes SET rev = ?, last = ?, room = ?, used_at = ? WHERE id = ? AND rev = ? AND gone_at = 0").bind(rev, last, room, now, b.id, seen),
+    env.DB.prepare("UPDATE boxes SET rev = ?, last = ?, room = ?, used_at = MAX(used_at, ?) WHERE id = ? AND rev = ? AND gone_at = 0").bind(rev, last, room, now, b.id, seen),
     ...put(env, b.id, rev, last, list),
   ]);
   if (won.meta.changes !== 1) fail(409, "changed", await news(env, await load(env, body), seen, now));      // another write was faster
@@ -156,12 +166,15 @@ async function remove(body, env, now) {
   return ok();
 }
 
-/** Daily: places that nobody has used for two years, and what is left of the deleted ones. → how many */
+/** Daily: places that nobody has used for two years, and what is left of the deleted ones. Of the new ones, when they take
+ *  much room, those to which nobody has come back for a month. (A browser that still has the code puts its list back.) → how many */
 export async function cleanBoxes(env, now) {
   const old = now - limitOf(env, "BOX_DAYS", KEEP_DAYS) * DAY_MS;
+  const many = (await env.DB.prepare(`SELECT COALESCE(SUM(room), 0) AS s FROM boxes WHERE ${NEW}`).first("s")) > limitOf(env, "BOX_NEW_MAX", NEW_MAX) / 2;
+  const over = `used_at <= ? OR (gone_at = 0 AND ${NEW} AND created_at <= ?)`, days = [old, many ? now - NEW_DAYS * DAY_MS : old];
   const [, gone] = await env.DB.batch([
-    env.DB.prepare("DELETE FROM box_parts WHERE id IN (SELECT id FROM boxes WHERE used_at <= ?)").bind(old),
-    env.DB.prepare("DELETE FROM boxes WHERE used_at <= ?").bind(old),
+    env.DB.prepare(`DELETE FROM box_parts WHERE id IN (SELECT id FROM boxes WHERE ${over})`).bind(...days),
+    env.DB.prepare(`DELETE FROM boxes WHERE ${over}`).bind(...days),
   ]);
   return gone.meta.changes;
 }

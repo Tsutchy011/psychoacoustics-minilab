@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS boxes (
   last        TEXT NOT NULL DEFAULT '[]',  -- random names of the last writes (JSON), the newest first
   room        INTEGER NOT NULL DEFAULT 0,  -- characters set aside for it, in steps of 32,768
   created_at  INTEGER NOT NULL,
-  used_at     INTEGER NOT NULL,            -- last use, to within a day; after 2 years without use a daily job deletes it
+  used_at     INTEGER NOT NULL,            -- last use, to within a day; after 2 years without use a daily job deletes it.
+                                           -- Less than a day after created_at: a new one (server/src/box.js NEW_MAX)
   gone_at     INTEGER NOT NULL DEFAULT 0,  -- deleted by the teacher: the content is gone, this row tells the other devices
   why         TEXT NOT NULL DEFAULT ''     -- then "deleted", or "renewed" (there is a new code)
 ) WITHOUT ROWID;

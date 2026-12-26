@@ -40,6 +40,7 @@ ALLOW_LOCALHOST = "1"
 # MAX_SESSIONS = "20000"    # classes that exist at the same time
 # BOX_MAX = "3000000"       # teacher codes (教員コード): characters of one teacher's encrypted list
 # BOX_ALL_MAX = "200000000" # … of all lists together (a D1 database takes 500 MB on the free plan)
+# BOX_NEW_MAX = "50000000"  # … of the new ones among them: nobody has come back to them on another day yet
 # BOX_PER_MIN = "20"        # … new codes per minute, all teachers together
 # BOX_DAYS = "730"          # … days without use before a list is deleted
 # AI_PER_SURVEY = "20"      # AI summaries per survey per day (UTC)

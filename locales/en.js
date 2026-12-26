@@ -369,7 +369,7 @@ export default {
   "privacy.h.keep": "How long results are kept",
   "privacy.keep.1": "Results can no longer be read after the period the teacher set (1–90 days, 30 by default) and are deleted by a daily job.",
   "privacy.keep.2": "Teachers can delete the results, or the whole session, at any time under Session management on the results screen.",
-  "privacy.keep.3": "A list kept with a teacher code is deleted when the teacher presses \"Delete it from the server\" on the teacher code page, or after 2 years without use. Still encrypted, a deleted list stays in Cloudflare's restore history for up to 7 days. The fact that it was deleted (without the list) is kept for 2 years, so that the teacher's other devices can say so.",
+  "privacy.keep.3": "A list kept with a teacher code is deleted when the teacher presses \"Delete it from the server\" on the teacher code page, or after 2 years without use. When the server runs short of room, a list that nobody has used since the day the code was made may be deleted after 30 days. Still encrypted, a deleted list stays in Cloudflare's restore history for up to 7 days. The fact that it was deleted (without the list) is kept for 2 years, so that the teacher's other devices can say so.",
   "privacy.h.browser": "What is kept in the browser",
   "privacy.browser.lead": "The following is kept in the browser of the device you use (localStorage).",
   "privacy.th.key": "Name",

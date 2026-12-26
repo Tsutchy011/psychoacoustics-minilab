@@ -206,6 +206,57 @@ test("limits: size of one place, of all together, new places a minute", async ()
   assert.equal((await box(big, "create", { ...(await place()), by: by(), parts: { a: x(1_600_000), b: x(1_600_000) } })).error, "too_large");
 });
 
+test("places made for nothing do not take the room of those that are in use, and go by themselves", async () => {
+  const env = await makeEnv({ BOX_ALL_MAX: "400000", BOX_NEW_MAX: "100000", BOX_PER_MIN: "100" }), x = k => "x".repeat(k);
+  const make = async (parts, more = {}) => { const p = await place(); return { p, r: await box(env, "create", { ...p, by: by(), parts, ...more }) }; };
+  const { p: used } = await make({ lists: "A" }), { p: gone } = await make({ lists: "A" });
+  await box(env, "delete", gone);
+  travel(DAY + 1000);
+  assert.equal((await box(env, "read", { ...used, since: 0 })).ok, true);              // on another day: it is in use now
+  const { p: early } = await make({ lists: "A" });                                     // (32,768 each)
+  assert.equal((await make({ lists: x(60_000) })).r.ok, true);
+  const said = (await make({ lists: "A" })).r;
+  assert.deepEqual(said, { status: 507, ok: false, error: "full" }, "the new ones have taken their room");
+  assert.equal((await box(env, "write", { ...early, seen: 1, by: by(), parts: { lists: x(33_000) } })).error, "full");
+  // The teacher who uses a code goes on, and may have a new one, which counts as in use from the first moment
+  assert.equal((await box(env, "write", { ...used, seen: 1, by: by(), parts: { lists: x(150_000) } })).ok, true);
+  const { p: next, r } = await make({ lists: x(200_000) }, { old: used });
+  assert.equal(r.ok, true);
+  assert.equal((await box(env, "write", { ...next, seen: 1, by: by(), parts: { lists: x(250_000) } })).ok, true);
+  assert.equal((await box(env, "write", { ...next, seen: 2, by: by(), parts: { lists: x(290_000) } })).ok, true, "… after a write as well");
+
+  // Whoever comes back on another day is in use too, and gives the room back to the new ones
+  travel(DAY + 1000);
+  assert.equal((await box(env, "write", { ...early, seen: 1, by: by(), parts: { lists: x(33_000) } })).error, "full", "all together have their limit");
+  assert.equal((await box(env, "write", { ...early, seen: 1, by: by(), parts: { lists: "B" } })).ok, true);
+  const { p: late, r: fits } = await make({ lists: "A" });
+  assert.equal(fits.error, "full", "(all together again)");
+  assert.equal((await box(env, "write", { ...next, seen: 3, by: by(), parts: { lists: "small" } })).ok, true);
+  await box(env, "delete", next);
+  assert.equal((await box(env, "create", { ...late, by: by(), parts: { lists: "A" } })).ok, true);
+
+  // The one that nobody has come back to: it goes after a month, since the new ones take more than half of their room
+  const left = () => count(env, "SELECT COUNT(*) AS c FROM boxes WHERE gone_at = 0");
+  travel(28 * DAY);
+  await cleanup(env, Date.now());
+  assert.equal(await left(), 3);
+  assert.equal((await box(env, "read", { ...late, since: 0 })).ok, true);
+  travel(2 * DAY);
+  await cleanup(env, Date.now());
+  assert.equal(await left(), 2);
+  assert.equal(await count(env, "SELECT COUNT(DISTINCT id) AS c FROM box_parts"), 2);
+  assert.equal((await box(env, "read", { ...gone, since: 0 })).error, "gone", "what tells the other devices stays");
+  assert.equal((await make({ lists: x(60_000) })).r.ok, true);
+});
+
+test("a new place that nobody comes back to stays for two years, as long as the new ones take little room", async () => {
+  const env = await makeEnv(), me = await place();
+  await box(env, "create", { ...me, by: by(), parts: { lists: "A" } });
+  travel(700 * DAY);
+  await cleanup(env, Date.now());
+  assert.equal((await box(env, "read", { ...me, since: 0 })).ok, true);
+});
+
 test("requests of another shape are refused", async () => {
   const env = await makeEnv(), me = await place(), good = { ...me, by: by(), parts: { lists: "A" } };
   for (const bad of [{ id: "short" }, { id: undefined }, { key: "short" }, { key: 5 }, { by: undefined }, { by: "x" }, { parts: undefined }, { parts: {} }, { parts: ["A"] }, { parts: { lists: "" } },

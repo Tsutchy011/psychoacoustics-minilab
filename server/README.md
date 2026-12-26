@@ -19,7 +19,8 @@ and phones show the same.
 
 - Everything is deleted 30 days after the class handout is made (the teacher can choose 1–90 days),
   or at once when the teacher deletes it. A daily job removes expired data.
-- The list of a teacher code is deleted when the teacher deletes it, or after 2 years without use. (D1's Time Travel can bring a
+- The list of a teacher code is deleted when the teacher deletes it, or after 2 years without use. One that nobody has
+  used since the day it was made goes after 30 days when such lists take much room. (D1's Time Travel can bring a
   deleted state back for 7 days on the free plan, 30 days on the paid one; the lists are encrypted there too.)
 - Request logs are switched off in `wrangler.toml`, and the code never logs bodies, keys, values or addresses.
 
@@ -88,7 +89,24 @@ tables that are missing: `boxes` and `box_parts` since version 0.7.0), then `npx
 In `wrangler.toml` under `[vars]`: `MAX_DEVICES` (devices per class, 500), `CREATE_PER_MIN`
 (new classes per minute for everyone together, 60) and `MAX_SESSIONS` (classes at the same time, 20,000).
 For teacher codes: `BOX_MAX` (characters of one teacher's encrypted list, 3,000,000), `BOX_ALL_MAX` (of all lists
-together, 200,000,000), `BOX_PER_MIN` (new codes per minute, 20) and `BOX_DAYS` (days without use before deletion, 730).
+together, 200,000,000), `BOX_NEW_MAX` (of the new ones among them, 50,000,000), `BOX_PER_MIN` (new codes per minute, 20)
+and `BOX_DAYS` (days without use before deletion, 730).
+
+**When somebody makes teacher codes for nothing.** Anybody can, as with classes. New lists (nobody has used them a day after
+they were made, or later) share a room of their own, so the teachers who use theirs go on as before; only new codes are
+refused (507 `full`) once that room is taken. This shows how much there is:
+
+```bash
+npx wrangler d1 execute minilab --remote --command "SELECT COUNT(*) AS lists, SUM(room) AS characters, SUM(used_at < created_at + 86400000) AS new_lists, SUM(CASE WHEN used_at < created_at + 86400000 THEN room ELSE 0 END) AS new_characters FROM boxes WHERE gone_at = 0"
+```
+
+The daily job removes them after 30 days when they take more than half of their room. To make room at once, delete the big
+ones among them (a real one is put back by the teacher's browser the next time it is used):
+
+```bash
+npx wrangler d1 execute minilab --remote --command "DELETE FROM box_parts WHERE id IN (SELECT id FROM boxes WHERE gone_at = 0 AND used_at < created_at + 86400000 AND room > 1000000); DELETE FROM boxes WHERE gone_at = 0 AND used_at < created_at + 86400000 AND room > 1000000"
+```
+
 The commented `[[ratelimits]]` block switches to Cloudflare's rate limiting binding
 (10 new classes per minute per address). It is optional; whether it is offered on your plan
 is shown in the Cloudflare dashboard.
