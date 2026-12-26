@@ -2,13 +2,15 @@
 // (js/survey/figure-text.js). A sheet holds the title, whose answers they are, the legend, the plot with the names of
 // its axes, and how to read it. The page, the picture to save and the small pictures to choose from are drawn by the
 // same functions.
-//   figSvg(result, def, { width, pal, words, small, aspect, same }) → "<svg …>"
+//   figSvg(result, def, { width, pal, words, small, aspect, same, foot }) → "<svg …>"
 //     small: only the marks, without a word (js/survey/figure-card.js uses it to choose a figure from)
 //     aspect: height / width to fill, instead of the teacher's own ratio (大きく表示)
 //     same: { top, names, values }, for bars that stand next to other figures with the same answers: the highest value of all
 //     of them, and the width of the longest name and value, so that equal bars are equally long (js/survey/section-report.js)
+//     foot: at least this much room under the plot, so that nothing moves when more is written there later
 //     words.made: a line that says that the numbers are made up, which every such figure carries
 //     words.played: what was played, [line], under the figure with a small ♪ (in pictures to save: the page has it as text)
+//   footHeight(result, def, { width, words, … }) → the room that the lines under the plot take
 // A mark that says more under the pointer has it in data-tip.
 // No DOM code.
 
@@ -111,13 +113,19 @@ const ring = (pal, w = 2) => ` stroke="${pal.chartBg}" stroke-width="${w}"`;
 /** How wide a figure has to be (px, with letters of its own size) for its names to be read. */
 export const roomFor = (R, def, words) => (R.kind && R.people ? Math.ceil(needed({ R, def, words })) * (SCALE[def.size] || 1) : 0);
 
-export function figSvg(R, def, { width = 720, pal = LIGHT, words = {}, small = false, aspect: fill = 0, same = {} } = {}) {
+/** What a sheet is drawn from: its width in its own units, its colours. */
+function sheetFor(R, def, { width = 720, pal = LIGHT, words = {}, small = false, same = {} }) {
   const k = small ? 1 : SCALE[def.size] || 1, has = !!R.kind && R.people > 0;
-  const g = { R, def, pal, words, small, same, c: coloursOf(R, def, pal), W: Math.max(small ? 60 : 280, Math.round(width / k)) };
+  const g = { R, def, pal, words, small, same, k, has, c: coloursOf(R, def, pal), W: Math.max(small ? 60 : 280, Math.round(width / k)) };
   if (!small && has) g.W = Math.max(g.W, Math.min(1200, Math.ceil(needed(g))));
-  const head = headOf(g), foot = footOf(g), aspect = fill || SHAPE[def.ratio];
-  const want = small ? Math.round(g.W * 0.56) : aspect ? Math.max(120, g.W * aspect - head.h - foot.h) : 0;
-  const plot = has ? DRAW[R.kind](g, want) : nothing(g, want), h = Math.max(plot.h, want), H = Math.ceil(head.h + h + foot.h);
+  return g;
+}
+export const footHeight = (R, def, opts = {}) => footOf(sheetFor(R, def, opts)).h;
+export function figSvg(R, def, { aspect: fill = 0, foot: least = 0, ...opts } = {}) {
+  const g = sheetFor(R, def, opts), { k, has, pal, small } = g;
+  const head = headOf(g), foot = footOf(g), aspect = fill || SHAPE[def.ratio], under = Math.max(foot.h, least);
+  const want = small ? Math.round(g.W * 0.56) : aspect ? Math.max(120, g.W * aspect - head.h - under) : 0;
+  const plot = has ? DRAW[R.kind](g, want) : nothing(g, want), h = Math.max(plot.h, want), H = Math.ceil(head.h + h + under);
   return `<svg viewBox="0 0 ${g.W} ${H}" width="${Math.round(g.W * k)}" height="${Math.round(H * k)}" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" role="img">`
     + `${small ? "" : rect(0, 0, g.W, H, pal.chartBg)}${head.html}<g transform="translate(0 ${n1(head.h + (h - plot.h) / 2)})">${plot.html}</g>${foot.html(H)}</svg>`;
 }
@@ -207,6 +215,8 @@ function guide(g, V, way, a0, a1, say = g.words.num) {
 /** A scale from values to pixels, which knows its ends. */
 const scale = (lo, hi, p0, p1) => Object.assign(v => p0 + ((v - lo) / (hi - lo || 1)) * (p1 - p0), { lo: Math.min(p0, p1), hi: Math.max(p0, p1) });
 
+/** Words that stand across the lines of an axis keep them away. */
+const clear = pal => ` paint-order="stroke" stroke="${pal.chartBg}" stroke-width="4" stroke-linejoin="round"`;
 /** On a narrow sheet, long names stand above their bars instead of beside them. */
 const above = (g, names) => !g.small && g.W < 460 && Math.max(g.same.names || 0, ...names.map(s => widthOf(s, F.axis))) > g.W * 0.3;
 /** The answers that are drawn (their places): all of them; in a small picture with too many, those that most people gave. */
@@ -256,7 +266,7 @@ function bars(g, want) {
   if (!small) for (const v of ax.ticks) out.push(line(X(v), y0, X(v), y1, v ? pal.grid : pal.dot), T(X(v), y1 + 16, words.tick(v), { fill: pal.muted }));
   cats.forEach((c, i) => {
     const mid = y0 + (i + 0.5) * pitch + lead / 2, group = nb * (t + gap) - gap;
-    names[i].forEach((l, k) => out.push(up ? T(PAD, mid - group / 2 - 6 - (names[i].length - 1 - k) * 17, l, { size: F.axis, fill: pal.ink, anchor: "start" }) : T(x0 - 10, mid + 5 + (k - (names[i].length - 1) / 2) * 17, l, { size: F.axis, fill: pal.ink, anchor: "end" })));
+    names[i].forEach((l, k) => out.push(up ? T(PAD, mid - group / 2 - 6 - (names[i].length - 1 - k) * 17, l, { size: F.axis, fill: pal.ink, anchor: "start", extra: clear(pal) }) : T(x0 - 10, mid + 5 + (k - (names[i].length - 1) / 2) * 17, l, { size: F.axis, fill: pal.ink, anchor: "end" })));
     R.bands.forEach((b, j) => {
       const cell = cells[j][i], y = mid - group / 2 + j * (t + gap), v = cellValue(def, cell), w = X(v) - x0, end = whisk && cell.hi != null ? Math.max(X(v), X(cell.hi)) : X(v);
       let s = bar(x0, y, w, t, "h", barColour(g, b, c), faint(g, c));
@@ -347,12 +357,12 @@ function stacked(g, want) {
   let t = n === 1 ? 40 : n > 9 ? 20 : n > 5 ? 24 : 28, gaps = bands.map((b, i) => (small ? 0 : i && both && bands[i - 1].v === b.v ? 5 : i ? (up ? 6 : 13) : 2) + head[i].length * 18 + (head[i].length && i ? 4 : 0)), pitch = tall.map(h => Math.max(h, t));
   if (small) { const p = (want - 14) / n; t = Math.min(26, p * 0.72); pitch = bands.map(() => p); }
   else if (want) { const free = want - under - sum(gaps) - sum(pitch), add = Math.max(0, Math.min(free / n, t * 0.9)); t = Math.min(t + add * 0.55, n === 1 ? 90 : 46); pitch = pitch.map(p => p + add * 0.55); gaps = gaps.map((v, i) => v + (i ? add * 0.45 : 0)); }
-  const y1 = small ? want - 6 : sum(gaps) + sum(pitch) + 6, out = [], over1 = [], clear = ` paint-order="stroke" stroke="${pal.chartBg}" stroke-width="4" stroke-linejoin="round"`;
+  const y1 = small ? want - 6 : sum(gaps) + sum(pitch) + 6, out = [], over1 = [];
   if (!small) for (const v of ax.ticks) out.push(line(X(v), 0, X(v), y1, !v && likert ? pal.dot : pal.grid), T(X(v), y1 + 16, words.tick(Math.abs(v)), { fill: pal.muted }));
   let y = small ? 7 : 0;
   bands.forEach((b, i) => {
-    head[i].forEach((l, k) => over1.push(T(PAD, y + gaps[i] - (head[i].length - 1 - k) * 18 - 6, l, { size: F.axis, fill: pal.ink, anchor: "start", bold: !up, extra: clear })));
-    if (up && hasN) over1.push(T(PAD + widthOf(head[i][head[i].length - 1], F.axis) + 8, y + gaps[i] - 6, words.n(b.n), { size: F.small, fill: pal.muted, anchor: "start", extra: clear }));
+    head[i].forEach((l, k) => over1.push(T(PAD, y + gaps[i] - (head[i].length - 1 - k) * 18 - 6, l, { size: F.axis, fill: pal.ink, anchor: "start", bold: !up, extra: clear(pal) })));
+    if (up && hasN) over1.push(T(PAD + widthOf(head[i][head[i].length - 1], F.axis) + 8, y + gaps[i] - 6, words.n(b.n), { size: F.small, fill: pal.muted, anchor: "start", extra: clear(pal) }));
     y += gaps[i];
     const mid = y + pitch[i] / 2, extra = hasN ? 14 : 0;
     names[i].forEach((l, k) => out.push(T(x0 - 10, mid + 5 - extra / 2 + (k - (names[i].length - 1) / 2) * 17, l, { size: F.axis, fill: pal.ink, anchor: "end" })));
@@ -541,7 +551,7 @@ function glyphs(g, want) {
       out.push(tipped(g, words.tipGroup && words.tipGroup(x, R.series[j], d), zone + html));
     });
     if (small) return;
-    if (up) { const ls = rowNames[i], y = place(i, 0) - room / 2 - 3; ls.forEach((l, k) => out.push(T(x0, y - (ls.length - 1 - k) * 17, l, { size: F.axis, fill: pal.ink, anchor: "start" }))); if (counted) out.push(T(x0 + widthOf(ls[ls.length - 1], F.axis) + 8, y, words.n(cells[i][0].n), { size: F.small, fill: pal.muted, anchor: "start" })); }
+    if (up) { const ls = rowNames[i], y = place(i, 0) - room / 2 - 3; ls.forEach((l, k) => out.push(T(x0, y - (ls.length - 1 - k) * 17, l, { size: F.axis, fill: pal.ink, anchor: "start", extra: clear(pal) }))); if (counted) out.push(T(x0 + widthOf(ls[ls.length - 1], F.axis) + 8, y, words.n(cells[i][0].n), { size: F.small, fill: pal.muted, anchor: "start", extra: clear(pal) })); }
     else if (h) { const ls = rowNames[i], mid = A(i + 0.5), up = counted ? 7 : 0; ls.forEach((l, k) => out.push(T(x0 - 12, mid + 5 - up + (k - (ls.length - 1) / 2) * 17, l, { size: F.axis, fill: pal.ink, anchor: "end" }))); if (counted) out.push(T(x0 - 12, mid + 5 - up + ((ls.length - 1) / 2) * 17 + 15, words.n(cells[i][0].n), { size: F.small, fill: pal.muted, anchor: "end" })); }
     else { colNames[i].forEach((l, k) => out.push(T(A(i + 0.5), ph + 18 + k * 15, l, { fill: pal.ink }))); if (counted) out.push(T(A(i + 0.5), ph + 18 + colNames[i].length * 15, words.n(cells[i][0].n), { size: F.small, fill: pal.muted })); }
   });

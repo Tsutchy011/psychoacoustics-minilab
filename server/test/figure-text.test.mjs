@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { cleanForm } from "../../js/survey/form.js";
 import { LIGHT } from "../../js/charts.js";
 import { KINDS, cleanFig, figureOf, suggestions } from "../../js/survey/figure.js";
-import { figSvg } from "../../js/survey/figure-chart.js";
+import { figSvg, footHeight } from "../../js/survey/figure-chart.js";
 import { sourceWords, titleOf, figWords, resultText, howText, textOf, shortText, playedText, tableOf, csvLines, figReport, valueText } from "../../js/survey/figure-text.js";
 import { widthOf } from "../../js/svg-text.js";
 import { FORM, ROWS, QUIZ, QUIZ_ROWS, opt } from "./fixtures/figure-class.mjs";
@@ -261,6 +261,27 @@ test("the small picture to choose from shows the answers that were given, not on
   // In their order, and as many as before where there are only a few
   const few = sound({ of: ["a1"] });
   assert.equal(lying(figSvg(few.R, few.def, { width: 104, small: true, words: figWords(few.R, few.def, few.t) })).length, 3);
+});
+
+test("room for what is told later: with the lines under the plot or without them, the bars stand in the same places", () => {
+  const size = svg => svg.match(/viewBox="([^"]+)"/)[1];
+  for (const wide of [0, 9 / 16]) {
+    const { R, def, t } = sound({ of: ["e1"], mark: ["e1=o7"], right: true, stimulus: { e1: "水を注ぐ音" } }), told = { ...figWords(R, def, t), played: playedText(SOUND.FORM, R, def, t) };
+    const { R: R0, def: def0 } = sound({ of: ["e1"] }), quiet = figWords(R0, def0, t), foot = footHeight(R, def, { width: 780, words: told });
+    assert.ok(foot > footHeight(R0, def0, { width: 780, words: quiet }));
+    const a = figSvg(R, def, { width: 780, aspect: wide, words: told, foot }), b = figSvg(R0, def0, { width: 780, aspect: wide, words: quiet, foot });
+    assert.equal(size(a), size(b));
+    assert.equal(lying(a).length, 2);
+    assert.deepEqual(lying(a), lying(b));
+    assert.ok(a.includes("水を注ぐ音") && !b.includes("水を注ぐ音"));
+    assert.equal(a, figSvg(R, def, { width: 780, aspect: wide, words: told }), "its own lines have their room anyway");
+  }
+});
+
+test("on a narrow sheet the lines of the axis do not run through the names above the bars", () => {
+  const { R, def, t } = sound({ of: ["e1"] }), names = [...figSvg(R, def, { width: 300, words: figWords(R, def, t) }).matchAll(/<text [^>]*>([^<]+)<\/text>/g)].filter(m => SOUND.NAMES.includes(m[1]));
+  assert.equal(names.length, SOUND.NAMES.length);
+  for (const m of names) assert.match(m[0], /text-anchor="start".* paint-order="stroke" stroke="#/);
 });
 
 test("bars that stand side by side share their ends: equal shares are equally long", () => {
