@@ -7,7 +7,7 @@
 //   npm run test:e2e
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { FORM, ROWS, RIGHT, PLAYED } from "../../server/test/fixtures/sound-class.mjs";
+import { COMBINED, FORM, ROWS, RIGHT, PLAYED } from "../../server/test/fixtures/sound-class.mjs";
 import { checkAnswers, cleanForm } from "../../js/survey/form.js";
 
 const plain = s => s.replace(/[\u200b\u2060]/g, "").replace(/[\u00a0\u3000]/g, " ").trim();
@@ -410,6 +410,28 @@ test("notes with the numbers of the questions go under all figures at one press,
   await byId(page, "fig-untell").click();                                               // the figures were there before
   await expect.poll(() => figsOf(page, sv).then(l => l.map(d => Object.keys(d.stimulus).length))).toEqual([0, 0, 0, 0]);
   expect(asked).toEqual([]);
+});
+
+test("after class, with a survey put together from templates: from the notes to a picture of each part in a few presses", async ({ page, baseURL }) => {
+  await openFigures(page, await handOut(page, baseURL, { form: COMBINED }));
+  await byId(page, "fig-tell").click();
+  // Under the names of its parts the numbers begin again: 1番 to 4番 are rows of the grid here, and questions there
+  await byId(page, "tell-memo").fill(`まず聴いてみる\n1番と2番は純音、3番と4番は周波数が上がる音です。\n環境音クイズ\n${MEMO}`);
+  await expect(textOf(page, "e8")).toHaveValue("時計（8チャンネルの雑音駆動音声）");
+  for (const [i, s] of ["純音", "純音", "周波数が上がる音", "周波数が上がる音"].entries()) await expect(textOf(page, "g1.r" + i)).toHaveValue(s);
+  await byId(page, "tell-apply").click();
+  await settled(page);
+  await byId(page, "fig-sheets").click();
+  const names = ["まず聴いてみる（第11回）", "音韻修復（第11回）", "環境音クイズ（第11回）"], pic = byId(page, "sheet-picture"), got = [];
+  await expect.poll(async () => (await byId(page, "sheet-sections").locator("label > span").allTextContents()).map(plain)).toEqual(names);
+  const said = await words(pic);
+  expect(said.slice(0, 2)).toEqual([CLASS, names[0]]);                                  // its name stands there once, below that of the survey
+  expect(said.filter(s => s.includes("まず聴いてみる"))).toHaveLength(1);
+  expect(said.join("").match(/周波数が上がる音/g)).toHaveLength(2);
+  page.on("download", d => got.push(d.suggestedFilename().normalize("NFC")));
+  await byId(page, "sheet-all").click();
+  await expect.poll(() => got.length, { timeout: 12_000 }).toBe(3);
+  expect(got.map(n => n.split("_").slice(0, 2))).toEqual(names.map(n => ["第11回聴覚心理学", n]));
 });
 
 test("the AI of the server: it gets the notes and nothing of the students, and what the teacher wrote stays", async ({ page, baseURL }) => {

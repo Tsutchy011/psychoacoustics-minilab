@@ -278,6 +278,57 @@ test("numbered notes give a first draft without an AI; where a number is not cle
   for (const i of draftFrom(sound.FORM, MEMO)) assert.deepEqual(Object.keys(i), ["id", "stimulus", "answer", "fresh"], "of the same shape as the proposals of an AI");
 });
 
+test("a line of the notes that names a section or a heading says where the numbers under it belong", () => {
+  const draft = (memo, form = sound.COMBINED) => Object.fromEntries(draftFrom(form, memo).map(i => [i.id, i.stimulus]));
+  const four = { "g1.r0": "途切れなし", "g1.r1": "途切れあり＋雑音", "g1.r2": "途切れあり", "g1.r3": "雑音だけを重ねる" }, first = "1番 途切れなし\n2番 途切れあり＋雑音\n3番 途切れあり\n4番 雑音だけを重ねる";
+  const two = { e1: "水を注ぐ", e2: "缶を開ける" };
+  // the title as it stands in the questionnaire, and without the number of the class; with a mark or a number of its own
+  for (const name of ["まず聴いてみる（第11回）", "まず聴いてみる", "■ まず聴いてみる", "【まず聴いてみる】", "1. まず聴いてみる", "第11回　まず聴いてみる", "まず 聴いてみる："]) assert.deepEqual(draft(`${name}\n${first}`), four, name);
+  assert.deepEqual(draft(`まず聴いてみる\n${first}\n\n環境音クイズ\n① 1番 水を注ぐ、2番 缶を開ける`), { ...four, ...two }, "each number belongs to the last name above it");
+  assert.deepEqual(draft(`1. まず聴いてみる\n${first}\n2. 環境音クイズ\n1番 水を注ぐ\n2番 缶を開ける`), { ...four, ...two });
+  assert.deepEqual(draft(first), {}, "without a name: the same numbers stand in two sections");
+  assert.deepEqual(draft(`第11回 聴覚心理学\n${first}`), {}, "the title of the survey names no part of it");
+  // a heading within a section; the number in it is not that of a question
+  assert.deepEqual(draft("②（雑音駆動音声）\n1番 鐘の音\n2番 歩く音", cleanForm({ title: "T", items: [
+    { id: "t1", type: "text", title: "①（そのままの音）" }, ...["a", "b"].map((id, i) => ({ id, type: "short", title: `${i + 1}番` })),
+    { id: "t2", type: "text", title: "②（雑音駆動音声）" }, ...["c", "d"].map((id, i) => ({ id, type: "short", title: `${i + 1}番` })),
+  ] })), { c: "鐘の音", d: "歩く音" });
+  // the questions of the section have numbers of their own (「1. …」), and still 「1番」 is the row
+  const asked = cleanForm({ title: "T", items: [
+    { id: "g", type: "grid", title: "1. どう聞こえましたか？", rows: ["1番", "2番", "3番", "4番"].map((label, i) => ({ id: "r" + i, label })), cols: opt("途切れて聞こえた", "続いて聞こえた") },
+    { id: "f", type: "paragraph", title: "2. 気づいたことがあれば書いてください。" },
+  ] });
+  const rows = { "g.r0": "純音", "g.r1": "純音＋雑音", "g.r2": "複合音", "g.r3": "複合音＋雑音" };
+  assert.deepEqual(draft("1番 純音\n2番 純音＋雑音\n3番 複合音\n4番 複合音＋雑音", asked), rows);
+  assert.deepEqual(draft("1. 純音\n2. 純音＋雑音\n3. 複合音\n4. 複合音＋雑音", asked), rows, "there are four rows, and only two questions");
+  assert.deepEqual(draft("1. 純音\n2. 純音＋雑音", asked), {}, "the rows, or the questions?");
+  // a choice that is called like a section is an answer, and not the name of that section
+  const same = cleanForm({ title: "T", items: [{ id: "s1", type: "section", title: "音楽" }, { id: "m", type: "radio", title: "1番", options: opt("音楽", "話し声") }, { id: "s2", type: "section", title: "話し声" }, { id: "v", type: "short", title: "2番" }] });
+  assert.deepEqual(draft("1番 話し声\n2番 朗読", same), { m: "話し声", v: "朗読" });
+});
+
+test("what is said of several numbers at once goes to each of them, beside its own text", () => {
+  const draft = memo => Object.fromEntries(draftFrom(sound.COMBINED, memo).map(i => [i.id, i.stimulus])), all = (ids, s) => Object.fromEntries(ids.map(id => [id, s])), late = ["e5", "e6", "e7", "e8"];
+  for (const said of ["5〜8番は雑音駆動音声", "5番〜8番は、すべて雑音駆動音声です。", "5番から8番は雑音駆動音声", "5-8番は雑音駆動音声", "5〜8番 雑音駆動音声", "5〜8：雑音駆動音声", "②（5〜8番）は雑音駆動音声"]) assert.deepEqual(draft(said), all(late, "雑音駆動音声"), said);
+  for (const memo of ["5番 教会の鐘、8番 時計\n5〜8番は雑音駆動音声（8チャンネル）", "5〜8番は雑音駆動音声（8チャンネル）。\n5番 教会の鐘\n8番 時計"]) {
+    assert.deepEqual(draft(memo), { e5: "教会の鐘（雑音駆動音声、8チャンネル）", e6: "雑音駆動音声（8チャンネル）", e7: "雑音駆動音声（8チャンネル）", e8: "時計（雑音駆動音声、8チャンネル）" }, memo);
+  }
+  assert.deepEqual(draft("まず聴いてみる\n1番と3番は純音です。2番・4番は純音と雑音です。"), { "g1.r0": "純音", "g1.r1": "純音と雑音", "g1.r2": "純音", "g1.r3": "純音と雑音" });
+  assert.deepEqual(draft("5番は雑音駆動音声の鐘です\n5番と6番は雑音駆動音声"), { e5: "雑音駆動音声の鐘", e6: "雑音駆動音声" }, "not said twice");
+  assert.deepEqual(draft("1-2番 缶を開ける"), {}, "the second one of the first set, perhaps");
+  assert.deepEqual(draft("Sounds 5-8 are noise-vocoded.\nSound 5: a church bell"), { e5: "a church bell (noise-vocoded)", ...all(late.slice(1), "noise-vocoded") });
+});
+
+test("a list copied from a table, and one whose words are not those of the choices", () => {
+  const draft = memo => Object.fromEntries(draftFrom(sound.COMBINED, memo).map(i => [i.id, [i.stimulus, ...i.answer]]));
+  assert.deepEqual(draft("環境音クイズ\n1\t水を注ぐ\n2\t缶を開ける"), { e1: ["水を注ぐ", "o7"], e2: ["缶を開ける", "o3"] });
+  assert.deepEqual(draft("番号\t音\n1番\t水を注ぐ\n2番\t缶を開ける"), { e1: ["水を注ぐ", "o7"], e2: ["缶を開ける", "o3"] });
+  assert.deepEqual(Object.keys(draft(Array.from({ length: 8 }, (_, i) => `${i + 1}. サンプル${"ABCDEFGH"[i]}`).join("\n"))), ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"], "one to eight: only the quiz has as many");
+  // the numbers begin again: another list
+  assert.deepEqual(Object.keys(draft("1. サンプルA\n2. サンプルB\n3. サンプルC\n4. サンプルD\n1. 水を注ぐ\n2. 缶を開ける")), ["e1", "e2"]);
+  assert.deepEqual(draft("5番 教会の鐘 8チャンネル、6番 足音 16チャンネル"), { e5: ["教会の鐘 8チャンネル", "o2"], e6: ["足音 16チャンネル", "o0"] }, "other numbers are none of a question");
+});
+
 // ---------------------------------------------------------------- the same by the AI of the server
 
 const aiOf = reply => ({ calls: [], async run(model, input) { this.calls.push({ model, input }); return typeof reply === "function" ? reply(model) : reply; } });
