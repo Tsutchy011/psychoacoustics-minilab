@@ -11,6 +11,8 @@ export default {
   "draft.of": "このブラウザの「{subject}」に保存した「{title}」を編集中",
   "draft.ofChanged": "このブラウザの「{subject}」に保存した「{title}」を編集中（保存後に変更あり）",
   "draft.synced": "ほかのタブで下書きが変更されたため、その内容に更新しました",
+  "draft.elsewhere": "ほかの端末で変更されたため、その内容に更新しました",
+  "draft.outThere": "このアンケートは、ほかの端末で配布されました（参加コード {code}）",
   "ask.text": "このブラウザに空きがないため、作成中のアンケートを残せません。別のものを開くと、いまの内容は失われます。",
   "ask.save": "保存を試す",
   "ask.discard": "残さずに開く",

@@ -125,6 +125,7 @@ export default {
   "tt.unnamed": "(No name)",
   "tt.people": "{n}",
   "tt.frozen": "Students see groups made on another computer or browser. Groups you make here will replace them.",
+  "tt.frozenNames": "Students see the numbers counted on another device. Answers that were put into groups by hand or by AI are kept on that device only, so the numbers on this page differ. If you change a group here, the numbers of this device replace them.",
   "tt.summary": "Summary",
   "tt.summaryPh": "Write a summary, or make one with Summarize with AI. Check it before you show it to students.",
 

@@ -12,6 +12,8 @@ export default {
   "draft.of": "Editing \"{title}\", saved in \"{subject}\" in this browser",
   "draft.ofChanged": "Editing \"{title}\", saved in \"{subject}\" in this browser (changed since)",
   "draft.synced": "The draft was changed in another tab, so this tab now shows that version",
+  "draft.elsewhere": "This survey was changed on another device, so this page now shows that version",
+  "draft.outThere": "This survey was handed out on another device (class code {code})",
   "ask.text": "This browser has no room to keep the survey you are writing. If you open another one, what is here now is lost.",
   "ask.save": "Try to save",
   "ask.discard": "Open without keeping it",

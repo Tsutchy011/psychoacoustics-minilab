@@ -31,10 +31,11 @@ import { itemBar, newRow, pagesOf, rowWhere } from "./item-bar.js";
 import { growFrom } from "./ui.js";
 import { always, madeWords, readAll, w } from "./place.js";
 import { change, findPlan, handedOut, placeAt, putPlan } from "./workspace.js";
+import { idNow, keyNow, placeWith, syncing, upToDate } from "./teacher-page.js";
 
 const S = {
   view: "", exp: null, meta: null, spec: null,
-  at: "results", told: "", start: { plan: "", again: "", at: "", place: null },   // the page that is open: showAt(); an experiment before handing out: showStart()
+  at: "results", told: "", start: { plan: "", was: "", again: "", at: "", place: null },   // the page that is open: showAt(); an experiment before handing out: showStart() (was: the plan as stored)
   sid: "", key: "", pack: "", info: null, items: new Map(), since: 0,
   hidden: false, timer: 0, lastChange: 0, looked: 0, polling: false, recs: [], pasteRecs: null,
   survey: false, form: null, panel: null, formAsked: false, kept: false,
@@ -79,14 +80,20 @@ async function route() {
       // The answers first, once there are some; before that the QR code
       history.replaceState(null, "", location.pathname + "#open=" + ls + (r.devices ? "" : "&view=qr"));
     } catch (e) {
-      history.replaceState(null, "", location.pathname);
-      message(e.code === "bad_key" || e.code === "not_found" ? t("share.badAdmin") : t("err.network"));
-      return;
+      // An old link, in a browser of the teacher that has the key of now
+      const own = e.code === "bad_key" && (await keyNow(ls, lk));
+      history.replaceState(null, "", location.pathname + (own ? "#open=" + ls : ""));
+      if (!own) {
+        message(e.code === "bad_key" || e.code === "not_found" ? t("share.badAdmin") : t("err.network"));
+        return;
+      }
     }
   }
   const open = normalizeCode(param("open")), exp = param("exp"), paste = param("paste");
   const again = normalizeCode(param("again")), at = param("at") || "", plan = param("plan") || "";
   if (open && SID_RE.test(open)) {
+    if (!findSession(open)) await upToDate();             // handed out on another device of the teacher, a moment ago
+    if (normalizeCode(param("open")) !== open) return;
     const mine = findSession(open);
     // Addresses of before, that opened the ways to edit a survey: they are on its own page now
     if (mine && mine.exp === SURVEY && param("edit") != null) return location.replace(surveyEditor("live=" + open));
@@ -140,10 +147,10 @@ async function showStart(id, { again = "", plan = "", at = "" } = {}) {
   showOnly("start");
   S.spec = S.meta.collect ? await loadSpec(id) : null;
   const d = readAll(), chosen = findPlan(d.ws, plan), kept = again && S.meta.collect ? findKept(again) : null;
-  S.start = { plan: "", again: "", at, place: placeAt(d, at, madeWords(), false) };
+  S.start = { plan: "", was: "", again: "", at, place: placeAt(d, at, madeWords(), false) };
   fillOptions({});
   if (chosen && chosen.exp === id) {
-    S.start.plan = plan;
+    Object.assign(S.start, { plan, was: JSON.stringify(chosen.set) });
     fillOptions(chosen.set);
   } else if (kept && kept.exp === id) {
     S.start.again = again;
@@ -205,15 +212,19 @@ function fillOptions({ title = "", lang: l = lang(), days = 30, link = null }) {
 /** The settings made here belong to the plan: it opens with them again, on another day too. */
 let saveTimer = 0;
 function savePlan() {
-  const { plan } = S.start;
   clearTimeout(saveTimer);
-  if (!plan || S.view !== "start") return;
-  saveTimer = setTimeout(() => {
-    const o = readOptions();
-    if (o.error || S.start.plan !== plan) return;                   // a link that is not complete yet
-    change(({ ws }) => (findPlan(ws, plan) ? !!putPlan(ws, { id: plan, title: o.config.title, set: { ...o.config, days: o.days } }) : false));
-    drawBar();
-  }, 400);
+  saveTimer = S.start.plan && S.view === "start" ? setTimeout(keepPlan, 400) : 0;
+}
+function keepPlan() {
+  const { plan } = S.start, due = saveTimer;
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  if (!due || !plan || S.view !== "start") return;
+  const o = readOptions();
+  if (o.error) return;                                              // a link that is not complete yet
+  change(({ ws }) => (findPlan(ws, plan) ? !!putPlan(ws, { id: plan, title: o.config.title, set: { ...o.config, days: o.days } }) : false));
+  S.start.was = JSON.stringify((findPlan(readAll().ws, plan) || {}).set);
+  drawBar();
 }
 for (const kind of ["input", "change"]) $("#startCard").addEventListener(kind, savePlan);
 
@@ -383,7 +394,7 @@ async function showLive(sid, at = "results") {
       return;
     }
     if (S.sid !== sid || S.panel) return;   // another session was opened meanwhile
-    S.panel = P.createPanel($("#surveyCard"), { sid, key: S.key, config: () => (S.info && S.info.config) || {}, open: () => !S.info || S.info.open !== false, errorText });
+    S.panel = P.createPanel($("#surveyCard"), { sid, key: S.key, config: () => (S.info && S.info.config) || {}, open: () => !S.info || S.info.open !== false, errorText, others: () => !!syncing() });
   } else [S.spec] = await Promise.all([loadSpec(mine.exp), row]);
   pasteLayout(false);
   surveyLayout(S.survey);
@@ -584,10 +595,13 @@ async function poll(now = false) {
     if (changed || now) draw();
   } catch (e) {
     if (e.code === "bad_key" || e.code === "not_found") {
-      forgetSession(S.sid);
+      const { sid } = S, key = e.code === "bad_key" && (await keyNow(sid, S.key));
+      S.polling = false;
+      if (S.sid !== sid || S.view !== "live") return;
+      if (key) { takeKey(key); return poll(now); }
+      forgetSession(sid);
       message(t("share.gone"));
       showOnly("");
-      S.polling = false;
       return;
     }
     const m = $("#connMsg");
@@ -599,6 +613,13 @@ async function poll(now = false) {
   const live = !!S.panel && S.panel.live();
   const quiet = Date.now() - Math.max(S.lastChange, S.looked) > (live ? 180000 : 60000);
   S.timer = setTimeout(poll, quiet ? 15000 : live ? 3000 : 5000);
+}
+
+/** The key of what is open is another one now. */
+function takeKey(key) {
+  S.key = key;
+  if (S.panel) S.panel.setKey(key);
+  if (!$("#secretBox").hidden) $("#adminUrl").textContent = adminLink();
 }
 
 function currentRecs() {
@@ -647,7 +668,11 @@ function drawWords() {
     const key = S.view === "live" ? noteKey(S.sid) : "", kept = key ? store.get(key, null) : null;
     if (kept && typeof kept.note === "string") S.note = kept.note;
     S.words = resultWords({ name: "words", ui: S.wordsUi, auto: () => S.auto, get: () => S.note,
-      set: s => { S.note = s; if (key && s) store.set(key, { note: s }); else if (key) store.del(key); } });
+      set(s) {
+        S.note = s;
+        if (key && (s || syncing())) store.set(key, { note: s });            // (with a teacher code also "": taken away on the other devices as well)
+        else if (key) store.del(key);
+      } });
     $("#summary").replaceChildren(S.words.node);
   }
   S.words.draw();
@@ -932,12 +957,39 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", draw);
 addEventListener("themechange", draw);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.view === "live") poll(true); });
 // The words of the survey were corrected in another tab: this one (on the classroom screen, say) shows the new ones
-addEventListener("storage", e => {
-  if (e.key !== KEPT_KEY || S.view !== "live" || !S.panel || !S.form) return;
+function newWords() {
+  if (S.view !== "live" || !S.panel || !S.form) return;
   const form = keptForm(S.sid);
   if (!form || JSON.stringify(form) === JSON.stringify(S.form)) return;
   S.form = form;
   S.panel.setForm(form);
   drawBar();
+}
+addEventListener("storage", e => { if (e.key === KEPT_KEY) newWords(); });
+// From the teacher's other devices (教員コード, js/sync-page.js). What is being typed here is written down just before
+addEventListener("pc:flush", keepPlan);
+addEventListener("pc:synced", ({ detail: { keys, moved } }) => {
+  if (S.view === "start") {
+    const o = S.start;
+    Object.assign(o, { at: idNow(moved, "w", o.at), place: placeWith(moved, o.place) });
+    if (o.plan) {
+      o.plan = idNow(moved, "a", o.plan);
+      const p = findPlan(readAll().ws, o.plan), is = p ? JSON.stringify(p.set) : "";
+      if (!p) { o.plan = ""; message(w("planGone")); }
+      else if (is !== o.was) { fillOptions(p.set); refreshTexts(); }          // changed there, and not here
+      o.was = is;
+    }
+    drawBar();
+  }
+  if (S.view !== "live") return;
+  const mine = findSession(S.sid);
+  if (mine && mine.key !== S.key) takeKey(mine.key);
+  if (keys.includes(noteKey(S.sid))) { S.note = ""; S.words = null; }
+  if (S.panel) S.panel.synced(keys);
+  newWords();
+  S.told = "";                                                      // the bar: its place, its title
+  fillLive();
+  draw();
+  if (S.pack) packTabs();
 });
 route();

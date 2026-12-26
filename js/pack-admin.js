@@ -33,6 +33,7 @@ import { newRow, pagesOf, rowWhere } from "./item-bar.js";
 import { madeWords, nameOf, readAll, subjectsOf, w as ws, whyNot } from "./place.js";
 import { PLANS_MAX, change, fileSlot, findPlan, findTopic, followTitle, formNow, handedOut, keepSurvey, placeAt, putPlan, removePlan, rowsOf } from "./workspace.js";
 import { addSurveyWords } from "./survey/words.js";
+import { idNow, placeWith, syncing, withKey } from "./teacher-page.js";
 
 addSurveyWords();            // "sv." words: a survey's name, and why its questions cannot be handed out
 
@@ -100,9 +101,9 @@ function noticeOf(p, pack) {
 const waitName = (pack, w) => { const i = waitPos(pack, w); return i < pack.steps.length ? markOf(i) : endName(pack); };
 
 /** Let students go on (or wait there again) → the pack as it is now; null when it did not work (said in a toast). */
-async function openWait(p, key, pack, w, open, ctx) {
+async function openWait(p, pack, w, open, ctx) {
   try {
-    const now = packConfig((await api.update(p, key, { wait: { before: w.before, open } })).config);
+    const now = packConfig((await withKey(p, key => api.update(p, key, { wait: { before: w.before, open } }))).config);
     read.set(p, now);
     toast(t(open ? "pack.wait.opened" : "pack.wait.closed", { name: waitName(pack, w) }), open ? 5000 : 2600);
     return now;
@@ -113,13 +114,13 @@ async function openWait(p, key, pack, w, open, ctx) {
 }
 
 /** ［②を開く］ for the wait that comes next (null: there is none): above a step's results. */
-function goNode(p, key, pack, ctx, again) {
+function goNode(p, pack, ctx, again) {
   const w = nextWait(pack);
   if (!w) return null;
   const name = waitName(pack, w);
   const btn = el("button", { class: "btn primary", type: "button", "data-testid": "pack-tab-open", onclick: async () => {
     btn.disabled = true;
-    const now = await openWait(p, key, pack, w, true, ctx);
+    const now = await openWait(p, pack, w, true, ctx);
     if (now) again(now); else btn.disabled = false;
   } }, t("pack.wait.open", { name }));
   return el("div", { class: "pack-go" }, btn, el("p", { class: "hint", text: t("pack.wait.openNote", { name }) }));
@@ -145,19 +146,19 @@ export async function mountTabs(nav, p, sid, ctx, here) {
     const says = JSON.stringify([p, sid, lang(), pack, pack.steps.map(nameHere)]);
     if (!nav.hidden && says === said) return;
     said = says;
-    drawTabs(nav, p, mine.key, sid, pack, ctx, show);
+    drawTabs(nav, p, sid, pack, ctx, show);
     nav.hidden = false;
   };
   if (known) show(known); else nav.hidden = true;
   if (!mine) return false;
   try {
-    const pack = packConfig((await api.results(p, mine.key, NO_ITEMS)).config);
+    const pack = packConfig((await withKey(p, key => api.results(p, key, NO_ITEMS))).config);
     read.set(p, pack);
     if (here()) show(pack);
     return true;
   } catch (e) { return !!known && e.code !== "not_found" && e.code !== "bad_key"; }
 }
-function drawTabs(nav, p, key, sid, pack, ctx, again) {
+function drawTabs(nav, p, sid, pack, ctx, again) {
   put(nav,
     el("div", { class: "pack-tabs-row", role: "list" },
       el("a", { class: "pack-tab home", role: "listitem", href: "#open=" + p, "data-testid": "pack-tab-home" }, t("pack.tabs.home")),
@@ -165,7 +166,7 @@ function drawTabs(nav, p, key, sid, pack, ctx, again) {
         class: "pack-tab" + (s.sid === sid ? " here" : ""), role: "listitem", href: `#open=${s.sid}&pack=${p}`,
         "aria-current": s.sid === sid ? "page" : null, "data-testid": `pack-tab-${i + 1}`,
       }, `${markOf(i)} ${nameHere(s, i)}`))),
-    goNode(p, key, pack, ctx, again),
+    goNode(p, pack, ctx, again),
     el("p", { class: "hint", text: t("pack.tabs.note", { title: pack.title || plain(t("lesson.untitledPack")) }) }));
   nav.setAttribute("aria-label", plain(t("pack.tabs.label")));
 }
@@ -203,11 +204,12 @@ async function drawPack(root, p, ctx, at, end = false) {
     scrollTo(0, 0);
     drawBar();
   };
+  here.draw = drawBar;
   ctx.showOnly("pack");
   root.replaceChildren(el("p", { class: "status", text: t("lesson.loading") }));
   here.turn(at);
   let r;
-  try { r = await api.results(p, mine.key, NO_ITEMS); } catch (e) {
+  try { r = await withKey(p, key => api.results(p, key, NO_ITEMS)); } catch (e) {
     if (shown !== here) return;
     if (e.code === "bad_key" || e.code === "not_found") { forgetSession(p); ctx.message(t("share.gone")); ctx.showOnly(""); return; }
     ctx.message(ctx.errorText(e));
@@ -242,7 +244,7 @@ async function drawPack(root, p, ctx, at, end = false) {
     const btn = el("button", { class: "btn" + (w.open ? " soft" : w === nextWait(pack) ? " primary" : ""), type: "button", "data-testid": `pack-wait-open-${id}`,
       "aria-label": w.open ? plain(t("pack.wait.closeOf", { name })) : null, onclick: async () => {
         btn.disabled = true;
-        const now = await openWait(p, mine.key, pack, w, !w.open, ctx);
+        const now = await openWait(p, pack, w, !w.open, ctx);
         if (now) { pack = now; drawRows(); } else btn.disabled = false;
       } }, t(w.open ? "pack.wait.close" : "pack.wait.open", { name }));
     return el("li", { class: "pack-wait" + (w.open ? " open" : ""), "data-testid": `pack-wait-${id}` },
@@ -267,7 +269,7 @@ async function drawPack(root, p, ctx, at, end = false) {
       const m = findSession(s.sid), node = counts.get(s.sid);
       if (!m || !node) return;
       try {
-        const x = await api.results(s.sid, m.key, NO_ITEMS, !!forms && s.exp === SURVEY);
+        const x = await withKey(s.sid, key => api.results(s.sid, key, NO_ITEMS, !!forms && s.exp === SURVEY));
         if (forms && x.form) forms.set(s.sid, x.form);
         top = Math.max(top, x.devices);
         const text = `${t("pack.count", { n: x.devices })} · ${t(x.open ? "share.isOpen" : "share.isClosed")}`;
@@ -293,9 +295,20 @@ async function drawPack(root, p, ctx, at, end = false) {
       : t("pack.kept.yes");
     if (shown === here) drawBar();                                    // with the names of its steps now
   };
+  /** The next step may have been opened from another device of the teacher: the phone in the hand, and this page on the screen. */
+  const loadWaits = async () => {
+    if (!pack.waits || !syncing()) return;
+    try {
+      const { waits } = packConfig((await withKey(p, key => api.results(p, key, NO_ITEMS))).config);
+      if (shown !== here || JSON.stringify(waits) === JSON.stringify(pack.waits)) return;
+      pack = { ...pack, waits };
+      read.set(p, pack);
+      drawRows();
+    } catch { /* the next time */ }
+  };
   const again = () => setTimeout(async () => {
     if (shown !== here || root.hidden) return;                        // another page is open
-    if (!document.hidden) await loadCounts();
+    if (!document.hidden) await Promise.all([loadCounts(), loadWaits()]);
     again();
   }, EVERY);
   const riapeText = () => {
@@ -308,7 +321,7 @@ async function drawPack(root, p, ctx, at, end = false) {
     el("span", { text: t("pack.askDelete") }),
     el("button", { class: "btn danger solid", type: "button", "data-testid": "pack-delete-yes", onclick: async () => {
       try {
-        await api.remove(p, mine.key, "session");
+        await withKey(p, key => api.remove(p, key, "session"));
         forgetSession(p);
         for (const s of pack.steps) if (findSession(s.sid)) updateSession(s.sid, { pack: "" });
         toast(t("pack.deleted"));
@@ -329,7 +342,7 @@ async function drawPack(root, p, ctx, at, end = false) {
       ev.preventDefault();
       save.disabled = true;
       try {
-        const u = await api.update(p, mine.key, { config: { title: line(box.value, PACK_LIMITS.title), lang: pack.lang } });
+        const u = await withKey(p, key => api.update(p, key, { config: { title: line(box.value, PACK_LIMITS.title), lang: pack.lang } }));
         updateSession(p, { title: u.config.title });
         toast(t("pack.titleSaved"));
         drawPack(root, p, ctx, here.at);
@@ -346,11 +359,11 @@ async function drawPack(root, p, ctx, at, end = false) {
   const extend = async () => {
     const until = Date.now() + 30 * 86_400_000;
     try {
-      const u = await api.update(p, mine.key, { days: 30 });
+      const u = await withKey(p, key => api.update(p, key, { days: 30 }));
       updateSession(p, { expires_at: u.expires_at });
       for (const m of pack.steps.map(s => findSession(s.sid))) {
         if (!m || m.expires_at >= until) continue;
-        try { updateSession(m.sid, { expires_at: (await api.update(m.sid, m.key, { days: 30 })).expires_at }); } catch (e) { if (e.code !== "not_found") throw e; }
+        try { updateSession(m.sid, { expires_at: (await withKey(m.sid, key => api.update(m.sid, key, { days: 30 }))).expires_at }); } catch (e) { if (e.code !== "not_found") throw e; }
       }
       toast(t("share.extended"));
       drawPack(root, p, ctx, here.at);
@@ -364,7 +377,7 @@ async function drawPack(root, p, ctx, at, end = false) {
       el("div", { class: "stack tight" },
         el("p", { class: "hint", text: t("pack.adminNote") }),
         el("div", { class: "row" }, el("button", { class: "btn", type: "button", "data-testid": "pack-copy-admin", onclick: async () => {
-          adminNode.textContent = packAdminUrl(p, mine.key, pack.steps);
+          adminNode.textContent = packAdminUrl(p, (findSession(p) || mine).key, pack.steps);
           adminNode.hidden = false;
           await ctx.copyFrom(adminNode);
         } }, t("share.copyAdmin"))),
@@ -423,11 +436,13 @@ async function drawPack(root, p, ctx, at, end = false) {
 // ---------------------------------------------------------------- making or changing a pack
 
 const N = {};
+const noRiape = () => ({ mode: "none", prefill: "", form: "", entries: [], url: "", includeSurvey: "summary" });
 function freshState() {
   Object.assign(N, {
-    edit: "", key: "", title: "", lang: lang(), days: 30,
+    edit: "", title: "", lang: lang(), days: 30,
     view: "edit",           // or "share": the last look before it is handed out
     plan: "", kept: "",     // the draft it is kept as (js/workspace.js), and what of it was kept last: signature()
+    was: "", gone: false,   // the draft as it is stored (asStored); it was deleted, or handed out, on another device of the teacher
     at: "", place: null,    // the week it is for: as the address says, and once it is known
     from: "", done: false, failed: "",          // the earlier pack it was filled in from; handed out; why it is not kept
     again: null,            // made from a copy: { title, date, missing: [names of steps that are not in it] }
@@ -437,7 +452,7 @@ function freshState() {
     endWait: null,          // the waiting page before the end: { note, open }, or null (as a step's wait)
     picking: "",            // the list open under the steps: "" | "mine" | "exp" | "survey" | "paste"
     paste: "", pasteMsg: null,          // what was pasted to add a handout of another browser, and what came of it
-    riape: { mode: "none", prefill: "", form: "", entries: [], url: "", includeSurvey: "summary" },
+    riape: noRiape(),
     guide: { split: false, open: true },      // the drawings of how to make the form's link (js/gform-guide.js)
     busy: false, msg: null,
   });
@@ -527,6 +542,9 @@ function fillPlan({ title, set }, d) {
   setRiape(set.riape);
 }
 
+/** The draft of this form as it is stored. */
+const asStored = d => { const p = findPlan(d.ws, N.plan); return p ? JSON.stringify([p.title, p.set]) : ""; };
+
 let planTimer = 0;
 const touched = () => { clearTimeout(planTimer); if (!N.edit) planTimer = setTimeout(keepPlan, 500); };
 function keepPlan() {
@@ -542,7 +560,8 @@ function keepPlan() {
     return p ? { id: p.id, place: place || N.place } : { ok: false, code: "full", max: PLANS_MAX };
   });
   N.failed = r.ok ? "" : whyNot(r);
-  if (r.ok) Object.assign(N, { plan: r.value.id, place: r.value.place, kept: now });
+  if (r.ok) Object.assign(N, { plan: r.value.id, place: r.value.place, kept: now, gone: false });
+  if (r.ok) N.was = asStored(readAll());
   setAddress();
   if (shown.draw) shown.draw();
 }
@@ -559,6 +578,38 @@ addEventListener("pageshow", e => {
   const d = readAll();
   for (const s of N.steps) if (s.fid) s.form = formNow(d, s.fid) || s.form;
   drawNew(shown.root, shown.ctx);
+});
+
+// From the teacher's other devices (教員コード, js/sync-page.js). What is being typed is kept just before
+addEventListener("pc:flush", keepPlan);
+addEventListener("pc:synced", ({ detail: { moved } }) => {
+  if (!shown || shown.root.hidden || !shown.draw) return;
+  if (shown.kind !== "new" || N.busy || N.done) { shown.draw(); return; }
+  const d = readAll(), before = signature();
+  Object.assign(N, { at: idNow(moved, "w", N.at), place: placeWith(moved, N.place) });
+  if (N.plan) {
+    N.plan = idNow(moved, "a", N.plan);
+    const is = asStored(d);
+    if (!is) Object.assign(N, { plan: "", gone: true });
+    else if (is !== N.was) {
+      Object.assign(N, { steps: [], riape: noRiape(), guide: { split: false, open: true } });
+      fillPlan(findPlan(d.ws, N.plan), d);
+    }
+    N.was = is;
+    setAddress();
+  }
+  for (const s of N.steps) {
+    if (!s.fid) continue;
+    s.fid = idNow(moved, "s", s.fid);
+    const form = formNow(d, s.fid);
+    if (form) s.form = form; else s.fid = "";
+  }
+  if (!N.edit) N.kept = signature();
+  if (signature() === before) { shown.draw(); return; }
+  const at = document.activeElement, id = shown.root.contains(at) && at.dataset.testid;
+  drawNew(shown.root, shown.ctx);
+  const same = id && shown.root.querySelector(`[data-testid="${id}"]`);
+  if (same) same.focus({ preventScroll: true });
 });
 
 /** What the form is about, as a row of 授業・マイ教材: the pack that is handed out, its draft, or the earlier pack. */
@@ -590,6 +641,7 @@ export async function renderNew(root, ctx, { edit: editCode = "", again: againCo
   Object.assign(N, { at, place: placeAt(d, at, madeWords(), false), view: view === "share" && !editCode ? "share" : "edit" });
   if (chosen && chosen.exp === PACK) {
     N.plan = plan;
+    N.was = asStored(d);
     fillPlan(chosen, d);
   } else if (kept && kept.pack) {
     const was = rowsOf(d).find(r => r.keys.includes("s:" + againCode));
@@ -602,10 +654,10 @@ export async function renderNew(root, ctx, { edit: editCode = "", again: againCo
     if (!mine) { ctx.message(t("share.notMine", { code: editCode })); ctx.showOnly(""); return; }
     root.replaceChildren(el("p", { class: "status", text: t("lesson.loading") }));
     try {
-      const r = await api.results(editCode, mine.key, NO_ITEMS);
+      const r = await withKey(editCode, key => api.results(editCode, key, NO_ITEMS));
       if (shown !== here) return;
       const pack = packConfig(r.config);
-      Object.assign(N, { edit: editCode, key: mine.key, title: pack.title, lang: pack.lang });
+      Object.assign(N, { edit: editCode, title: pack.title, lang: pack.lang });
       const waitAt = before => { const w = (pack.waits || []).find(x => x.before === before); return w ? { note: w.note, open: w.open } : null; };
       N.steps = pack.steps.map(s => ({ src: "mine", sid: s.sid, exp: s.exp, title: s.title, wait: waitAt(s.sid) }));
       N.endWait = waitAt(END);
@@ -653,8 +705,9 @@ function drawNew(root, ctx) {
     ctx.bar.draw({ row, view: N.view, moved: at => { N.place = at; drawTop(); },
       to: N.edit ? { edit: pages.edit, share: () => leave(pages.share), results: () => leave(pages.results) } : { edit: () => turn("edit"), share: () => turn("share"), results: "" } });
     document.title = plain(`${ws(N.view === "share" ? "share" : "edit")} | ${nameOf(row)}`);
-    bandText.replaceChildren(N.failed ? `${N.failed} ${ws("band.notKept")}` : ws(N.edit ? "band.livePack" : "band.draft"));
+    bandText.replaceChildren(N.failed ? `${N.failed} ${ws("band.notKept")}` : ws(N.edit ? "band.livePack" : N.gone ? "band.gone" : "band.draft"));
     band.classList.toggle("bad", !!N.failed);
+    band.classList.toggle("warn", N.gone);
   };
   const bandText = el("p"), band = el("div", { class: "band v-edit" + (N.edit ? " live" : ""), "data-testid": "pack-band" }, bandText,
     el("button", { class: "btn tint", type: "button", "data-testid": N.edit ? "pack-apply" : "pack-forward", onclick: () => (N.edit ? publish(ctx, { go, say }) : turn("share")) }, t(N.edit ? "pack.save" : "pack.forward")));
@@ -1043,9 +1096,9 @@ async function publish(ctx, { go, say }, to = "") {
     let p = N.edit;
     if (N.edit) {
       // Opened (or closed) meanwhile on another page: as it is now
-      const now = waits.length ? packConfig((await api.results(N.edit, N.key, NO_ITEMS)).config).waits || [] : [];
+      const now = waits.length ? packConfig((await withKey(N.edit, key => api.results(N.edit, key, NO_ITEMS))).config).waits || [] : [];
       for (const w of waits) { const x = now.find(y => y.before === w.before); if (x) w.open = x.open; }
-      const r = await api.update(N.edit, N.key, { config: { title: config.title, lang: config.lang }, pack });
+      const r = await withKey(N.edit, key => api.update(N.edit, key, { config: { title: config.title, lang: config.lang }, pack }));
       updateSession(N.edit, { title: r.config.title, expires_at: r.expires_at });
     } else {
       const r = await api.createPack({ title: config.title, lang: config.lang }, pack, N.days);

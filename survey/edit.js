@@ -23,8 +23,9 @@
 //                      chosen for all questions;
 //                      prov: items whose title is still a provisional one (selected when entered, so typing
 //                      replaces it; "form" for the survey title); dist: { days, title, lang } for handing out.
-//                      Written in another tab of the site, it is taken in here (syncDraft; Undo brings back
-//                      what this tab had), so that no tab writes an older copy over it.
+//                      Written in another tab of the site, or on another device of a teacher with a teacher code
+//                      (js/sync-page.js), it is taken in here (syncDraft; Undo brings back what this tab had), so
+//                      that no tab writes an older copy over it.
 //   pc.survey.library  the saved surveys by subject (科目; survey/saved.js; the list of older pages, pc.survey.saved, is
 //                      taken into it once). When another survey takes the draft's place, the draft is kept there by
 //                      itself (putAway): nothing that was made is lost, and 授業・マイ教材 lists it
@@ -50,12 +51,13 @@ import { t, tIn, plain, lang, initLangButtons, fmtDate, fmtTime } from "../js/i1
 import { $, $$, el, put, param, store, saveBlob } from "../js/util.js";
 import { api, DEMO, CONFIGURED, NO_ITEMS, SID_RE, normalizeCode, rememberSession, findSession, fixHomeLinks, updateSession } from "../js/api.js";
 import { teacherStorage } from "../js/device.js";
-import { findKept, fixKept, keepHandout, keptForm, readKept } from "../js/kept.js";
+import { KEPT_KEY, findKept, fixKept, keepHandout, keptForm, readKept } from "../js/kept.js";
 import { PACK } from "../js/lesson-pack.js";
 import { itemBar, newRow, pagesOf, rowWhere } from "../js/item-bar.js";
 import { madeWords, nameOf as nameOfRow, readAll, w } from "../js/place.js";
 import { WS_KEY, change, findTopic, followTitle, handedOut, keepSurvey, placeAt, planWith, readWs, removeSubjectOf, writeWs } from "../js/workspace.js";
 import { keepMissing } from "../js/kept-list.js";
+import { withKey } from "../js/teacher-page.js";
 import { initThemeButton } from "../js/theme.js";
 import { waitMark } from "../js/wait.js";
 import { SITE_ROOT } from "../config.js";
@@ -116,6 +118,7 @@ const S = {
   savedId: "",           // the saved copy this draft belongs to ("" = none)
   base: "",              // the draft as last opened or saved (JSON)
   out: null,             // handed out from here: { sid, at, mark (survey/resume.js), copy: a copy of that survey }
+  gone: false,           // deleted on another device of the teacher: it is on this page only, until something is changed
   place: null,           // the subject and week it is made for: { subject, topic, at }, while it is only in the draft
   first: false,          // … it goes into the first week, which is made with the first words written (#new&at=first)
   bulk: "",              // the visibility chosen for all questions; new questions get it too
@@ -329,6 +332,7 @@ let saveTimer = 0, stored = true;                        // stored: this browser
 function persist() {
   clearTimeout(saveTimer);
   saveTimer = 0;
+  S.gone = false;
   S.savedAt = Date.now();
   if (S.first && !isBlank(S.form)) {
     // The first words for a class that has no weeks yet: now it gets its first subject and week
@@ -360,9 +364,9 @@ function weekByTitle() {
  * The draft was written in another tab of this site (the teacher's other window, or an AI agent's tab): take it in,
  * so that this tab never writes its older copy over it (on the next change, on leaving, or with 保存). A different
  * survey says so, and Undo brings back what this tab had (with what was typed here in the last moment); when only
- * the bookkeeping changed (saved over there, the time), it follows quietly.
+ * the bookkeeping changed (saved over there, the time), it follows quietly. word: what is said.
  */
-function syncDraft() {
+function syncDraft(word = "sve.draft.synced") {
   const d = store.get(DRAFT, null);
   if (!isObj(d) || !(isObj(d.form) || Array.isArray(d.items))) return;      // removed or unreadable: keep this one
   const mine = JSON.stringify(S.form);
@@ -378,7 +382,31 @@ function syncDraft() {
   if (S.previewed) writePreview();
   renderAll();
   scheduleCheck();
-  notify(t("sve.draft.synced"), { undo: true });
+  notify(t(word), { undo: true });
+}
+
+/** Something came from the teacher's other devices (教員コード, js/sync-page.js): this survey, or what is around it. */
+function fromElsewhere({ detail: { keys } }) {
+  const was = liveOut();
+  if (keys.includes(DRAFT) && store.get(DRAFT, null)) syncDraft("sve.draft.elsewhere");
+  else {
+    // Deleted there, and not changed here: it is on this page only, and becomes a new draft when something is changed
+    if (keys.includes(DRAFT)) { Object.assign(S, { gone: true, savedId: "", out: null, created: Date.now(), savedAt: 0 }); hist.note(step()); }
+    aroundChanged();
+  }
+  const o = liveOut();
+  if (o && !was) {                                       // handed out there
+    if (S.tab === "d") setTab("q");
+    notify(t("sve.draft.outThere", { code: o.sid }));
+  } else if (o && keys.includes(KEPT_KEY)) checkLive();  // its words may have been corrected there
+}
+/** The saved surveys, the weeks, or what is handed out: this survey is as it was. */
+function aroundChanged() {
+  forgetLib();
+  if (S.panel === "open") renderSaved();
+  renderDraftState();
+  renderOut();
+  drawBar();
 }
 
 /** After every change to the draft: one more step for Undo; save and check it shortly after. */
@@ -486,9 +514,10 @@ function travel(d, { byKey = false } = {}) {
     optLang: next.lang || lang(), optLangSet: !!next.lang, problems: [],
   });
   if (to.doc !== from.doc) {
-    // Another draft was in its place: this one belongs to its own saved copy again (if that is still there).
-    const gone = to.savedId && !findSurvey(readLib(), to.savedId);
-    Object.assign(S, { doc: to.doc, created: to.created, savedId: gone ? "" : to.savedId, base: gone ? "" : to.base, out: to.out, place: to.place || null });
+    // Another draft was in its place: this one belongs to its own saved copy again (if that is still there; it may have
+    // been changed in another tab or on another device since then).
+    const e = to.savedId ? findSurvey(readLib(), to.savedId) : null;
+    Object.assign(S, { doc: to.doc, created: to.created, savedId: e ? e.id : "", base: e ? JSON.stringify(normalize(e.form).form) : "", out: to.out, place: to.place || null });
   }
   S.folded.delete(place.item);
   persist();
@@ -864,12 +893,12 @@ function renderOut() {
   const o = S.out && findSession(S.out.sid) ? S.out : null, box = $("#outNote"), { pack } = (o && findSession(o.sid)) || {};
   const within = pack && !o.copy ? findSession(pack) : null;
   const inPack = !liveOut() && packDraft();
-  const state = !stored ? "notKept" : inPack ? "step" : !o ? "draft" : o.copy ? "copy" : nextStep() === "new" ? "shape" : "live";
+  const state = !stored ? "notKept" : S.gone ? "goneSurvey" : inPack ? "step" : !o ? "draft" : o.copy ? "copy" : nextStep() === "new" ? "shape" : "live";
   const key = [state, o && o.sid, o && o.at, within && within.title, inPack && inPack.href + inPack.title, S.tab === "d", lang()].join();
   box.hidden = state === "draft" && S.tab === "d";       // what handing out does stands there
   if (key === outShown) return;                          // a button that has the focus keeps it
   outShown = key;
-  box.className = "band" + ({ live: " live", shape: " warn", notKept: " bad" }[state] || "");
+  box.className = "band" + ({ live: " live", shape: " warn", goneSurvey: " warn", notKept: " bad" }[state] || "");
   box.dataset.testid = o ? "out-note" : "draft-note";
   put(box,
     el("p", {}, state === "notKept" ? [t("sve.saved.noRoom"), " ", w("band.notKept")] : state === "step" ? w(S.tab === "d" ? "band.stepAlone" : "band.step", { title: inPack.title }) : w("band." + state, o ? { date: fmtDate(o.at), code: o.sid } : {}),
@@ -888,11 +917,11 @@ async function applyWords() {
     goTo(S.problems[0]);
     return;
   }
-  const { sid } = liveOut(), { key } = findSession(sid);
+  const { sid } = liveOut();
   S.busy = true;
   renderGo();
   try {
-    const { form } = await api.fixForm(sid, key, cleanForm(S.form));
+    const { form } = await withKey(sid, key => api.fixForm(sid, key, cleanForm(S.form)));
     fixKept(sid, form);
     live = { sid, form };
     if (S.out && S.out.sid === sid && !S.out.copy) {
@@ -917,7 +946,7 @@ async function checkLive() {
   const o = liveOut(), mine = o && findSession(o.sid);
   if (!mine || !CONFIGURED) return;
   let r;
-  try { r = await api.results(o.sid, mine.key, NO_ITEMS, true); } catch { return; }          // offline: the copy here will do
+  try { r = await withKey(o.sid, key => api.results(o.sid, key, NO_ITEMS, true)); } catch { return; }          // offline: the copy here will do
   updateSession(o.sid, { n: r.devices, expires_at: r.expires_at, closed: r.open ? 0 : 1 });
   if (!isObj(r.form) || !liveOut() || S.out.sid !== o.sid) return;
   const untouched = nextStep() === "same";
@@ -2323,11 +2352,11 @@ function closePanels(refocus = false) {
 
 /**
  * Something else takes the draft's place: what is written here is kept among the saved surveys first, so that nothing that
- * was made is lost. → "kept" | "there" (nothing to keep: empty, saved or handed out as it is) | "" (it cannot be kept).
+ * was made is lost. → "kept" | "there" (nothing to keep: empty, deleted, saved or handed out as it is) | "" (it cannot be kept).
  */
 function putAway() {
   const lib = readLib(), e = findSurvey(lib, S.savedId);
-  if (isBlank(S.form) || (e ? JSON.stringify(e.form) === JSON.stringify(S.form) : !onlyHere(S, { lib, kept: readKept() }))) return "there";
+  if (S.gone || isBlank(S.form) || (e ? JSON.stringify(e.form) === JSON.stringify(S.form) : !onlyHere(S, { lib, kept: readKept() }))) return "there";
   const r = change(d => keepSurvey(d, { id: e ? e.id : "", form: clone(S.form), place: S.place, copy: !!(S.out && S.out.copy) }));
   forgetLib();
   if (!r.ok) return "";
@@ -2788,7 +2817,7 @@ async function openLive(raw) {
   let form = keptForm(sid);
   if (!form) {
     notify(t("sve.from.loading"));
-    try { form = (await api.results(sid, mine.key, NO_ITEMS, true)).form; } catch (e) {
+    try { form = (await withKey(sid, key => api.results(sid, key, NO_ITEMS, true))).form; } catch (e) {
       notify(e.code === "bad_key" || e.code === "not_found" ? t("sve.from.gone") : errorText(e), { error: true });
       return;
     }
@@ -2956,7 +2985,7 @@ async function copyFromSession(raw, then = null) {
   if (mine) {
     notify(t("sve.from.loading"));
     try {
-      const r = await api.results(sid, mine.key, NO_ITEMS, true);
+      const r = await withKey(sid, key => api.results(sid, key, NO_ITEMS, true));
       form = isObj(r.form) ? r.form : null;
       why = t("sve.from.noForm");
     } catch (e) {
@@ -3496,13 +3525,11 @@ function start() {
   addEventListener("pageshow", e => { if (e.persisted) { S.busy = false; renderDist(); syncDraft(); renderOut(); checkLive(); } });
   // Written in another tab of this site: the draft is taken in (syncDraft), the library read again.
   addEventListener("storage", e => {
-    if (e.key === DRAFT) { syncDraft(); return; }
-    forgetLib();                                          // (the library, the weeks, or what is handed out)
-    if (S.panel === "open") renderSaved();
-    renderDraftState();
-    renderOut();
-    drawBar();
+    if (e.key === DRAFT) syncDraft(); else aroundChanged();
   });
+  // From another device of the teacher. What is being typed here is written down just before
+  addEventListener("pc:flush", flush);
+  addEventListener("pc:synced", fromElsewhere);
   document.addEventListener("visibilitychange", () => { if (document.hidden) { flush(); stopTones(); } });
 }
 

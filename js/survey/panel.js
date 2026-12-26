@@ -13,7 +13,9 @@
 //   - 統計の図, a tab beside 設問ごと: figures that the teacher makes from the answers (js/survey/figure-card.js), and
 //     条件別の集計 for an experiment done as a survey, the trials grouped by condition, with means and SD
 //     (js/survey/analysis-card.js). A button under each question leads there;
-//   - what students may see (studentView), sent to the server while this page is open, at most every 3 s;
+//   - what students may see (studentView), sent to the server while this page is open, at most every 3 s. When another device
+//     of the teacher has sent something since, what was chosen there counts here too (adopt), and the device that was used
+//     last goes on sending while it is awake: two open pages neither undo each other's choices nor answer each other for ever;
 //   - a line per response for the response list, the CSV, and sample answers for the trial version.
 // The teacher's choices (categories, picks, summaries, what to show) stay in this browser
 // (localStorage "pc.survey.panel.<code>"), so a reload keeps them. The settings of the figures and of 条件別の集計 also go
@@ -47,6 +49,7 @@ const STORE = "pc.survey.panel.";
 const PUB_GAP = 3000;          // what students see is sent at most this often (the server takes one every 2 s)
 const PUB_RETRY = 2500;        // after the server answered "too_fast"
 const PUB_ERR_RETRY = 10000;   // after a network or server error
+const PUB_OTHER = 12000;       // another device sends what students see: this page does it when that one has not for so long
 const FIRST = 20;              // answers listed before "show all"
 const PICKS = 30;              // picked answers students may see (studentView keeps 30)
 const WORDS = 30;              // frequent words on this page
@@ -244,11 +247,13 @@ const cleanOpened = o => {
 
 /**
  * The survey results inside `root` (an empty element of share.html).
- * ctx: { sid, key, config: () => the session config ({ title, lang }), open: () => are answers still accepted, errorText: e => message }
+ * ctx: { sid, key, config: () => the session config ({ title, lang }), open: () => are answers still accepted, errorText: e => message,
+ *        others: () => may other devices of the teacher have this page open as well (教員コード) }
  * js/share.js calls server() with each results reply and refresh() when the responses change.
  */
 export function createPanel(root, ctx) {
-  const { sid, key } = ctx;
+  const { sid } = ctx;
+  let { key } = ctx;
   const P = {
     form: null, items: new Map(), agg: null, sig: "",
     all: [], rows: [],         // the responses, and those that are counted (集計に含める回答)
@@ -261,12 +266,16 @@ export function createPanel(root, ctx) {
     figs: null, figUi: new Map(), figBox: null,   // 統計の図: the same, and the tab they are in
     pages: [],                 // the survey's pages: { node, sec, n (questions), label }
     secPick: null,             // 表示するセクション (null for a survey of one page of questions)
-    adopted: null, touched: new Set(),
+    adopted: null,             // what another device has sent for students, until it is taken over: { now, was, newer }
+    touched: new Map(),        // questions with choices that students do not have yet: id → how often they were changed
     aiOff: false,
     people: new Set(),         // responses opened in the response list
   };
-  const hadState = new Set(Object.keys(P.st.q));
-  const pub = { timer: 0, sending: false, inflight: null, again: false, lastTry: 0, json: null, was: null, at: 0, msg: "" };
+  // Questions with choices made in this browser (the names of categories alone may have come from another device)
+  const own = new Set(Object.keys(P.st.q).filter(id => isObj(P.st.q[id]) && isObj(P.st.q[id].show)));
+  // view, json: what students have now, as far as this page knows; mine: what this page has sent last, in place of what (over);
+  // other: when another device was seen sending (0: this one is the one used last)
+  const pub = { timer: 0, due: 0, sending: false, inflight: null, again: false, lastTry: 0, view: null, json: null, mine: "", over: "", was: null, at: 0, other: 0, asking: false, msg: "" };
   let saveTimer = 0, anKept = "", figsKept = "";      // 条件別の集計 and 統計の図 as last put into the copy of this handout
   let readyDone = false;
 
@@ -319,44 +328,86 @@ export function createPanel(root, ctx) {
   // A choice made just before the page is left, or loaded again, is kept as well
   const onLeave = () => { if (saveTimer) saveNow(); };
   addEventListener("pagehide", onLeave);
+  addEventListener("pc:flush", onLeave);                 // (before a sync reads it: js/sync-page.js)
 
-  // What students saw when this page opened. A browser without its own choices for a free-text question
-  // (another computer, cleared storage) takes them over, so opening this page does not wipe them.
-  const ready = api.view(sid, 0).then(r => {
-    if (r && isObj(r.pub)) {
-      P.adopted = r.pub;
-      pub.json = JSON.stringify(r.pub);
-      pub.was = Object.keys(r.pub.items || {}).length > 0 || !!r.pub.keys;
-    } else if (r) pub.was = false;
-    if (r && r.pub_at) pub.at = r.pub_at;
-  }, () => { /* unknown: the first publish sends everything */ }).then(() => {
+  // What students saw when this page opened. A browser without its own choices for a free-text question (another computer,
+  // cleared storage) takes them over, so opening this page does not wipe them; one with choices does so when something was
+  // sent from elsewhere since (state.pubAt: the last that was sent from here, or taken over).
+  const ready = api.view(sid, 0).then(r => { if (r) heard(r, Number.isFinite(P.st.pubAt) && r.pub_at > P.st.pubAt); },
+    () => { /* unknown: the first publish sends everything */ }).then(() => {
     readyDone = true;
     if (P.dead) return;
-    if (P.form && adopt() && P.built) { build(); refresh(null, true); }
+    if (P.form && adopt().length && P.built) { build(); refresh(null, true); }
     else drawPubLine();
   });
 
+  /** What students have now, from the server. newer: sent from elsewhere since this browser made its choices. */
+  function heard(r, newer) {
+    const now = isObj(r.pub) ? r.pub : null;
+    P.adopted = { now, was: P.adopted ? P.adopted.was : pub.view, newer: newer || !!(P.adopted && P.adopted.newer) };
+    pub.view = now;
+    pub.json = now && JSON.stringify(now);
+    pub.was = !!now && (Object.keys(now.items || {}).length > 0 || !!now.keys);
+    pub.at = r.pub_at || 0;
+  }
+
+  /** Free-text answers: what was chosen for students on another device is chosen here as well, except for a question whose choices
+   *  here have not been sent yet. What those hold that stays on that device (answers put into categories by hand or by AI, words
+   *  taken out) is kept as they saw it: the numbers (frozen), and the words that may be shown (only). → the questions that changed */
   function adopt() {
-    const v = P.adopted;
-    if (!v || !P.form) return false;
+    const v = P.adopted, changed = [];
+    if (!v || !P.form) return changed;
     P.adopted = null;
-    let any = false;
-    for (const q of questions(P.form)) {
-      if (!isTextual(q) || hadState.has(q.id) || P.touched.has(q.id)) continue;
-      const it = v.items && v.items[q.id];
-      if (!isObj(it)) continue;
-      const s = qs(q.id);
-      if (Array.isArray(it.picks) && it.picks.length) { s.picks = it.picks.map(String).slice(0, PICKS); s.show.picks = true; any = true; }
-      if (typeof it.summary === "string" && it.summary) { s.summary = it.summary; s.show.summary = true; any = true; }
-      if (Array.isArray(it.words) && it.words.length) { s.show.words = true; any = true; }
-      if (Array.isArray(it.cats) && it.cats.length) {
-        s.frozen = it.cats.map(c => ({ name: String((c && c.name) || ""), n: Math.max(0, Math.round(Number(c && c.n) || 0)) }));
-        s.show.cats = true;
-        any = true;
+    const full = x => Array.isArray(x) && x.length > 0;
+    for (const q of v.now ? questions(P.form) : []) {
+      const it = (v.now.items || {})[q.id], was = v.was && (v.was.items || {})[q.id];
+      if (!isTextual(q) || !isObj(it) || P.touched.has(q.id) || (own.has(q.id) && !v.newer)) continue;
+      const s = qs(q.id), before = JSON.stringify(s);
+      const has = { picks: full(it.picks), summary: typeof it.summary === "string" && !!it.summary, words: full(it.words), cats: full(it.cats) };
+      // Not shown there: not here either, unless it was not shown before (then nobody has taken it away)
+      for (const k of Object.keys(has)) if (has[k]) s.show[k] = true; else if (own.has(q.id) && (!v.was || (isObj(was) && was[k]))) s.show[k] = false;
+      if (has.picks) s.picks = it.picks.map(String).slice(0, PICKS);
+      if (has.summary) s.summary = it.summary;
+      if (has.words) {
+        const low = list => list.map(x => String((x && x.w) || "").toLowerCase()), now = low(it.words);
+        if (s.only || !own.has(q.id) || !isObj(was) || !full(was.words) || low(was.words).some(x => !now.includes(x))) s.only = now;
       }
+      if (has.cats) s.frozen = it.cats.map(c => ({ name: String((c && c.name) || ""), n: Math.max(0, Math.round(Number(c && c.n) || 0)) }));
+      if (JSON.stringify(s) !== before) changed.push(q.id);
     }
-    if (any) saveSoon();
-    return any;
+    sentAt();
+    return changed;
+  }
+  /** What this browser has chosen, and what students have, are the same now. */
+  function sentAt() {
+    for (const q of questions(P.form)) if (isTextual(q)) own.add(q.id);
+    if (P.st.pubAt === pub.at) return;
+    P.st.pubAt = pub.at;
+    saveSoon();
+  }
+
+  /** The teacher does something on this page: what students see comes from here. */
+  function inUse() { pub.other = 0; pub.mine = ""; }
+
+  /** Something newer than what this page has sent is on the server: it is read, and that device goes on sending. */
+  async function follow(at) {
+    if (pub.asking) return;
+    if (pub.inflight) await pub.inflight;                      // (it may have been this page)
+    if (P.dead || pub.asking || at <= pub.at) return;
+    pub.asking = true;
+    try {
+      const r = await api.view(sid, pub.at);
+      if (P.dead || !(r.pub_at > pub.at)) return;
+      heard(r, true);
+      pub.other = isObj(r.pub) ? Date.now() : 0;
+      for (const id of adopt()) { const c = P.cards.get(id); if (c && c.tools) c.tools.redraw(); }
+      drawPubLine();
+      clearTimeout(pub.timer);
+      pub.timer = 0;
+    } catch { /* the next reply asks again */ } finally {
+      pub.asking = false;
+      schedulePublish();
+    }
   }
 
   // ---- data from js/share.js
@@ -377,11 +428,11 @@ export function createPanel(root, ctx) {
       const next = cleanOpened(opened);
       if (JSON.stringify(next) !== JSON.stringify(P.opened)) {
         P.opened = next;
-        if (!rebuild && P.built) drawStates();
+        if (!rebuild && P.built) { pub.other = Date.now(); drawStates(); }      // opened on another device: its choices come next
         schedulePublish();
       }
     }
-    if (pubAt && pubAt > pub.at) { pub.at = pubAt; drawPubLine(); }
+    if (pubAt && pubAt > pub.at && readyDone) follow(pubAt);
     if (rebuild) { build(); refresh(null, true); }
   }
 
@@ -637,6 +688,7 @@ export function createPanel(root, ctx) {
       onclick: () => {
         if (whole) P.st.whole = 1; else delete P.st.whole;
         saveSoon();
+        inUse();
         refresh(null, true);
       },
     }));
@@ -853,7 +905,8 @@ export function createPanel(root, ctx) {
     ]));
 
     const touched = () => {
-      P.touched.add(q.id);
+      P.touched.set(q.id, (P.touched.get(q.id) || 0) + 1);
+      inUse();
       saveSoon();
       memo.cats = null;
       if (P.figs) P.figs.update();                           // the figures show the categories and leave out the hidden words
@@ -891,6 +944,15 @@ export function createPanel(root, ctx) {
       let none = 0;
       for (const c of cats()) if (c.j >= 0) counts[c.j]++; else none++;
       return { counts, none };
+    }
+    /** Students see the numbers of another device: some answers were put into categories by hand (or by AI) there, not here. */
+    function elsewhere() {
+      const st = s(), L = studentLang();
+      if (!Array.isArray(st.frozen) || !st.frozen.length) return false;
+      if (!st.cats.length || !list.length) return true;
+      const { counts, none } = catCounts(), here = new Map([[plain(tIn(L, "svp.tt.catNone")), none]]);
+      st.cats.forEach((c, j) => here.set(c.name.trim() || plain(tIn(L, "svp.tt.unnamed")), counts[j]));
+      return st.frozen.some(c => !(here.get(c.name) >= c.n));
     }
     const catLabel = c => (c && c.name.trim()) || plain(t("svp.tt.unnamed"));
     /** The categories for 統計の図: { list: [{ id, name }], of(row) → an id, or null }; null when there are none. */
@@ -967,6 +1029,7 @@ export function createPanel(root, ctx) {
     function hideWord(k) {
       const st = s();
       if (!st.hide.includes(k)) st.hide.push(k);
+      st.only = null;
       if (v.word.toLowerCase() === k) v.word = "";
       touched();
       memo.words = null;
@@ -977,6 +1040,7 @@ export function createPanel(root, ctx) {
     function unhide() {
       const st = s();
       st.hide = [];
+      st.only = null;
       touched();
       memo.words = null;
       drawWords();
@@ -1163,7 +1227,7 @@ export function createPanel(root, ctx) {
       for (const c of st.cats) editor.append(catRow(c, rows));
       const noneBtn = el("button", { type: "button", class: "btn quiet sv-cat-n", onclick: () => filterCat("none") });
       const aiBtn = el("button", { class: "btn pill", type: "button", onclick: askGroups });
-      const chart = el("div", { class: "sv-cat-chart" });
+      const chart = el("div", { class: "sv-cat-chart" }), frozen = el("p", { class: "hint sv-frozen", text: t(st.cats.length ? "svp.tt.frozenNames" : "svp.tt.frozen") });
       const confirm = v.confirm
         ? el("div", { class: "confirm" },
           el("span", { text: t("svp.ai.replace") }),
@@ -1172,7 +1236,7 @@ export function createPanel(root, ctx) {
         : null;
       viewBox.replaceChildren(...keep([
         el("p", { class: "hint", text: t("svp.tt.catNote") }),
-        st.frozen && !st.cats.length ? el("p", { class: "hint sv-frozen", text: t("svp.tt.frozen") }) : null,
+        frozen,
         editor,
         st.cats.length ? el("p", { class: "sv-cat-none" }, el("span", { text: t("svp.tt.catNone") }), noneBtn) : null,
         el("div", { class: "row" },
@@ -1181,7 +1245,7 @@ export function createPanel(root, ctx) {
         confirm,
         chart,
       ]));
-      catsUi = { rows, noneBtn, aiBtn, chart };
+      catsUi = { rows, noneBtn, aiBtn, chart, frozen };
       updateCats();
     }
     function catRow(c, rows) {
@@ -1213,6 +1277,7 @@ export function createPanel(root, ctx) {
       const { counts, none } = catCounts();
       st.cats.forEach((c, j) => { const b = catsUi.rows.get(c.id); if (b) b.textContent = t("svp.tt.people", { n: counts[j] }); });
       catsUi.noneBtn.textContent = t("svp.tt.people", { n: none });
+      catsUi.frozen.hidden = !elsewhere();
       drawAi();
       if (!st.cats.length || !list.length) { catsUi.chart.replaceChildren(); return; }
       const options = st.cats.map(c => ({ id: c.id, label: catLabel(c) }));
@@ -1357,12 +1422,12 @@ export function createPanel(root, ctx) {
         const box = (k, label, note) => el("label", { class: "choice" },
           el("input", {
             type: "checkbox", checked: !!st.show[k], "data-fk": "s:" + k,
-            onchange: e => { st.show[k] = e.target.checked; touched(); schedulePublish(); drawShow(); },
+            onchange: e => { st.show[k] = e.target.checked; if (k === "words") st.only = null; touched(); schedulePublish(); drawShow(); },
           }),
           el("span", {}, label, note ? el("span", { class: "hint", text: " " + note }) : null));
         return [
           el("legend", { text: t("svp.show.head") }),
-          box("cats", t("svp.show.cats"), st.cats.length ? "" : st.frozen ? t("svp.show.frozen") : t("svp.show.noCats")),
+          box("cats", t("svp.show.cats"), elsewhere() ? t("svp.show.frozen") : st.cats.length ? "" : t("svp.show.noCats")),
           box("words", t("svp.show.words"), t("svp.show.wordsNote")),
           box("picks", t("svp.show.picks", { n: currentPicks().length })),
           box("summary", t("svp.show.summary"), st.summary.trim() ? "" : t("svp.show.noSummary")),
@@ -1381,14 +1446,15 @@ export function createPanel(root, ctx) {
         if (p.length) o.picks = p.slice(0, PICKS);
       }
       if (sh.cats) {
-        if (st.cats.length && list.length) {
+        if (elsewhere()) o.cats = st.frozen;
+        else if (st.cats.length && list.length) {
           const { counts, none } = catCounts();
           o.cats = st.cats.map((c, j) => ({ name: c.name.trim() || plain(tIn(L, "svp.tt.unnamed")), n: counts[j] }));
           if (none) o.cats.push({ name: plain(tIn(L, "svp.tt.catNone")), n: none });
-        } else if (!st.cats.length && Array.isArray(st.frozen) && st.frozen.length) o.cats = st.frozen;
+        }
       }
       if (sh.words) {
-        const w = words().filter(x => x.n >= 2).slice(0, WORDS_OUT);
+        const w = words().filter(x => x.n >= 2 && (!Array.isArray(st.only) || st.only.includes(x.w.toLowerCase()))).slice(0, WORDS_OUT);
         if (w.length) o.words = w.map(x => ({ w: x.w, n: x.n }));
       }
       if (sh.summary && st.summary.trim()) o.summary = st.summary.trim();
@@ -1460,11 +1526,14 @@ export function createPanel(root, ctx) {
     P.openBusy = true;
     drawStates();
     if (pub.inflight) await pub.inflight;   // an earlier publish carries the old list: let it land first
+    // Something else may have been opened on another device a moment ago
+    if (ctx.others && ctx.others()) try { const r = await api.view(sid, pub.at); if (isObj(r.opened)) P.opened = cleanOpened(r.opened); } catch { /* as it was known here */ }
     const next = change(P.opened);
     try {
       const r = await api.publish(sid, key, { opened: next });
       P.opened = cleanOpened(isObj(r.opened) ? r.opened : next);
       P.openAt = Date.now();
+      inUse();
       toast(done, ms);
     } catch (e) {
       toast(ctx.errorText(e));
@@ -1495,14 +1564,17 @@ export function createPanel(root, ctx) {
   function schedulePublish() {
     if (P.dead || !P.form || !P.agg) return;
     if (pub.sending) { pub.again = true; return; }
-    if (pub.timer) return;
-    pub.timer = setTimeout(sendPublish, Math.max(0, pub.lastTry + PUB_GAP - Date.now()));
+    const due = Math.max(pub.lastTry + PUB_GAP, pub.other && pub.other + PUB_OTHER, Date.now());
+    if (pub.timer && pub.due <= due) return;
+    clearTimeout(pub.timer);
+    pub.due = due;
+    pub.timer = setTimeout(sendPublish, due - Date.now());
   }
 
   async function sendPublish() {
     pub.timer = 0;
     if (P.dead || !P.form || !P.agg) return;
-    if (P.openBusy) { pub.again = true; return; }   // setOpened() asks again when it is done
+    if (P.openBusy || pub.asking) return;            // sendOpened() and follow() ask again when they are done
     pub.sending = true;
     let retry = 0;
     pub.inflight = (async () => {
@@ -1511,17 +1583,23 @@ export function createPanel(root, ctx) {
       const visible = visibleNow();
       // Nothing for students now, and nothing of theirs to take back: no request at all.
       if (!visible && pub.was === false) { pub.msg = ""; return; }
-      const view = studentView(P.form, P.agg, { opened: P.opened, shown: shownAll() });
+      const view = studentView(P.form, P.agg, { opened: P.opened, shown: shownAll() }), sent = new Map(P.touched);
       const json = JSON.stringify(view);
       if (json === pub.json) { pub.msg = ""; return; }
+      if (json === pub.mine && pub.json === pub.over) { pub.msg = ""; return; }      // it was sent in place of just that before, and another device has put it back
       if (json.length > PUB_MAX) { pub.msg = "large"; return; }
       pub.lastTry = Date.now();
       try {
         const r = await api.publish(sid, key, { pub: view, opened: P.opened });
-        pub.json = json;
+        pub.over = pub.json;
+        pub.mine = pub.json = json;
+        pub.view = JSON.parse(json);
         pub.was = visible;
         pub.at = (r && r.pub_at) || Date.now();
+        pub.other = 0;
         pub.msg = "";
+        for (const [id, n] of sent) if (P.touched.get(id) === n && view.items[id]) P.touched.delete(id);
+        sentAt();
       } catch (e) {
         if (e && e.code === "too_fast") retry = PUB_RETRY;
         else if (!(e && (e.code === "bad_key" || e.code === "not_found"))) { pub.msg = "err"; retry = PUB_ERR_RETRY; }
@@ -1628,6 +1706,7 @@ export function createPanel(root, ctx) {
     if (P.figs) P.figs.destroy();
     removeEventListener("langchange", onLang);
     removeEventListener("pagehide", onLeave);
+    removeEventListener("pc:flush", onLeave);
   }
 
   build();
@@ -1646,6 +1725,16 @@ export function createPanel(root, ctx) {
       return out;
     },
     saveCsv,
+    /** The key of the handout is another one now (the teacher code was made anew on another device). */
+    setKey(k) { key = k; },
+    /** These keys of the storage came from another device of the teacher: its settings are drawn as they are now. */
+    synced(keys) {
+      if (P.dead || !keys.includes(STORE + sid)) return;
+      clearTimeout(saveTimer);
+      saveTimer = 0;
+      P.st = loadState(sid);
+      if (P.form) { build(); refresh(null, true); }
+    },
     /** The session was deleted: forget this browser's choices too. */
     forget() { destroy(); P.forgotten = true; store.del(STORE + sid); },
     /** Random answers for the trial version's "add samples" (null until the questions have arrived). */
