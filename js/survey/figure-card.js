@@ -515,7 +515,7 @@ export function createFigures({
       const write = label => el("button", { type: "button", class: "btn quiet", "data-testid": "fig-played-edit", onclick: () => { u.hear = true; drawPlayed(); played.querySelector("textarea").focus(); } }, label);
       const mark = el("span", { class: "sv-fig-noteic", "aria-hidden": "true" });
       mark.innerHTML = `<svg viewBox="0 0 12 16">${noteMark(0, 0, 14.8, "currentColor")}</svg>`;
-      put(played, some.length ? [mark, el("div", { class: "sv-fig-heard ugc" }, some.map(x => el("p", {}, rowOf(x) ? el("b", { text: breakJa(rowOf(x)) }) : null, el("span", { text: breakJa(x.text) })))), write(w("c.played.edit"))] : write([mark, w("c.played.add")]));
+      put(played, some.length ? [mark, el("div", { class: "sv-fig-heard ugc" }, some.map(x => el("p", {}, rowOf(x) ? [el("b", { text: breakJa(rowOf(x)) }), " "] : null, el("span", { text: breakJa(x.text) })))), write(w("c.played.edit"))] : write([mark, w("c.played.add")]));
     }
     function writePlayed(all, rowOf) {
       const done = () => { u.hear = false; drawPlayed(); const b = played.querySelector("button"); if (b) b.focus({ preventScroll: true }); };

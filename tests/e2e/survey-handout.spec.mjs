@@ -50,6 +50,22 @@ const png = path => { const b = readFileSync(path); expect(b.subarray(1, 4).toSt
 const reads = (locator, text) => expect.poll(() => plainText(locator)).toBe(text);
 /** One of the buttons side by side of a setting: columns, values … */
 const pick = (scope, key, value) => scope.locator(`[data-testid="fig-${key}"] [data-value="${value}"]`);
+/** Where a line of these Japanese texts ends within a phrase: no space and no mark (U+200B, js/wrap-ja.js) at its end. */
+const badBreaks = locator => locator.evaluateAll(all => all.flatMap(n => {
+  const walk = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), at = document.createRange(), out = [];
+  let last = null, mark = false, line = "";
+  for (let t = walk.nextNode(); t; t = walk.nextNode()) for (let i = 0; i < t.data.length; i++) {
+    const c = t.data[i];
+    if (/[\s\u200b]/.test(c)) { mark = true; continue; }
+    if (c === "\u2060") continue;
+    at.setStart(t, i);
+    at.setEnd(t, i + 1);
+    const r = [...at.getClientRects()].pop();
+    if (last && r.top > last.top + last.height * 0.6) { if (!mark) out.push(`${line.slice(-8)}⏎${c}`); line = ""; }
+    [last, mark, line] = [r, false, line + c];
+  }
+  return out;
+}));
 const noOverflow = async (page, what = "html") => expect(await page.locator(what).first().evaluate(n => n.scrollWidth - n.clientWidth)).toBeLessThanOrEqual(0);
 
 test("what was played is nowhere on the students' pages, nor in anything they load", async ({ page, browser, baseURL }) => {
@@ -256,6 +272,19 @@ test("eight questions with the same choices: their figures at one press, one sty
   await expect(dlg).toHaveCount(0);
   await expect.poll(() => figsOf(page, sv).then(l => l.map(d => d.unit === "n"))).toEqual([false, false, false, false, true, true, true, false]);
   expect(await plainText(page.locator(".toast"))).toContain("3枚のスタイルをそろえました。");
+});
+
+test("what was played, for each row of a grid: on a narrow screen its lines end between phrases", async ({ page, baseURL }) => {
+  const rows = ["周波数が上がる音の途中を、無音にしたもの", "純音の途中に、強い雑音を入れたもの"];
+  const form = cleanForm({ ...FORM, items: FORM.items.map(it => (it.id === "g1" ? { ...it, rows: it.rows.map((r, i) => ({ ...r, stimulus: rows[i % 2] })) } : it)) });
+  await openFigures(page, await handOut(page, baseURL, { form }));
+  await byId(page, "fig-ideas").locator('[data-kind="stack"]').first().click();
+  const lines = page.locator(".sv-fig-heard p");
+  for (const width of [320, 340, 375, 414]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(lines.first()).toBeVisible();
+    expect(await badBreaks(lines), `${width} px`).toEqual([]);
+  }
 });
 
 test("what was played: written under a figure, and printed in its picture and in that of its section", async ({ page, baseURL }) => {

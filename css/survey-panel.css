@@ -305,7 +305,7 @@
 .sv-fig-played > .sv-fig-noteic { margin-top: 0.28rem; }
 .sv-fig-heard { flex: 1 1 auto; min-width: 0; font-size: var(--step-0); }
 .sv-fig-heard p { margin: 0; white-space: pre-line; }
-.sv-fig-heard b { margin-right: 0.6rem; }
+.sv-fig-heard b { margin-right: 0.35rem; }                /* (and a space, where the line may break) */
 .sv-fig-played .btn.quiet { flex: none; display: inline-flex; align-items: center; gap: 0.45rem; min-height: 1.9rem; margin: 0; padding: 0 0.15rem; font-size: var(--step--1); }
 .sv-fig-hear { flex: 1 1 auto; }
 .sv-fig-hear .hint { margin: 0; }
