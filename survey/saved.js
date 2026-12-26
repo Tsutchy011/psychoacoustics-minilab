@@ -223,9 +223,10 @@ export function dropSubject(lib, sid) {
 
 /**
  * Save a survey: over the entry `id` when it exists (it keeps its subject and name), else as a new entry in
- * `subject` (first in the list). { ok, entry, over } or { ok: false, code: "no_subject" | "subject_full", max, subject }.
+ * `subject` (first in the list; as: the id it gets, when no other has it).
+ * { ok, entry, over } or { ok: false, code: "no_subject" | "subject_full", max, subject }.
  */
-export function putSurvey(lib, { id = "", subject = "", title = "", form, now = Date.now() } = {}) {
+export function putSurvey(lib, { id = "", as = "", subject = "", title = "", form, now = Date.now() } = {}) {
   const e = findSurvey(lib, id);
   if (e) {
     e.form = form;
@@ -235,7 +236,7 @@ export function putSurvey(lib, { id = "", subject = "", title = "", form, now = 
   const sub = findSubject(lib, subject);
   if (!sub) return { ok: false, code: "no_subject" };
   if (countIn(lib, sub.id) >= PER_SUBJECT) return { ok: false, code: "subject_full", max: PER_SUBJECT, subject: sub };
-  const entry = { id: newId(new Set(lib.surveys.map(x => x.id)), 6), subject: sub.id, title: cleanName(title), saved_at: now, form };
+  const entry = { id: ID_RE.test(as) && !findSurvey(lib, as) ? as : newId(new Set(lib.surveys.map(x => x.id)), 6), subject: sub.id, title: cleanName(title), saved_at: now, form };
   lib.surveys.unshift(entry);
   lib.current = sub.id;
   return { ok: true, entry, over: false };

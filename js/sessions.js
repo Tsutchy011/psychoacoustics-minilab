@@ -5,14 +5,17 @@
 //     pack  the 授業パック that this handout is a step of
 // Pages before 2026-12-26 kept 40 and cut off the rest when they write, keys and all, and a page may still be open from
 // then. So the list is stored twice, and what is missing from the first comes back from the second.
+//   pc.workspace.ended = [class code]     taken off the list on purpose, or deleted on the server. One that is missing without
+//                        this was lost here, and comes back from the teacher's other devices (js/sync-store.js)
 // No DOM code. box: { get, set } (js/util.js store; js/sync-store.js reads and writes other storages with it).
 
 import { store } from "./util.js";
 
 // Class codes: 7 characters from 31 (no 0, 1, i, l or o, which are easy to misread).
 export const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
-export const LIST_KEY = "pc.sessions", TWICE_KEY = "pc.workspace.sessions";
+export const LIST_KEY = "pc.sessions", TWICE_KEY = "pc.workspace.sessions", ENDED_KEY = "pc.workspace.ended";
 export const SESSIONS_MAX = 500;            // the newest ones; the live handouts of several browsers have room (js/sync.js)
+const ENDED_MAX = 200;
 
 export const writeSessions = (list, box = store) => { box.set(LIST_KEY, list); box.set(TWICE_KEY, list); };
 
@@ -34,6 +37,8 @@ export function rememberSession(s) {
   list.unshift({ sid: s.sid, key: s.key, ...(kv ? { kv } : {}), exp: s.exp, title: s.title || "", created_at: s.created_at || Date.now(), expires_at: s.expires_at, n: s.n || 0,
     ...(s.pack ? { pack: s.pack } : {}) });
   writeSessions(list.slice(0, SESSIONS_MAX));
+  const ended = endedSessions();
+  if (ended.includes(s.sid)) store.set(ENDED_KEY, ended.filter(x => x !== s.sid));
 }
 export function updateSession(sid, patch) {
   const list = mySessions();
@@ -41,6 +46,8 @@ export function updateSession(sid, patch) {
   if (i >= 0) { list[i] = { ...list[i], ...patch }; writeSessions(list); }
 }
 export function forgetSession(sid) {
+  store.set(ENDED_KEY, [sid, ...endedSessions().filter(x => x !== sid)].slice(0, ENDED_MAX));
   writeSessions(mySessions().filter(x => x.sid !== sid));
 }
+export const endedSessions = (box = store) => { const a = box.get(ENDED_KEY, []); return Array.isArray(a) ? a.filter(x => typeof x === "string") : []; };
 export const findSession = sid => mySessions().find(x => x.sid === sid) || null;

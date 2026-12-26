@@ -11,7 +11,8 @@
 //     place    { "<key>": { subject, topic, at, own? } }   where a material was put, and when; own: a saved survey made as
 //                                                     a copy (a row of its own, though it is the same as a handout)
 //     link     { "s:<code>": "f:<id>" }               the saved survey that a handout was made from
-//     plans    [{ id, kind, exp, title, set, at }]    a mini experiment or 授業パック that is not handed out yet
+//     plans    [{ id, kind, exp, title, set, at, dev? }]    a mini experiment or 授業パック that is not handed out yet. dev: a
+//                                                     second version of one, from this device (js/sync-merge.js)
 //     order    "new" | "old"                          the week on top: the latest, or the first
 // A key: "f:<id of a saved survey>", "s:<class code>", "p:<id of a plan>", "d:" (the survey that is only in the editor).
 // Reading changes nothing. A material without a place is 未分類 (not sorted yet), so nothing is ever missing from the list.
@@ -51,7 +52,7 @@ export function readWs(storage = local()) {
   for (const [k, x] of Object.entries(isObj(w.link) ? w.link : {})) if (KEY_RE.test(k) && KEY_RE.test(x)) link[k] = x;
   for (const x of Array.isArray(w.plans) ? w.plans : []) {
     if (!isObj(x) || !ID_RE.test(x.id) || plans.some(p => p.id === x.id) || !(x.kind === "exp" || x.kind === PACK) || !str(x.exp)) continue;
-    plans.push({ id: x.id, kind: x.kind, exp: x.exp, title: cleanName(x.title), set: isObj(x.set) ? x.set : {}, at: Number(x.at) || 0 });
+    plans.push({ id: x.id, kind: x.kind, exp: x.exp, title: cleanName(x.title), set: isObj(x.set) ? x.set : {}, at: Number(x.at) || 0, ...(str(x.dev) ? { dev: cleanName(x.dev) } : {}) });
   }
   return { v: 1, topics, place, link, plans, order: w.order === "old" ? "old" : "new" };
 }
@@ -179,7 +180,7 @@ function contentOf(e) {
 }
 
 /** What a saved survey is called once it holds `form`: its name follows the title, unless it was given one of its own. */
-function nameWith(e, form, own) {
+export function nameWith(e, form, own) {
   const now = cleanName(named(form)), was = cleanName(named(e.form));
   return now && (!e.title || !was || e.title === was || (own && now !== was)) ? now : e.title;
 }
@@ -203,7 +204,7 @@ export function onlyWords(out, form) {
  *   sid         the class code of its (latest) handout      fid   the saved survey      plan   the plan
  *   slot        it is the survey in the editor      since   "saved" | "handed": changed since then
  *   pack        a survey that is a step of a pack: the pack's key ("s:…", or "p:…" for a draft). It is in the state of its
- *               pack: handed out with it, its answers are at hand (sid: the step's own class code)
+ *               pack: handed out with it, its answers are at hand (sid: the step's own class code; no: which step, from 1)
  *   closed      handed out, and no longer open for answers
  * sessions: mySessions(); kept: readKept(); lib: readLibrary().lib; draft: pc.survey.draft. None of them is changed.
  */
@@ -220,7 +221,7 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
   const fits = (a, b) => a.loose || b.loose || (a.subject === b.subject && (a.topic === b.topic || !a.topic || !b.topic));
   const put = (row, spot, content = "") => {
     Object.assign(row, { keys: [row.key], subject: spot.subject, topic: spot.topic, loose: spot.loose, order: spot.at });
-    rows.push({ cls: "", sid: "", fid: "", plan: "", slot: false, since: "", pack: "", pending: false, questions: 0, steps: [], expires_at: 0, closed: false, ...row });
+    rows.push({ cls: "", sid: "", fid: "", plan: "", slot: false, since: "", pack: "", no: 0, pending: false, questions: 0, steps: [], expires_at: 0, closed: false, ...row });
     if (content) same.set(content, [...(same.get(content) || []), rows[rows.length - 1]]);
   };
   const saved = new Set(lib.surveys.map(e => "f:" + e.id));
@@ -246,13 +247,13 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
       titles.add(named(s.form));
       stepForm.set(s.sid, s.form);
       // The pack that these questions are a step of: one that is out now, and of several the latest
-      const c = JSON.stringify(s.form), was = inPack.get(c), now = { sid: s.sid, pack: e.sid, at: e.at, out: live.has(e.sid) && live.has(s.sid) };
+      const c = JSON.stringify(s.form), was = inPack.get(c), now = { sid: s.sid, pack: e.sid, no: e.pack.steps.indexOf(s) + 1, at: e.at, out: live.has(e.sid) && live.has(s.sid) };
       if (!was || now.out > was.out || (now.out === was.out && now.at > was.at)) inPack.set(c, now);
     }
   }
   const asStep = x => {
     const s = x.out ? live.get(x.sid) : null;
-    return { pack: "s:" + x.pack, ...(s ? { state: "live", sid: s.sid, at: s.created_at, expires_at: s.expires_at, closed: !!s.closed } : { state: "past", at: x.at }) };
+    return { pack: "s:" + x.pack, no: x.no || 0, ...(s ? { state: "live", sid: s.sid, at: s.created_at, expires_at: s.expires_at, closed: !!s.closed } : { state: "past", at: x.at }) };
   };
   const stepsOf = e => (e && e.pack ? e.pack.steps.map(s => ({ exp: s.exp, title: s.title || named(s.form), sid: s.sid })) : []);
 
@@ -273,8 +274,8 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
   if (fixing && own) own.pending = true;
   const fixStep = fixing && !own ? { ...asStep({ sid: out.sid, pack: out.pack, out: true }), pending: true } : null;      // the words of a step
 
-  // 2. saved surveys; the one in the editor as it is there
-  for (const e of lib.surveys) {
+  // 2. saved surveys; the one in the editor as it is there. (By their dates, not as they are stored: the same everywhere)
+  for (const e of [...lib.surveys].sort((a, b) => b.saved_at - a.saved_at || (a.id < b.id ? -1 : 1))) {
     if (!isForm(e.form)) continue;
     const here = !!slot && slot.savedId === e.id, changed = here && !fixing && JSON.stringify(slot.form) !== slot.base, form = changed ? slot.form : e.form;
     const key = "f:" + e.id, spot = spotOf(key, e.subject), content = titles.has(named(form)) ? asSent(form, changed ? "" : `${e.id} ${e.saved_at}`) : "";
@@ -320,7 +321,8 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
  *  topic null: 未分類 in that subject; subject null: no subject. rows: some of rowsOf(). In a week the materials stand in
  *  the order they were put there; 未分類 has the latest first. */
 export function arrange({ ws, lib, rows }) {
-  const byOrder = (a, b) => a.order - b.order || a.at - b.at, latest = (a, b) => b.at - a.at;
+  // (Of the same time: the steps of one pack, in their order)
+  const byOrder = (a, b) => a.order - b.order || a.at - b.at || a.no - b.no, latest = (a, b) => b.at - a.at || a.no - b.no;
   const group = (subject, list) => {
     const weeks = subject ? topicsOf(ws, subject.id).map(topic => ({ topic, rows: list.filter(r => r.topic === topic.id).sort(byOrder) })) : [];
     if (ws.order !== "old") weeks.reverse();
@@ -508,9 +510,9 @@ export function handedOut({ ws, lib }, sid, { from = "", place = null } = {}, no
 
 // ---------------------------------------------------------------- the saved surveys
 
-/** Keep a survey among the saved ones: in its entry (id), or as a new one at its place ({ subject, topic, at? }); copy: it
- *  was made as a copy of something handed out. → putSurvey's answer (survey/saved.js). */
-export function keepSurvey(d, { id = "", form, place = null, copy = false }, now = Date.now()) {
+/** Keep a survey among the saved ones: in its entry (id), or as a new one at its place ({ subject, topic, at? }); as: the
+ *  id for a new one; copy: it was made as a copy of something handed out. → putSurvey's answer (survey/saved.js). */
+export function keepSurvey(d, { id = "", as = "", form, place = null, copy = false }, now = Date.now()) {
   const had = findSurvey(d.lib, id);
   if (had) {
     had.title = nameWith(had, form, (d.ws.place["f:" + id] || {}).own);
@@ -519,17 +521,20 @@ export function keepSurvey(d, { id = "", form, place = null, copy = false }, now
   const p = isObj(place) ? place : {}, t = findTopic(d.ws, str(p.topic)), own = t ? t.subject : str(p.subject);
   const subject = d.lib.subjects.some(s => s.id === own && s.id !== UNFILED) ? own : "";
   if (!subject) unfiled(d.lib);
-  const r = putSurvey(d.lib, { subject: subject || UNFILED, title: named(form), form, now });
+  const r = putSurvey(d.lib, { as, subject: subject || UNFILED, title: named(form), form, now });
   if (r.ok) d.ws.place["f:" + r.entry.id] = { subject, topic: t && subject ? t.id : "", at: Number(p.at) || now, ...(copy ? { own: 1 } : {}) };
   return r;
 }
 
-/** The survey that is only in the editor gets an entry among the saved ones too, so that a pack can take it in and follow
- *  its changes. draft: pc.survey.draft. → the id of its entry ("": it could not be kept). */
+/** The survey that is only in the editor gets an entry among the saved ones too, so that a pack can take it in, and other
+ *  devices (js/sync.js), and follow its changes. draft: pc.survey.draft. → the id of its entry ("": it could not be kept).
+ *  The id comes from when the survey was begun: an editor in another tab that did not know of the entry yet, and wrote the
+ *  draft without it, does not make a second one. */
 export function fileSlot(d, draft, storage = local(), now = Date.now()) {
   if (!isObj(draft) || !isForm(draft.form)) return "";
   if (findSurvey(d.lib, draft.savedId)) return draft.savedId;
-  const r = keepSurvey(d, { form: draft.form, place: draft.place, copy: isObj(draft.out) && !!draft.out.copy }, now);
+  const as = Number(draft.created) > 0 ? "d" + Math.floor(Number(draft.created)).toString(36) : "", had = findSurvey(d.lib, as);
+  const r = had && JSON.stringify(had.form) === JSON.stringify(draft.form) ? { ok: true, entry: had } : keepSurvey(d, { as, form: draft.form, place: draft.place, copy: isObj(draft.out) && !!draft.out.copy }, now);
   if (!r.ok) return "";
   try { storage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, savedId: r.entry.id, base: JSON.stringify(draft.form) })); } catch { return ""; }
   return r.entry.id;

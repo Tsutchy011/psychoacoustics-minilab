@@ -4,7 +4,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { SHARED_KEY, SHARED_MS, endShared, isShared, isTeacherKey, keysOf, onTeacherChange, sharedIsOver, startShared, storageFor, teacherStorage, usedShared } from "../../js/device.js";
 import { memoryStorage, readLibrary, addSubject, writeLibrary, LIB_KEY } from "../../survey/saved.js";
-import { mySessions, rememberSession, updateSession, findSession, forgetSession, LIST_KEY, TWICE_KEY } from "../../js/sessions.js";
+import { mySessions, rememberSession, updateSession, findSession, forgetSession, endedSessions, LIST_KEY, TWICE_KEY } from "../../js/sessions.js";
 import { store } from "../../js/util.js";
 
 beforeEach(() => { globalThis.localStorage = memoryStorage(); globalThis.sessionStorage = memoryStorage(); });
@@ -12,7 +12,7 @@ const all = s => Object.fromEntries(keysOf(s).sort().map(k => [k, s.getItem(k)])
 const HOUR = 3600_000, handout = (sid, more) => ({ sid, key: "k".repeat(22), exp: "srm", title: "", expires_at: Date.now() + 24 * HOUR, ...more });
 
 test("which keys are the teacher's", () => {
-  for (const k of ["pc.sessions", "pc.workspace", "pc.workspace.sessions", "pc.workspace.surveys", "pc.kept", "pc.survey.library", "pc.survey.saved", "pc.survey.sets", "pc.survey.draft",
+  for (const k of ["pc.sessions", "pc.workspace", "pc.workspace.sessions", "pc.workspace.surveys", "pc.workspace.ended", "pc.kept", "pc.survey.library", "pc.survey.saved", "pc.survey.sets", "pc.survey.draft",
     "pc.survey.panel.k7m3x9p", "pc.report.k7m3x9p", "pc.teacher.code", "pc.teacher.base", SHARED_KEY]) assert.ok(isTeacherKey(k), k);
   // … and which belong to somebody who answers, or to the browser
   for (const k of ["pc.dev.k7m3x9p", "pc.exp.srm", "pc.pending", "pc.sent.k7m3x9p", "pc.sess.k7m3x9p", "pc.lesson.done.k7m3x9p", "pc.pack.k7m3x9p", "pc.survey.ans.k7m3x9p", "pc.survey.sent.k7m3x9p",
@@ -117,4 +117,16 @@ test("a handout's key: renewed elsewhere, its number goes up by one; the same ke
   assert.deepEqual([findSession("k7m3x9p").kv, findSession("k7m3x9p").key], [1, "n".repeat(22)]);
   forgetSession("k7m3x9p");
   assert.deepEqual(mySessions(), []);
+});
+
+test("a handout taken off the list is noted, so that nobody takes it for a lost one; added again, it is not", () => {
+  for (const sid of ["k7m3x9p", "abc2345"]) { rememberSession(handout(sid)); forgetSession(sid); }
+  forgetSession("abc2345");
+  assert.deepEqual(endedSessions(), ["abc2345", "k7m3x9p"]);
+  rememberSession(handout("k7m3x9p"));
+  assert.deepEqual(endedSessions(), ["abc2345"]);
+  for (let i = 0; i < 230; i++) forgetSession("x" + i);
+  assert.deepEqual([endedSessions().length, endedSessions()[0]], [200, "x229"]);
+  store.set("pc.workspace.ended", { no: "list" });
+  assert.deepEqual(endedSessions(), []);
 });

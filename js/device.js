@@ -9,7 +9,7 @@
 // No DOM code (the tests run it in Node).
 
 /** The keys of the teacher's things. */
-const TEACHER = /^pc\.(?:sessions|kept|workspace(?:\.(?:sessions|surveys))?|survey\.(?:library|saved|sets|draft|panel\..+)|report\..+|teacher\..+)$/;
+const TEACHER = /^pc\.(?:sessions|kept|workspace(?:\.(?:sessions|surveys|ended))?|survey\.(?:library|saved|sets|draft|panel\..+)|report\..+|teacher\..+)$/;
 export const isTeacherKey = key => TEACHER.test(key);
 
 export const SHARED_KEY = "pc.teacher.shared";          // in sessionStorage: this tab is on a shared PC; when it was last used

@@ -71,6 +71,7 @@ async function request(method, path, body, { timeout = 10000, keepalive = false 
     if (!res.ok || !data || data.ok === false) {
       const err = new ApiError((data && data.error) || (res.status >= 500 ? "server" : "bad_request"), res.status);
       if (data) for (const k of ["why", "at", "errors", "per"]) if (data[k] !== undefined) err[k] = data[k];
+      err.body = data;
       throw err;
     }
     return data;
@@ -105,6 +106,9 @@ export const api = {
   fixForm: (sid, key, form) => request("POST", `/v1/sessions/${sid}/form`, { key, form }, { timeout: 20000 }),
   exclude: (sid, key, devices, omit) => request("POST", `/v1/sessions/${sid}/exclude`, { key, devices, omit }),
   remove: (sid, key, what) => request("POST", `/v1/sessions/${sid}/delete`, { key, what }),
+  // 教員コード (js/sync.js): the teacher's list, encrypted, for all of their devices; and a new key for a handout
+  box: (action, body, opt) => request("POST", `/v1/box/${action}`, body, { timeout: 20000, ...opt }),
+  rekey: (sid, key, next) => request("POST", `/v1/sessions/${sid}/rekey`, { key, next }),
 };
 
 // ---- the teacher's list of class codes ----

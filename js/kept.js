@@ -85,16 +85,20 @@ export function readKept(storage = local()) {
   return (isObj(raw) && Array.isArray(raw.items) ? raw.items : []).map(x => cleanEntry(x)).filter(Boolean).sort(newest);
 }
 
-function write(items, storage) {
-  const parts = [];
+/** Those there is room for, newest first. */
+export function fitKept(items) {
+  const out = [];
   let size = 0;
-  for (const x of items.sort(newest).slice(0, KEPT_MAX)) {
-    const s = JSON.stringify(x);
-    if (parts.length && size + s.length > KEPT_CHARS) break;
-    parts.push(s);
-    size += s.length + 1;
+  for (const x of [...items].sort(newest).slice(0, KEPT_MAX)) {
+    const n = JSON.stringify(x).length;
+    if (out.length && size + n > KEPT_CHARS) break;
+    out.push(x);
+    size += n + 1;
   }
-  try { storage.setItem(KEPT_KEY, `{"v":1,"items":[${parts.join(",")}]}`); return true; } catch { return false; }
+  return out;
+}
+export function writeKept(items, storage = local()) {
+  try { storage.setItem(KEPT_KEY, JSON.stringify({ v: 1, items: fitKept(items) })); return true; } catch { return false; }
 }
 
 const stepsOf = e => (e.pack ? e.pack.steps : []);
@@ -133,7 +137,7 @@ export function keepHandout(x, storage = local()) {
   if (!e) return false;
   if (old && JSON.stringify(old) === JSON.stringify(e)) return true;
   const own = new Set([e.sid, ...stepsOf(e).map(s => s.sid)]);
-  return write([e, ...items.filter(i => !own.has(i.sid))], storage);
+  return writeKept([e, ...items.filter(i => !own.has(i.sid))], storage);
 }
 
 /** A survey's corrected questions (文言を直す), in its own copy or its pack's. → false when there is no copy to correct. */
@@ -141,7 +145,7 @@ export function fixKept(sid, form, storage = local()) {
   const items = readKept(storage), was = JSON.stringify(items);
   let hit = false;
   for (const e of items) for (const x of [e, ...stepsOf(e)]) if (x.sid === sid && x.exp === SURVEY) { x.form = form; hit = true; }
-  return hit && (JSON.stringify(items) === was || write(items, storage));
+  return hit && (JSON.stringify(items) === was || writeKept(items, storage));
 }
 
 function keepSettings(key, sid, next, storage) {
@@ -149,7 +153,7 @@ function keepSettings(key, sid, next, storage) {
   if (!x || !next) return false;
   if (JSON.stringify(x[key]) === JSON.stringify(next)) return true;
   x[key] = next;
-  return write(items, storage);
+  return writeKept(items, storage);
 }
 /** The settings of 条件別の集計, as they are now on the results page of a survey. → false when it has no copy. */
 export const keepAn = (sid, an, storage = local()) => keepSettings("an", sid, cleanAn(an), storage);
@@ -157,7 +161,7 @@ export const keepAn = (sid, an, storage = local()) => keepSettings("an", sid, cl
 export const keepFigs = (sid, figs, storage = local()) => keepSettings("figs", sid, cleanFigs(figs), storage);
 
 export function forgetKept(sid, storage = local()) {
-  return write(readKept(storage).filter(e => e.sid !== sid), storage);
+  return writeKept(readKept(storage).filter(e => e.sid !== sid), storage);
 }
 
 // ---------------------------------------------------------------- one file with all copies
@@ -178,7 +182,7 @@ export function addKept(list, storage = local()) {
   const items = readKept(storage), have = new Set(items.flatMap(e => [e.sid, ...stepsOf(e).map(s => s.sid)]));
   const fresh = list.filter((e, i) => !have.has(e.sid) && list.findIndex(x => x.sid === e.sid) === i);
   if (!fresh.length) return 0;
-  if (!write([...items, ...fresh], storage)) return -1;
+  if (!writeKept([...items, ...fresh], storage)) return -1;
   const now = new Set(readKept(storage).map(e => e.sid));
   return fresh.filter(e => now.has(e.sid)).length;
 }
