@@ -1,10 +1,10 @@
 // Stream segregation: how a galloping rhythm sounds (one sequence, two streams, or either) at four frequency
 // differences and five tempos. The class chart is a grid of the 20 conditions, laid out as the figure in textbooks:
-// faster to the left, larger differences on top; each cell shows how many people gave each answer.
+// faster to the left, larger differences on top; each cell shows the most common answer, its share, and all the answers.
 import { topRows } from "../../js/stats.js";
 import { SEMIS, STEPS, ANSWERS, answerAt, readResult, resultString } from "./logic.js";
 
-const LOOK = { 1: "blue", 3: "line", 2: "accent" };
+const LOOK = { 1: "blue", 3: "dot", 2: "accent" };
 
 export default {
   id: "streaming",

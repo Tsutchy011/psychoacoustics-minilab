@@ -37,50 +37,59 @@ const niceLog = (lo, hi) => {
   return out;
 };
 
+/** A part of a bar, w × h, with rounded corners where the bar ends (l, r: the radius on the left and on the right). */
+function barPart(x, y, w, h, l, r) {
+  const turn = (q, dx, dy) => (q ? `a${q} ${q} 0 0 1 ${dx} ${dy}` : ""), n = v => +v.toFixed(2);
+  return `M${n(x + l)} ${n(y)}H${n(x + w - r)}${turn(n(r), n(r), n(r))}V${n(y + h - r)}${turn(n(r), -n(r), n(r))}`
+    + `H${n(x + l)}${turn(n(l), -n(l), -n(l))}V${n(y + l)}${turn(n(l), n(l), -n(l))}z`;
+}
+
 /**
- * The grid chart. Each cell is one condition, filled from the bottom by the people who gave each answer (in the
- * order of chart.answers); the number is the share of the most common answer (without its % sign in narrow cells).
+ * The grid chart. Each cell is one condition: a tile in the colour of the most common answer, deeper the more people
+ * gave it, with that answer and its share. The bar in it is all the people by their answers, from left to right in the
+ * order of chart.answers. A tie has no colour. Narrow tiles go without the name of the answer (the legend has it) and
+ * without the % sign (the note under the chart has it).
  * All numbers are in the table below it.
  */
 function gridSvg(st, spec, { width, t, pal }) {
   const ch = spec.chart, W = Math.max(300, Math.min(760, Math.round(width))), nar = W < 460;
-  const m = { l: nar ? 48 : 60, r: 6, t: 8, b: 92 }, gap = nar ? 5 : 8, fT = 12, fA = 13, fN = 19;
-  const nx = ch.xs.length, w = (W - m.l - m.r) / nx, h = nar ? 74 : 90, ph = h * ch.ys.length, H = m.t + ph + m.b;
-  // On blue and orange the background colour is the readable one (large, bold); on gray, the ink
-  const fill = a => pal[a.color], ink = a => (a.color === "line" ? pal.ink : pal.chartBg);
+  const m = { l: nar ? 46 : 62, r: nar ? 4 : 12, t: 44, b: 74 }, gap = nar ? 4 : 6, fT = nar ? 13 : 14, fA = 13;
+  const nx = ch.xs.length, w = (W - m.l - m.r) / nx, h = nar ? 68 : 88, ph = h * ch.ys.length, H = m.t + ph + m.b;
+  const col = a => pal[a.color], names = ch.answers.map(a => t(a.label)), round = nar ? 8 : 10;
   let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" role="img">`;
   s += `<rect x="0" y="0" width="${W}" height="${H}" fill="${pal.chartBg}"/>`;
+  // The legend stands above: it is what the colours are read by
+  let lx = m.l + gap / 2;
+  ch.answers.forEach((a, i) => {
+    s += `<rect x="${lx.toFixed(1)}" y="13" width="13" height="13" rx="3.5" fill="${col(a)}"/><text x="${(lx + 19).toFixed(1)}" y="24.5" font-size="${fA}" fill="${pal.ink}">${esc(names[i])}</text>`;
+    lx += 19 + widthOf(names[i], fA) + 20;
+  });
   st.grid.forEach((r, k) => {
-    const x = m.l + (k % nx) * w + gap / 2, y0 = m.t + Math.floor(k / nx) * h + gap / 2, bw = w - gap, bh = h - gap;
-    const p = r.c.map(v => (r.n ? Math.round(v / r.n * 100) : 0)), top = r.c.indexOf(Math.max(...r.c));
-    s += `<g><title>${esc(r.label)}: ${ch.answers.map((a, i) => `${esc(t(a.label))} ${r.c[i]} (${p[i]}%)`).join(", ")}</title>`;
-    s += `<rect x="${x}" y="${y0}" width="${bw}" height="${bh}" fill="${r.n ? pal.chartBg : pal.grid}"/>`;
-    let y = y0 + bh;
-    ch.answers.forEach((a, i) => {
-      if (!r.c[i]) return;
-      const part = bh * r.c[i] / r.n, space = y < y0 + bh ? 2 : 0;       // 2 px of background between the colours
-      y -= part;
-      s += `<rect x="${x}" y="${y.toFixed(2)}" width="${bw}" height="${Math.max(1, part - space).toFixed(2)}" fill="${fill(a)}"/>`;
-      if (i !== top || part - space < fN + 1) return;
-      s += `<text x="${x + bw / 2}" y="${(y + (part - space) / 2 + fN * 0.36).toFixed(1)}" font-size="${fN}" font-weight="700" text-anchor="middle" fill="${ink(a)}">${p[i]}${bw < 64 ? "" : `<tspan font-size="12">%</tspan>`}</text>`;
+    const x = m.l + (k % nx) * w + gap / 2, y = m.t + Math.floor(k / nx) * h + gap / 2, bw = w - gap, bh = h - gap, cx = (x + bw / 2).toFixed(1);
+    const p = r.c.map(v => (r.n ? Math.round(v / r.n * 100) : 0)), max = Math.max(...r.c), top = r.c.indexOf(max);
+    const one = r.n > 0 && r.c.lastIndexOf(max) === top, tile = fill => `<rect x="${x.toFixed(1)}" y="${y}" width="${bw.toFixed(1)}" height="${bh}" rx="${round}" ${fill}/>`;
+    s += `<g><title>${esc(r.label)}: ${ch.answers.map((a, i) => `${esc(names[i])} ${r.c[i]} (${p[i]}%)`).join(", ")}</title>`;
+    s += one ? tile(`fill="${col(ch.answers[top])}" fill-opacity="${(0.12 + 0.34 * Math.max(0, (max / r.n - 1 / 3) * 1.5)).toFixed(2)}"`) : tile(`fill="${pal.grid}" fill-opacity="0.55"`);
+    if (!r.n) { s += `<text x="${cx}" y="${y + bh / 2 + 5}" font-size="14" text-anchor="middle" fill="${pal.muted}">—</text></g>`; return; }
+    if (!nar) s += `<text x="${cx}" y="${y + 21}" font-size="12" text-anchor="middle" fill="${pal.ink}">${esc(one ? names[top] : t("chart.tie"))}</text>`;
+    s += `<text x="${cx}" y="${y + (nar ? 33 : 47)}" font-size="${nar ? 17 : 24}" font-weight="700" text-anchor="middle" fill="${pal.ink}">${p[top]}${nar ? "" : `<tspan font-size="14" dx="1">%</tspan>`}</text>`;
+    const parts = r.c.map((v, i) => [v, i]).filter(([v]) => v), pad = nar ? 6 : 12, bar = nar ? 6 : 8, free = bw - 2 * pad - 2 * (parts.length - 1);
+    let bx = x + pad;
+    parts.forEach(([v, i], j) => {                          // 2 px between the colours; the ends are rounded, a very short one less
+      const len = free * v / r.n, end = on => (on ? Math.min(3, len) : 0);
+      s += `<path d="${barPart(bx, y + bh - (nar ? 15 : 19), len, bar, end(j === 0), end(j === parts.length - 1))}" fill="${col(ch.answers[i])}"/>`;
+      bx += len + 2;
     });
     s += "</g>";
   });
   const yb = m.t + ph, mid = m.l + nx * w / 2;
-  ch.ys.forEach((v, i) => { s += `<text x="${m.l - 6}" y="${m.t + (i + 0.5) * h + fT * 0.35}" font-size="${fT}" text-anchor="end" fill="${pal.muted}">${v}</text>`; });
-  ch.xs.forEach((v, i) => { s += `<text x="${m.l + (i + 0.5) * w}" y="${yb + fT + 4}" font-size="${fT}" text-anchor="middle" fill="${pal.muted}">${v}</text>`; });
-  // Under the numbers: what lies at each end of the axis; then its name, and the legend
-  s += `<text x="${m.l + gap / 2}" y="${yb + 33}" font-size="${fT}" fill="${pal.muted}">${esc(t(ch.xEnds[0]))}</text>`
-    + `<text x="${W - m.r - gap / 2}" y="${yb + 33}" font-size="${fT}" text-anchor="end" fill="${pal.muted}">${esc(t(ch.xEnds[1]))}</text>`
-    + `<text x="${mid}" y="${yb + 51}" font-size="${fA}" text-anchor="middle" fill="${pal.ink}">${esc(t(ch.xLabel))}</text>`
-    + `<text transform="translate(${fA + 2} ${m.t + ph / 2}) rotate(-90)" font-size="${fA}" text-anchor="middle" fill="${pal.ink}">${esc(t(ch.yLabel))}</text>`;
-  const items = ch.answers.map(a => ({ a, label: t(a.label) })), len = q => 20 + widthOf(q.label, fA) + 18;
-  let lx = mid - (items.reduce((sum, q) => sum + len(q), 0) - 18) / 2;
-  for (const q of items) {
-    s += `<rect x="${lx.toFixed(1)}" y="${yb + 68}" width="14" height="14" rx="2" fill="${fill(q.a)}"/>`
-      + `<text x="${(lx + 20).toFixed(1)}" y="${yb + 80}" font-size="${fA}" fill="${pal.ink}">${esc(q.label)}</text>`;
-    lx += len(q);
-  }
+  ch.ys.forEach((v, i) => { s += `<text x="${m.l - 7}" y="${(m.t + (i + 0.5) * h + fT * 0.36).toFixed(1)}" font-size="${fT}" font-weight="700" text-anchor="end" fill="${pal.ink}">${v}</text>`; });
+  ch.xs.forEach((v, i) => { s += `<text x="${(m.l + (i + 0.5) * w).toFixed(1)}" y="${yb + fT + 6}" font-size="${fT}" font-weight="700" text-anchor="middle" fill="${pal.ink}">${v}</text>`; });
+  // Under the numbers: what lies at each end of the axis; then its name
+  s += `<text x="${m.l + gap / 2}" y="${yb + 39}" font-size="12" fill="${pal.muted}">${esc(t(ch.xEnds[0]))}</text>`
+    + `<text x="${W - m.r - gap / 2}" y="${yb + 39}" font-size="12" text-anchor="end" fill="${pal.muted}">${esc(t(ch.xEnds[1]))}</text>`
+    + `<text x="${mid}" y="${yb + 60}" font-size="${fA}" text-anchor="middle" fill="${pal.ink}">${esc(t(ch.xLabel))}</text>`
+    + `<text transform="translate(${fA + (nar ? 3 : 8)} ${m.t + ph / 2}) rotate(-90)" font-size="${fA}" text-anchor="middle" fill="${pal.ink}">${esc(t(ch.yLabel))}</text>`;
   return s + "</svg>";
 }
 

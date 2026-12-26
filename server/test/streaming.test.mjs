@@ -96,10 +96,28 @@ test("the class chart: a grid laid out as in textbooks, counting the people per 
     assert.doesNotMatch(svg, /NaN|undefined|null/);
     assert.equal(svg.match(/<title>/g).length, 20);
     assert.ok(svg.includes(dict["chart.x"]) && svg.includes(dict["chart.y"]) && svg.includes(dict["ans.either"]));
-    // Each cell is filled as high as its people: the 8-semitone cell at 160 ms has two thirds "one"
     const height = +svg.match(/viewBox="0 0 [\d.]+ ([\d.]+)"/)[1];
     assert.ok(height > 300 && height < 500, `${width}: ${height}`);
-    for (const c of ["blue", "line", "accent"]) assert.ok(svg.includes(`fill="${LIGHT[c]}"`), c);
+    for (const c of ["blue", "dot", "accent"]) assert.ok(svg.includes(`fill="${LIGHT[c]}"`), c);
+
+    // A cell: its colour and number are the most common answer and its share, the bar is all the people by their answers
+    const cells = svg.match(/<g>.*?<\/g>/g), at = (y, x) => cells[st.grid.indexOf(cell(y, x))], wide = width >= 460;
+    const depth = c => +(c.match(/fill="(#\w+)" fill-opacity="([\d.]+)"/) || [])[2], tile = c => (c.match(/fill="(#\w+)" fill-opacity/) || [])[1];
+    const share = c => (c.match(wide ? />(\d+)<tspan[^>]*>%</ : />(\d+)<\/text>/) || [])[1], words = c => [...c.matchAll(/<text[^>]*>([^<\d]+[^<]*|\d+\D[^<]*)<\/text>/g)].map(q => q[1]);
+    const bar = c => [...c.matchAll(/<path d="([^"]+)" fill="(#\w+)"/g)].map(q => {
+      let px = 0; const xs = [];                          // (the ends of the part, from its path)
+      for (const [, op, v] of q[1].matchAll(/([MHa])([^MHVaz]+)/g)) { const n = v.trim().split(/[ ,]+/).map(Number); px = op === "a" ? px + n[5] : n[0]; xs.push(px); }
+      return { color: q[2], len: Math.max(...xs) - Math.min(...xs) };
+    });
+    assert.deepEqual([tile(at(8, 160)), share(at(8, 160)), words(at(8, 160))], [LIGHT.blue, "67", wide ? [dict["ans.one"]] : []]);
+    const [a, b, ...more] = bar(at(8, 160));
+    assert.deepEqual([a.color, b.color, more], [LIGHT.blue, LIGHT.dot, []]);
+    assert.ok(Math.abs(a.len / b.len - 2) < 0.02, `${width}: ${a.len} and ${b.len}, two people and one`);
+    assert.deepEqual([tile(at(8, 63)), share(at(8, 63)), bar(at(8, 63)).map(q => q.color)], [LIGHT.accent, "100", [LIGHT.accent]]);
+    assert.ok(depth(at(8, 63)) > depth(at(8, 160)), "all of one mind: a deeper colour");
+    // As many "one" as "either": no colour of an answer. Nobody: no number and no bar
+    assert.deepEqual([tile(at(2, 63)), share(at(2, 63)), words(at(2, 63)), bar(at(2, 63)).length], [LIGHT.grid, "50", wide ? [wordsOf(dict)("chart.tie")] : [], 2]);
+    assert.deepEqual([tile(at(4, 63)), share(at(4, 63)), words(at(4, 63)), bar(at(4, 63))], [LIGHT.grid, undefined, ["—"], []]);
   }
 });
 
