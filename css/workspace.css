@@ -11,6 +11,7 @@
 .ws-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 0.5rem 1rem; padding-block: 0.7rem; border-bottom: 1px solid var(--hair); }
 .ws-head .brand { justify-self: start; }
 .ws-head .bar-tools { justify-self: end; flex-wrap: nowrap; }
+.ws-head .join { white-space: nowrap; }                 /* (where it is tight, the words beside the name go below it) */
 .ws-head .seg .short { display: none; }
 
 /* A track with a raised pill that glides under the chosen one. --n: how many; --i: which one is on (none: no pill) */

@@ -57,6 +57,17 @@ test("a new browser opens the catalogue, one with something of a teacher their m
   await expect(rows(page)).toHaveCount(1);
 });
 
+for (const lang of ["ja", "en"]) test(`between a phone and a wide window every button of the header stays on one line, and nothing is wider than the page (${lang})`, async ({ page }) => {
+  await page.addInitScript(l => localStorage.setItem("pc.lang", JSON.stringify(l)), lang);
+  await page.goto("./");
+  for (const width of [1100, 1020, 1008, 996, 990, 840]) {
+    await page.setViewportSize({ width, height: 700 });
+    const high = await page.locator(".ws-head :is(button, .ws-tabs a)").evaluateAll(all => all.filter(e => e.offsetWidth).map(e => [e.offsetHeight, e.textContent]).filter(([h]) => h > 42));
+    expect(high, String(width)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), String(width)).toBeLessThanOrEqual(0);
+  }
+});
+
 test("the page of the materials opens at its top, with the header: its address names a part of the page, where Safari would go", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 700 });
   await has(page, { "pc.survey.library": library(...Array.from({ length: 9 }, (_, i) => `第${i + 1}回 質問`)) });
