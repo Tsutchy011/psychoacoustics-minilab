@@ -18,7 +18,7 @@ binding = "DB"
 database_name = "minilab"
 database_id = "6d650dd0-2733-4b1c-8e33-5a8fe05c97a9"
 
-# Workers AI, used only when a teacher presses "Summarize with AI" / "Group with AI" on a survey's results
+# Workers AI, used only when a teacher presses "Summarize with AI", "Group with AI" or "Assign with AI" on a survey's results
 # (free plan: 10,000 Neurons a day; the server also limits itself, see AI_PER_DAY below).
 # Delete these two lines to switch the AI buttons off.
 [ai]

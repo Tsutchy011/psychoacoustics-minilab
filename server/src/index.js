@@ -34,8 +34,7 @@ import { MEMO_MAX, REPLY, aiMessages, cleanMemo, readReply } from "../../js/surv
 import { PACK, PackError, cleanPack, packConfig, setWait } from "../../js/lesson-pack.js";
 import { BAD, DAY_MS, HttpError, KEY_RE, fail, limitOf, ok, readBody, sameText, sha256hex } from "./http.js";
 import { box, cleanBoxes } from "./box.js";
-
-export const VERSION = "0.8.0";
+import { VERSION } from "./version.js";
 
 const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character); the others: readBody
   create: 80_000,                                       // a survey's questions (≤ 64,000 bytes as JSON) and settings

@@ -4,7 +4,8 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { openD1, ensureWebCrypto } from "../../tools/d1-local/d1.mjs";
-import worker, { VERSION } from "../src/index.js";
+import worker, * as entry from "../src/index.js";
+import { VERSION } from "../src/version.js";
 
 ensureWebCrypto();
 const SCHEMA = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
@@ -60,6 +61,7 @@ test("health, unknown routes, JSON and no-store on every reply", async () => {
   const h = await get(env, "/v1/health");
   assert.equal(h.status, 200);
   assert.deepEqual(h.json, { ok: true, version: VERSION });
+  assert.deepEqual(Object.entries(entry).filter(([k, v]) => k !== "default" && typeof v !== "function"), [], "wrangler dev does not start with a text or a number among the exports of the entry module");
   assert.equal(h.headers.get("cache-control"), "no-store");
   assert.match(h.headers.get("content-type"), /^application\/json/);
   for (const [m, p] of [["GET", "/"], ["GET", "/v1/sessions"], ["POST", "/v1/health"], ["POST", "/v1/sessions/abcdefg/nope"], ["DELETE", "/v1/sessions/abcdefg"]]) {
