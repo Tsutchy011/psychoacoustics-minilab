@@ -66,6 +66,10 @@ test("results that are open while the code is made anew on the other device: the
   expect(key !== sv.key).toBe(true);
   // The phone's page is told that its key does not count any more. It keeps its place in the list until the new code is typed
   await expect(phone.locator("#pageMsg")).toBeVisible({ timeout: 10_000 });
+  await says(phone.locator("#pageMsg"), "この配布の管理キーは、教員コードの作り直しで新しくなりました");
+  expect((await stored(phone, "pc.sessions")).map(s => s.sid)).toEqual([sv.sid]);
+  await id(phone, "key-renewed").click();
+  await phone.waitForURL(/teacher\.html/);
   await phone.goto("teacher.html#code=" + code.replace(/-/g, ""));
   await id(phone, "tc-own").check();
   await id(phone, "tc-open").click();

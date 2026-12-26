@@ -35,7 +35,7 @@ import { madeWords, nameOf, readAll, subjectsOf, w as ws, whyNot } from "./place
 import { DRAFT_KEY, PLANS_MAX, WS_KEY, change, fileSlot, findPlan, findTopic, followTitle, formNow, handedOut, keepSurvey, placeAt, putPlan, removePlan, rowsOf } from "./workspace.js";
 import { addSurveyWords } from "./survey/words.js";
 import { sorted } from "./join.js";
-import { idNow, placeWith, syncing, withKey } from "./teacher-page.js";
+import { idNow, placeWith, syncing, toCode, withKey } from "./teacher-page.js";
 import { isShared } from "./device.js";
 
 addSurveyWords();            // "sv." words: a survey's name, and why its questions cannot be handed out
@@ -214,7 +214,8 @@ async function drawPack(root, p, ctx, at, end = false) {
   let r;
   try { r = await withKey(p, key => api.results(p, key, NO_ITEMS)); } catch (e) {
     if (shown !== here) return;
-    if (e.code === "bad_key" || e.code === "not_found") { forgetSession(p); ctx.message(t("share.gone")); ctx.showOnly(""); return; }
+    if (e.code === "bad_key") { ctx.message(t("share.renewed"), "", toCode()); ctx.showOnly(""); return; }
+    if (e.code === "not_found") { forgetSession(p); ctx.message(t("share.gone")); ctx.showOnly(""); return; }
     ctx.message(ctx.errorText(e));
     root.replaceChildren();
     return;
@@ -665,7 +666,7 @@ export async function renderNew(root, ctx, { edit: editCode = "", again: againCo
       N.endWait = waitAt(END);
       setRiape(pack.riape);
     } catch (e) {
-      ctx.message(e.code === "bad_key" || e.code === "not_found" ? t("share.gone") : t("pack.err.load"));
+      if (e.code === "bad_key") ctx.message(t("share.renewed"), "", toCode()); else ctx.message(t(e.code === "not_found" ? "share.gone" : "pack.err.load"));
       root.replaceChildren();
       return;
     }

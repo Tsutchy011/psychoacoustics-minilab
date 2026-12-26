@@ -1,6 +1,7 @@
 // The teacher's list of handouts, with their management keys (js/device.js says where it is stored):
-//   pc.sessions = [{ sid, key, kv?, exp, title, created_at, expires_at, n, pack?, closed? }]        the newest first
-//     key   whoever has it sees the answers and can delete them. kv: how often it was renewed (js/renew.js), absent = never
+//   pc.sessions = [{ sid, key, kv?, next?, exp, title, created_at, expires_at, n, pack?, closed? }]        the newest first
+//     key   whoever has it sees the answers and can delete them. kv: how often it was renewed, absent = never. next: the key
+//           that the server is about to get, or has got already, instead of this one (the teacher code was made anew: js/sync.js)
 //     n     how many have answered, when that was last asked        closed   1: not open for answers any more
 //     pack  the 授業パック that this handout is a step of
 // Pages before 2026-12-26 kept 40 and cut off the rest when they write, keys and all, and a page may still be open from
@@ -34,7 +35,7 @@ export function rememberSession(s) {
   const all = mySessions(), was = all.find(x => x.sid === s.sid), list = all.filter(x => x !== was);
   // Another key than the one known here, and the server took it: it was renewed elsewhere
   const kv = was ? (was.kv || 0) + (was.key === s.key ? 0 : 1) : 0;
-  list.unshift({ sid: s.sid, key: s.key, ...(kv ? { kv } : {}), exp: s.exp, title: s.title || "", created_at: s.created_at || Date.now(), expires_at: s.expires_at, n: s.n || 0,
+  list.unshift({ sid: s.sid, key: s.key, ...(kv ? { kv } : {}), ...(was && was.next && was.key === s.key ? { next: was.next } : {}), exp: s.exp, title: s.title || "", created_at: s.created_at || Date.now(), expires_at: s.expires_at, n: s.n || 0,
     ...(s.pack ? { pack: s.pack } : {}) });
   writeSessions(list.slice(0, SESSIONS_MAX));
   const ended = endedSessions();

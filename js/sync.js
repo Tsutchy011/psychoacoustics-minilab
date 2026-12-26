@@ -1,8 +1,8 @@
 // 教員コード: the browsers that know the same teacher code (js/teacher-code.js) keep the same list of handouts and materials.
 // One round: ask the server what is new (server/src/box.js), open it, join it with what is here (js/sync-merge.js), put the
 // result into the stores of this browser (js/sync-store.js), and send what is new here. What the server gets is encrypted.
-//   pc.teacher.code = { v: 1, code, at, renew? }     this browser takes part. renew: the code was made anew, and this is still to
-//                     be done: { old: { id, key } | null: the old place, to be deleted; left: [{ sid, next }]: new keys }
+//   pc.teacher.code = { v: 1, code, at, old? }       this browser takes part. old: { id, key } of the place before, when the code was
+//                     made anew and nobody knows yet whether the new place is there. (The handouts' new keys: js/sessions.js next)
 //   pc.teacher.base = { v: 1, born, rev, by, skew, at, items, gone, sent? }     what this browser and the server had in common
 //                     last: hashes only (js/sync-merge.js). born, rev, by: which state of the server that is; skew: its clock
 //                     less the one here; at: when all was the same; sent: a write whose answer has not come (yet)
@@ -19,6 +19,7 @@ import { changedKeys, collect, prepare, settle, stored } from "./sync-store.js";
 export const CODE_KEY = "pc.teacher.code", BASE_KEY = "pc.teacher.base";
 export const PART_V = 1;                                // of what is sent. A page that meets a higher one has to be loaded again
 const TRIES = 8;
+const UNSURE = new Set(["network", "timeout", "server"]);               // errors after which nobody knows whether the request has arrived
 const EMPTY = { items: {}, gone: {} };
 /** The base for a place that is not there yet. gone: what had been deleted, as far as this browser knows. */
 const fresh = (skew = 0, gone = {}) => ({ v: 1, born: 0, rev: 0, by: "", skew, at: 0, items: {}, gone });
@@ -106,7 +107,8 @@ export function teacherSync({ storage, server, words = () => ({ device: "", vers
       quiet(() => set(BASE_KEY, { ...now, sent: { by, ...hashes } }));
       let w = null;
       try {
-        w = r.rev ? await server.box("write", { id: p.id, key: p.key, seen: r.rev, by, parts: texts }) : await server.box("create", { id: p.id, key: p.key, by, parts: texts });
+        w = r.rev ? await server.box("write", { id: p.id, key: p.key, seen: r.rev, by, parts: texts })
+          : await server.box("create", { id: p.id, key: p.key, by, parts: texts, ...(own.old ? { old: own.old } : {}) });
       } catch (e) {
         // Refused: it has not arrived. (After any other error nobody knows, and the base says so until the next round)
         if (e.code === "changed" && isObj(e.body)) { b = now; r = e.body; continue; }                    // somebody else was faster
@@ -188,45 +190,50 @@ export function teacherSync({ storage, server, words = () => ({ device: "", vers
     const own = mine();
     if (!own) return;
     const p = await placeFor(own.code);
-    try { await server.box("delete", { id: p.id, key: p.key, why: "deleted" }); } catch (e) { if (e.code !== "no_box" && e.code !== "gone") throw e; }
+    try { await server.box("delete", { id: p.id, key: p.key }); } catch (e) { if (e.code !== "no_box" && e.code !== "gone") throw e; }
     leave();
   }
 
   /**
-   * Another code instead of this one, which somebody else may have seen: a new place with everything, the old one deleted,
-   * and new keys for what is handed out. → the new code. What could not be done at once is done by catchUp().
+   * Another code instead of this one, which somebody else may have seen: a new place with everything, instead of the old one
+   * (the server takes that away in the same moment), and new keys for what is handed out. → the new code. The keys are in the new
+   * place from its first write on, each beside the one that still counts; so whatever stops this browser now, any device with
+   * the new code can do the rest (catchUp).
+   * stored()   the new code is in this browser now, before anything of it is sent. An error after that: it is the old one again
    */
-  async function renew() {
-    await catchUp();                                                    // (of the last time)
+  async function renew(stored = () => {}) {
     await round();                                                      // everything of the other devices is here now
+    await catchUp();                                                    // (of the last time)
     const was = mine(), { id, key } = await placeFor(was.code), had = base(), code = newCode();
-    const back = () => quiet(() => { set(CODE_KEY, was); set(BASE_KEY, had); });
-    const left = mySessions(box, clock()).map(s => ({ sid: s.sid, next: randomName(16) }));
-    if (!quiet(() => set(CODE_KEY, { v: 1, code, at: clock(), renew: { old: { id, key }, left } }) && set(BASE_KEY, fresh(had.skew, had.gone)))) { back(); throw coded("storage"); }
-    try { await make(); } catch (e) { back(); throw e; }                 // the old code goes on
+    const keys = fn => { try { writeSessions(mySessions(box, clock()).map(fn), box); return true; } catch { return false; } };
+    const back = () => quiet(() => { keys(({ next, ...s }) => s); set(CODE_KEY, was); set(BASE_KEY, had); });
+    if (!quiet(() => keys(s => ({ ...s, next: randomName(16) })) && set(CODE_KEY, { v: 1, code, at: clock(), old: { id, key } }) && set(BASE_KEY, fresh(had.skew, had.gone)))) { back(); throw coded("storage"); }
+    stored();
+    try { await make(); } catch (e) {
+      // Nobody knows whether it has arrived: the new code stays, and the next round finds out, or makes the place
+      if (UNSURE.has(e.code) && (base() || {}).sent) return code;
+      if (e.code !== "gone") back();                                    // the old code goes on. (gone: another device has made it anew)
+      throw e;
+    }
     try { await catchUp(); await round({ read: false }); } catch { /* later */ }
     return code;
   }
 
-  /** What is left to do of renew(), once the new place is there. (The new keys go to the other devices with the next round.) */
+  /** Is something of renew() still to be done here? */
+  const due = () => { const own = mine(); return !!own && (!!own.old || mySessions(box, clock()).some(s => s.next)); };
+
+  /** What is left to do of renew(), once the new place is there: the handouts get their new keys, from whichever device comes
+   *  first (the server takes the same key twice). They go to the other devices with the next round. */
   async function catchUp() {
     const own = mine(), b = base();
-    if (!own || !own.renew || !b || !b.rev) return;
-    const note = change => quiet(() => { const c = mine(); if (c && c.renew) { change(c.renew); if (!c.renew.old && !c.renew.left.length) delete c.renew; set(CODE_KEY, c); } });
-    const { old, left } = own.renew;
-    if (old) {
-      try { await server.box("delete", { ...old, why: "renewed" }); } catch (e) { if (!["no_box", "gone", "bad_key"].includes(e.code)) throw e; }
-      note(x => { x.old = null; });
-    }
-    for (const { sid, next } of left) {
-      const s = mySessions(box, clock()).find(x => x.sid === sid);
-      if (s && s.key !== next) {
-        try { await server.rekey(sid, s.key, next); } catch (e) { if (!["bad_key", "not_found"].includes(e.code)) throw e; note(x => { x.left = x.left.filter(y => y.sid !== sid); }); continue; }
-        writeSessions(mySessions(box, clock()).map(x => (x.sid === sid ? { ...x, key: next, kv: (x.kv || 0) + 1 } : x)), box);
-      }
-      note(x => { x.left = x.left.filter(y => y.sid !== sid); });
+    if (!own || !b || !b.rev) return;
+    if (own.old) quiet(() => { const { old, ...c } = own; set(CODE_KEY, c); });
+    for (const { sid, key, next } of mySessions(box, clock()).filter(s => s.next)) {
+      let taken = true;
+      try { await server.rekey(sid, key, next); } catch (e) { if (!["bad_key", "not_found"].includes(e.code)) throw e; taken = false; }
+      writeSessions(mySessions(box, clock()).map(({ next: n, ...s }) => (s.sid !== sid || n !== next ? { ...s, ...(n ? { next: n } : {}) } : taken ? { ...s, key: next, kv: (s.kv || 0) + 1 } : s)), box);
     }
   }
 
-  return { round, issue, look, link, leave, remove, renew, catchUp, mine, base };
+  return { round, issue, look, link, leave, remove, renew, catchUp, due, mine, base };
 }

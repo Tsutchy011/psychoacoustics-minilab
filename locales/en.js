@@ -248,6 +248,8 @@ export default {
   "share.notMine": "This browser does not have the teacher details for code {code}. Open it on the computer you created it on, or use the teacher URL you copied then. If you use a teacher code, type it on My classes to open it here too.",
   "share.badAdmin": "This teacher URL did not open the session. It may have expired, part of it may be missing, or a new teacher code has given the session a new one.",
   "share.gone": "This session no longer exists (it expired or was deleted).",
+  "share.renewed": "This handout has a new management key: the teacher code was renewed. Type the new teacher code to go on.",
+  "share.renewed.go": "Type the teacher code",
   "share.connLost": "Cannot reach the server. Results will load again when the connection is back.",
   "share.noServer": "This copy of the site has no results server set up (config.js). The option below without the server still works.",
   "share.pasteEyebrow": "Paste collected results",

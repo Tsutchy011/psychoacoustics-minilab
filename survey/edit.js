@@ -554,6 +554,11 @@ function wireTyping() {
 
 // ---------------------------------------------------------------- messages (in the dock at the bottom)
 
+/** A handout that this browser cannot open: it is not there any more, or its key was made anew with the teacher code. */
+const isGone = e => e.code === "not_found" || e.code === "bad_key";
+const goneText = e => t(e.code === "bad_key" ? "share.renewed" : "sve.from.gone");
+const goneLink = e => (e.code === "bad_key" ? { href: "../teacher.html", text: t("share.renewed.go") } : null);
+
 /** A short message in the dock (never over the page): with `undo`, a button that takes back what it is about. */
 function notify(msg, { undo = false, error = false, link = null } = {}) {
   clearTimeout(S.msgTimer);
@@ -937,7 +942,7 @@ async function applyWords() {
     notify(w("band.applied"));
   } catch (e) {
     if (e.code === "bad_form") await checkLive();         // it is not what this page took it for: corrected elsewhere, say
-    notify(e.code === "bad_form" ? w(nextStep() === "new" ? "band.shape" : "band.again") : e.code === "not_found" || e.code === "bad_key" ? t("sve.from.gone") : errorText(e), { error: true });
+    notify(e.code === "bad_form" ? w(nextStep() === "new" ? "band.shape" : "band.again") : isGone(e) ? goneText(e) : errorText(e), { error: true, link: goneLink(e) });
   }
   S.busy = false;
   renderOut();
@@ -2821,7 +2826,7 @@ async function openLive(raw) {
   if (!form) {
     notify(t("sve.from.loading"));
     try { form = (await withKey(sid, key => api.results(sid, key, NO_ITEMS, true))).form; } catch (e) {
-      notify(e.code === "bad_key" || e.code === "not_found" ? t("sve.from.gone") : errorText(e), { error: true });
+      notify(isGone(e) ? goneText(e) : errorText(e), { error: true, link: goneLink(e) });
       return;
     }
     if (!isObj(form)) { notify(t("sve.from.noForm"), { error: true }); return; }
@@ -2992,7 +2997,7 @@ async function copyFromSession(raw, then = null) {
       form = isObj(r.form) ? r.form : null;
       why = t("sve.from.noForm");
     } catch (e) {
-      why = e.code === "bad_key" || e.code === "not_found" ? t("sve.from.gone") : errorText(e);
+      why = isGone(e) ? goneText(e) : errorText(e);
     }
   }
   const kept = form ? null : keptForm(sid);

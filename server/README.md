@@ -133,10 +133,10 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 | `POST /v1/sessions/{sid}/form` | teacher (surveys) | `{key, form}` | `{form}`: the same questions with corrected wording only (else 400 `bad_form`, `why: "shape"`, `at`: the item) |
 | `POST /v1/sessions/{sid}/summarize` | teacher (surveys) | `{key, qid, task: "summary" \| "groups", texts:[…], lang?}` | `{summary}` or `{groups:[{name, items}]}`, with `model`, `count`, `left` |
 | `POST /v1/sessions/{sid}/rekey` | teacher | `{key, next}` | `{}`: `next` is the teacher's key from now on, `key` stops working |
-| `POST /v1/box/create` | teacher code | `{id, key, by, parts}` | 201 `{rev: 1, size, born, now}` |
+| `POST /v1/box/create` | teacher code | `{id, key, by, parts, old?}` | 201 `{rev: 1, size, born, now}` |
 | `POST /v1/box/read` | teacher code | `{id, key, since}` | `{rev, by:[…], from, size, born, now, parts}` |
 | `POST /v1/box/write` | teacher code | `{id, key, seen, by, parts}` | `{rev, size, now}` |
-| `POST /v1/box/delete` | teacher code | `{id, key, why: "deleted" \| "renewed"}` | `{}` |
+| `POST /v1/box/delete` | teacher code | `{id, key}` | `{}` |
 | `GET /v1/health` | anyone | – | `{version}` |
 
 - `exp` is one of the ids in `js/formats.js`; `value` must match that experiment's pattern (at most 600 characters).
@@ -176,7 +176,12 @@ AES-GCM 256, which is never sent. What the parts hold and how two devices are br
   database was put back to an earlier state): then all parts come.
 - Errors: 404 `no_box`, 403 `bad_key`, 409 `exists` (`create`), 410 `gone` with `why` (deleted by the teacher; the row stays
   for two years so that the teacher's other devices are told), 429 `too_fast`, 507 `full`.
-- `rekey` may be sent again with the same `key` and `next` when its reply was lost.
+- `old` (`{id, key}`, with `create`) is the place that the new one comes instead of, when a teacher makes the code anew. It
+  is taken away in the same transaction (its devices get 410 `gone` with `why: "renewed"`), and its room counts for the new
+  one. When it is gone already, nothing is made: 410 as well. So a page that is closed in the middle leaves one of the two
+  places, never both.
+- `rekey` may be sent again with the same `key` and `next` when its reply was lost. (The handouts' new keys are in the
+  teacher's list before they are sent, so any of the teacher's devices can finish what one has begun.)
 
 ### Surveys
 

@@ -1,9 +1,11 @@
 // 教員コード: a place where a teacher's list is kept, so that their other computers and phones show the same (js/sync.js).
-//   POST /v1/box/create { id, key, by, parts }        → { rev: 1, size, born, now }
+//   POST /v1/box/create { id, key, by, parts, old? }  → { rev: 1, size, born, now }     old: { id, key } of the place that this one
+//                                                       comes instead of (the code was made anew). That one goes in the same moment,
+//                                                       and this one is refused when that one is gone already (410 "gone", why)
 //   POST /v1/box/read   { id, key, since }            → { rev, by, from, size, born, now, parts }   the parts written after `since`
 //   POST /v1/box/write  { id, key, seen, by, parts }  → { rev, size, now }, or 409 "changed" with what read gives for `seen`:
 //                                                       somebody else has written meanwhile (nothing was stored)
-//   POST /v1/box/delete { id, key, why }              → {}: the content goes; the other devices are told so (410 "gone", why)
+//   POST /v1/box/delete { id, key }                   → {}: the content goes; the other devices are told so (410 "gone", why)
 // The code itself never comes here. The browser makes three things from it (js/teacher-code.js): the name of the place (id),
 // a key for writing (stored as its hash) and a key it encrypts everything with, which it keeps to itself. So nobody can read
 // here what is stored, or tell whose it is.
@@ -25,15 +27,15 @@ const PER_MIN = 20;                                     // new places a minute, 
 const KEEP_DAYS = 730;                                  // a place that nobody has used for so long is deleted
 const LAST = 10;                                        // names of the last writes
 const BODY = BOX_MAX + 60_000;                          // bytes
-const WHY = ["deleted", "renewed"];
 
 export async function box(action, request, env) {
   if (!Object.hasOwn(ACTIONS, action)) fail(404, "not_found");
   const body = await readBody(request, action === "create" || action === "write" ? BODY : undefined);
-  if (typeof body.id !== "string" || !ID_RE.test(body.id) || typeof body.key !== "string" || !KEY_RE.test(body.key)) BAD();
+  if (!isPlace(body)) BAD();
   return ACTIONS[action](body, env, Date.now(), request);
 }
 const ACTIONS = { create, read, write, delete: remove };
+const isPlace = x => !!x && typeof x.id === "string" && ID_RE.test(x.id) && typeof x.key === "string" && KEY_RE.test(x.key);
 
 // ---------------------------------------------------------------- helpers
 
@@ -84,12 +86,21 @@ const put = (env, id, rev, last, list) => list.map(([part, data]) => env.DB
     + " ON CONFLICT(id, part) DO UPDATE SET rev = excluded.rev, size = excluded.size, data = excluded.data")
   .bind(id, part, rev, data.length, data, id, rev, last));
 
+/** Takes a place away (the content; the row stays, for the other devices). also: a condition, with its values. */
+const drop = (env, id, now, why, also = "", ...values) => [
+  env.DB.prepare("DELETE FROM box_parts WHERE id = ?" + also).bind(id, ...values),
+  env.DB.prepare("UPDATE boxes SET rev = rev + 1, last = '[]', room = 0, used_at = ?, gone_at = ?, why = ? WHERE id = ? AND gone_at = 0" + also).bind(now, now, why, id, ...values),
+];
+
 // ---------------------------------------------------------------- the four requests
 
 async function create(body, env, now, request) {
   const list = sent(body);
   const here = await env.DB.prepare("SELECT gone_at FROM boxes WHERE id = ?").bind(body.id).first();
   if (here) { await load(env, body); fail(409, "exists"); }                        // (gone: load() says so)
+  if (body.old !== undefined && (!isPlace(body.old) || body.old.id === body.id)) BAD();
+  // (One that is not there at all does not matter: it was lost, or nobody has used it for two years)
+  const old = body.old ? await load(env, body.old).catch(e => { if (e.code === "no_box") return null; throw e; }) : null;
 
   if (env.CREATE_LIMITER && typeof env.CREATE_LIMITER.limit === "function") {
     // Counted per address by Cloudflare; the address is not stored anywhere.
@@ -99,13 +110,17 @@ async function create(body, env, now, request) {
   const recent = await env.DB.prepare("SELECT COUNT(*) AS c FROM boxes WHERE created_at > ?").bind(now - 60_000).first("c");
   if (recent >= limitOf(env, "BOX_PER_MIN", PER_MIN)) fail(429, "too_fast");
 
-  const size = list.reduce((a, [, d]) => a + d.length, 0), room = await roomFor(env, size, 0), last = JSON.stringify([body.by]);
+  const size = list.reduce((a, [, d]) => a + d.length, 0), room = await roomFor(env, size, old ? old.room : 0), last = JSON.stringify([body.by]);
   const [made] = await env.DB.batch([
-    env.DB.prepare("INSERT INTO boxes (id, write_hash, rev, last, room, created_at, used_at) VALUES (?, ?, 1, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
-      .bind(body.id, await sha256hex(body.key), last, room, now, now),
+    env.DB.prepare("INSERT INTO boxes (id, write_hash, rev, last, room, created_at, used_at) SELECT ?, ?, 1, ?, ?, ?, ? WHERE ? = '' OR EXISTS (SELECT 1 FROM boxes WHERE id = ? AND gone_at = 0)"
+      + " ON CONFLICT(id) DO NOTHING").bind(body.id, await sha256hex(body.key), last, room, now, now, old ? old.id : "", old ? old.id : ""),
     ...put(env, body.id, 1, last, list),
+    ...(old ? drop(env, old.id, now, "renewed", " AND EXISTS (SELECT 1 FROM boxes WHERE id = ? AND rev = 1 AND last = ?)", body.id, last) : []),
   ]);
-  if (made.meta.changes !== 1) fail(409, "exists");                                // made by another device a moment ago
+  if (made.meta.changes !== 1) {                                                   // another device was faster, a moment ago
+    if (old) await load(env, body.old);
+    fail(409, "exists");
+  }
   return ok({ rev: 1, size, born: now, now }, 201);
 }
 
@@ -136,12 +151,8 @@ async function write(body, env, now) {
 }
 
 async function remove(body, env, now) {
-  if (!WHY.includes(body.why)) BAD();
   const b = await load(env, body);
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM box_parts WHERE id = ?").bind(b.id),
-    env.DB.prepare("UPDATE boxes SET rev = rev + 1, last = '[]', room = 0, used_at = ?, gone_at = ?, why = ? WHERE id = ?").bind(now, now, body.why, b.id),
-  ]);
+  await env.DB.batch(drop(env, b.id, now, "deleted"));
   return ok();
 }
 

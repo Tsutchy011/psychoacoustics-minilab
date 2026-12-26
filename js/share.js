@@ -12,7 +12,7 @@
 // survey/edit.html; their results take the place of the chart card (js/survey/panel.js, loaded only for surveys).
 
 import { t, tIn, lang, plain, initLangButtons, fmtDate, fmtTime } from "./i18n.js";
-import { $, el, param, store, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
+import { $, el, put, param, store, copyText, copyable, selectText, toast, saveBlob, randomId, sleep } from "./util.js";
 import { api, DEMO, HOME, CONFIGURED, SID_RE, normalizeCode, rememberSession, findSession, updateSession, forgetSession, fixHomeLinks } from "./api.js";
 import { KEPT_KEY, findKept, keepHandout, keptForm } from "./kept.js";
 import { keptDate, daysOf } from "./kept-list.js";
@@ -31,7 +31,7 @@ import { itemBar, newRow, pagesOf, rowWhere } from "./item-bar.js";
 import { growFrom } from "./ui.js";
 import { always, madeWords, readAll, w } from "./place.js";
 import { WS_KEY, change, findPlan, handedOut, placeAt, putPlan } from "./workspace.js";
-import { idNow, keyNow, placeWith, syncing, upToDate } from "./teacher-page.js";
+import { idNow, keyNow, placeWith, syncing, toCode, upToDate } from "./teacher-page.js";
 
 const S = {
   view: "", exp: null, meta: null, spec: null,
@@ -122,10 +122,10 @@ function showOnly(id) {
   scrollTo(0, 0);
 }
 
-function message(text, kind = "") {
+function message(text, kind = "", more = null) {
   const m = $("#pageMsg");
   m.hidden = !text;
-  m.textContent = text;
+  put(m, text, more && [" ", more]);
   m.className = "banner" + (kind ? " " + kind : "");
 }
 
@@ -604,8 +604,8 @@ async function poll(now = false) {
       S.polling = false;
       if (S.sid !== sid || S.view !== "live") return;
       if (key) { takeKey(key); return poll(now); }
-      forgetSession(sid);
-      message(t("share.gone"));
+      if (e.code === "bad_key") message(t("share.renewed"), "", toCode());
+      else { forgetSession(sid); message(t("share.gone")); }
       showOnly("");
       return;
     }

@@ -108,7 +108,7 @@ test("without the right key nothing is read, written or deleted; what the key an
   const env = await makeEnv(), code = newCode(), p = await placeOf(code), me = { id: p.id, key: p.key }, wrong = { id: me.id, key: "x".repeat(43) };
   const secret = await p.seal("lists", { items: { "h:k7m3x9p": { key: "geheim" } } });
   await box(env, "create", { ...me, by: by(), parts: { lists: secret } });
-  for (const [a, more] of [["read", { since: 0 }], ["write", { seen: 1, by: by(), parts: { lists: "B" } }], ["delete", { why: "deleted" }], ["create", { by: by(), parts: { lists: "B" } }]]) {
+  for (const [a, more] of [["read", { since: 0 }], ["write", { seen: 1, by: by(), parts: { lists: "B" } }], ["delete", {}], ["create", { by: by(), parts: { lists: "B" } }]]) {
     assert.deepEqual(await box(env, a, { ...wrong, ...more }), { status: 403, ok: false, error: "bad_key" }, a);
   }
   assert.deepEqual((await box(env, "read", { ...me, since: 0 })).parts, { lists: secret });
@@ -120,19 +120,49 @@ test("deleted by the teacher: the content is gone at once, and every other devic
   const env = await makeEnv(), me = await place(), other = await place();
   await box(env, "create", { ...me, by: by(), parts: { lists: "A", surveys: "B" } });
   await box(env, "create", { ...other, by: by(), parts: { lists: "A" } });
-  assert.equal((await box(env, "delete", { ...me, why: "because" })).status, 400);
-  assert.deepEqual(await box(env, "delete", { ...me, why: "renewed" }), { status: 200, ok: true });
+  assert.deepEqual(await box(env, "delete", me), { status: 200, ok: true });
   assert.equal(await count(env, "SELECT COUNT(*) AS c FROM box_parts"), 1);
-  for (const [a, more] of [["read", { since: 0 }], ["write", { seen: 2, by: by(), parts: { lists: "B" } }], ["delete", { why: "deleted" }], ["create", { by: by(), parts: { lists: "B" } }]]) {
-    assert.deepEqual(await box(env, a, { ...me, ...more }), { status: 410, ok: false, error: "gone", why: "renewed" }, a);
+  for (const [a, more] of [["read", { since: 0 }], ["write", { seen: 2, by: by(), parts: { lists: "B" } }], ["delete", {}], ["create", { by: by(), parts: { lists: "B" } }]]) {
+    assert.deepEqual(await box(env, a, { ...me, ...more }), { status: 410, ok: false, error: "gone", why: "deleted" }, a);
   }
   assert.equal((await box(env, "read", { ...other, since: 0 })).parts.lists, "A");
+});
+
+test("a new code: the new place comes and the old one goes in the same moment, or neither", async () => {
+  const env = await makeEnv({ BOX_PER_MIN: "100" }), old = await place(), me = await place(), parts = { lists: "NEW", kept: "K" };
+  const left = () => count(env, "SELECT COUNT(*) AS c FROM boxes WHERE gone_at = 0");
+  await box(env, "create", { ...old, by: by(), parts: { lists: "A", surveys: "B" } });
+  // Refused, for whatever reason: the old one goes on
+  assert.equal((await box(env, "create", { ...me, by: by(), parts, old: { id: old.id, key: "x".repeat(43) } })).error, "bad_key");
+  for (const bad of [{}, "x", null, { id: old.id }, { ...me }]) assert.equal((await box(env, "create", { ...me, by: by(), parts, old: bad })).error, "bad_request", JSON.stringify(bad));
+  assert.deepEqual([await left(), (await box(env, "read", { ...old, since: 0 })).parts, (await box(env, "read", { ...me, since: 0 })).error], [1, { lists: "A", surveys: "B" }, "no_box"]);
+  assert.deepEqual(await box(env, "create", { ...me, by: by(), parts, old }), { status: 201, ok: true, rev: 1, size: 4 });
+  assert.deepEqual((await box(env, "read", { ...me, since: 0 })).parts, parts);
+  assert.equal(await count(env, "SELECT COUNT(*) AS c FROM box_parts"), 2, "nothing of the old one is left");
+  for (const [a, more] of [["read", { since: 0 }], ["write", { seen: 1, by: by(), parts: { lists: "B" } }]]) assert.deepEqual(await box(env, a, { ...old, ...more }), { status: 410, ok: false, error: "gone", why: "renewed" }, a);
+  // Another device that was about to do the same is told so, and makes no place
+  const late = await place();
+  assert.deepEqual(await box(env, "create", { ...late, by: by(), parts, old }), { status: 410, ok: false, error: "gone", why: "renewed" });
+  assert.equal((await box(env, "read", { ...late, since: 0 })).error, "no_box");
+  // One that is not there any more (nobody has used it for two years) does not matter
+  assert.equal((await box(env, "create", { ...late, by: by(), parts, old: await place() })).ok, true);
+  // Both at the same moment: one of them
+  const both = [await place(), await place()], got = await Promise.all(both.map(p => box(env, "create", { ...p, by: by(), parts, old: me })));
+  assert.deepEqual(got.map(r => r.ok ? "made" : r.error + " " + r.why).sort(), ["gone renewed", "made"]);
+  assert.equal(await left(), 2);
+  assert.deepEqual((await Promise.all(both.map(p => box(env, "read", { ...p, since: 0 })))).map(r => r.ok ? r.parts.lists : r.error).sort(), ["NEW", "no_box"]);
+  // It takes the room of the old one, also when there is no other room left
+  const full = await makeEnv({ BOX_ALL_MAX: "70000" }), a = await place(), b = await place();
+  await box(full, "create", { ...a, by: by(), parts: { lists: "x".repeat(60_000) } });
+  assert.equal((await box(full, "create", { ...b, by: by(), parts: { lists: "x".repeat(60_000) } })).error, "full");
+  assert.equal((await box(full, "create", { ...b, by: by(), parts: { lists: "x".repeat(60_000) }, old: a })).ok, true);
+  assert.equal(await count(full, "SELECT SUM(room) AS c FROM boxes"), 65_536);
 });
 
 test("after two years without use a place is deleted; reading counts as use, and is noted once a day", async () => {
   const env = await makeEnv(), used = await place(), left = await place(), gone = await place();
   for (const p of [used, left, gone]) await box(env, "create", { ...p, by: by(), parts: { lists: "A" } });
-  await box(env, "delete", { ...gone, why: "deleted" });
+  await box(env, "delete", gone);
   const at = () => env.DB.prepare("SELECT used_at AS c FROM boxes WHERE id = ?").bind(used.id).first("c"), t0 = await at();
   travel(DAY / 2);
   await box(env, "read", { ...used, since: 1 });
@@ -161,7 +191,7 @@ test("limits: size of one place, of all together, new places a minute", async ()
   assert.equal((await box(env, "write", { ...me, seen: 2, by: by(), parts: { kept: "x" } })).ok, true);
   assert.deepEqual(await box(env, "write", { ...two, seen: 1, by: by(), parts: { lists: x(33_000) } }), { status: 507, ok: false, error: "full" }, "what was set aside stays so");
   assert.equal((await box(env, "write", { ...me, seen: 3, by: by(), parts: { kept: x(60_000) } })).ok, true, "… and can always be used again");
-  await box(env, "delete", { ...me, why: "deleted" });
+  await box(env, "delete", me);
   assert.equal((await box(env, "write", { ...two, seen: 1, by: by(), parts: { lists: x(33_000) } })).ok, true);
   assert.equal((await box(env, "create", { ...(await place()), by: by(), parts: { lists: "A" } })).ok, true);
   assert.deepEqual(await box(env, "create", { ...(await place()), by: by(), parts: { lists: "A" } }), { status: 429, ok: false, error: "too_fast" });

@@ -189,9 +189,9 @@ const nameOf = (r, l) => (plain(l.name) === plain(r.name) ? r.name : l.name);
 function together(k, r, l, { known, moved }) {
   switch (k[0]) {
     case "h": {
-      const by = (l.kv || 0) > (r.kv || 0) ? l : r;                         // the key renewed last
-      const { kv, ...rest } = { ...r, ...l, key: by.key, n: Math.max(l.n || 0, r.n || 0), expires_at: Math.max(l.expires_at, r.expires_at) };
-      return by.kv ? { ...rest, kv: by.kv } : rest;
+      const by = (l.kv || 0) > (r.kv || 0) ? l : r;                         // the key renewed last, or about to be
+      const { kv, next, ...rest } = { ...r, ...l, key: by.key, n: Math.max(l.n || 0, r.n || 0), expires_at: Math.max(l.expires_at, r.expires_at) };
+      return { ...rest, ...(by.kv ? { kv: by.kv } : {}), ...(by.next ? { next: by.next } : {}) };
     }
     case "j": return { name: nameOf(r, l), created_at: Math.min(l.created_at, r.created_at) };
     case "w": return { subject: l.subject, name: weekNo(l.name) === weekNo(r.name) && bare(l.name) ? r.name : nameOf(r, l), at: Math.min(l.at, r.at), ...(l.auto && r.auto ? { auto: 1 } : {}) };

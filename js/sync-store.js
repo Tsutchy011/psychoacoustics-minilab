@@ -126,7 +126,7 @@ export function collect(storage, { base = null, now = Date.now() } = {}) {
   const ended = new Set(endedSessions(boxOf(storage)));
 
   for (const s of sessions) {
-    items["h:" + s.sid] = { key: s.key, ...(s.kv ? { kv: s.kv } : {}), exp: s.exp, title: s.title || "", created_at: s.created_at || 0, expires_at: s.expires_at, n: s.n || 0, ...(s.pack ? { pack: s.pack } : {}), ...(s.closed ? { closed: 1 } : {}) };
+    items["h:" + s.sid] = { key: s.key, ...(s.kv ? { kv: s.kv } : {}), ...(s.next ? { next: s.next } : {}), exp: s.exp, title: s.title || "", created_at: s.created_at || 0, expires_at: s.expires_at, n: s.n || 0, ...(s.pack ? { pack: s.pack } : {}), ...(s.closed ? { closed: 1 } : {}) };
   }
   for (const s of lib.subjects) {
     if (s.id === UNFILED) continue;

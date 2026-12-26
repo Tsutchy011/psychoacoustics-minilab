@@ -10,6 +10,7 @@ import { DRAFT_KEY, addTopic, arrange, change, copyRow, fileSlot, fillTopics, ha
 import { PANEL_KEY, NOTE_KEY, collect } from "../../js/sync-store.js";
 import { hashOf, tidy } from "../../js/sync-merge.js";
 import { teacherSync } from "../../js/sync.js";
+import { placeOf } from "../../js/teacher-code.js";
 
 const DAY = 86_400_000, START = Date.UTC(2026, 11, 26, 3, 0);
 export const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -23,10 +24,10 @@ export function memoryServer(now) {
   const put = (b, by, parts) => { b.rev++; b.last = [by, ...b.last].slice(0, 10); for (const [n, data] of Object.entries(parts)) b.parts.set(n, { rev: b.rev, data }); };
   let born = 0;
   const act = {
-    create(q) { if (places.has(q.id)) { of(q); throw err("exists"); } const b = { rev: 0, last: [], born: now() + (++born), parts: new Map() }; put(b, q.by, q.parts); places.set(q.id, b); return { rev: 1, born: b.born, now: now() }; },
+    create(q) { if (places.has(q.id)) { of(q); throw err("exists"); } if (q.old && places.has(q.old.id)) { const o = of(q.old); o.why = "renewed"; o.parts.clear(); } const b = { rev: 0, last: [], born: now() + (++born), parts: new Map() }; put(b, q.by, q.parts); places.set(q.id, b); return { rev: 1, born: b.born, now: now() }; },
     read(q) { return news(of(q), q.since); },
     write(q) { const b = of(q); if (b.rev !== q.seen) throw err("changed", news(b, q.seen)); put(b, q.by, q.parts); return { rev: b.rev, now: now() }; },
-    delete(q) { const b = of(q); b.why = q.why; b.parts.clear(); return {}; },
+    delete(q) { const b = of(q); b.why = "deleted"; b.parts.clear(); return {}; },
   };
   return {
     places, keys, asked: 0, sent: 0,
@@ -45,7 +46,7 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
   const realNow = Date.now;
   const tick = (ms = 1000) => (time += ms);
   const tok = p => p + (++serial).toString(36);
-  const server = memoryServer(() => time), bad = [], stat = { rounds: 0, sent: 0, twice: 0, lost: 0, acts: 0 };
+  const server = memoryServer(() => time), bad = [], stat = { rounds: 0, sent: 0, twice: 0, lost: 0, acts: 0, renewed: 0, cut: 0 };
   let net = 0, busy = false;                              // net: how often the network fails
   const say = (...a) => { if (trace) trace(...a); };
 
@@ -68,12 +69,9 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
       server: {
         box: async (a, q) => {
           if (busy === false && between) { const f = between; between = null; busy = true; await f(); busy = false; use(d); }
-          if (chance(net)) throw err("network");
-          const r = server.box(a, q);
-          if (chance(net)) throw err("timeout");
-          return r;
+          return wire(() => server.box(a, q));
         },
-        rekey: async (...a) => { if (chance(net)) throw err("network"); const r = server.rekey(...a); if (chance(net)) throw err("timeout"); return r; },
+        rekey: (...a) => wire(() => server.rekey(...a)),
       },
       words: () => ({ device: d.name, version: s => `${String(s).replace(/（D\d の版）$/, "").slice(0, 60)}（${d.name} の版）` }),
       after: x => { stat.twice += x.twice.length; for (const [a, b] of Object.entries(x.moved)) say("   moved", a, b); },
@@ -81,8 +79,18 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
     return d;
   });
   let between = null, code = "", at = devs[0];           // at: the device in use
+  let shut = null;                                        // { n, there, now }: the tab is closed at its n-th request from now, before or after that has got there
+  async function wire(fn) {
+    if (chance(net)) throw err("network");
+    const end = shut && !shut.n-- ? shut : null;
+    if (end && !end.there) return end.now();
+    const r = fn();
+    if (end) return end.now();
+    if (chance(net)) throw err("timeout");
+    return r;
+  }
   const early = new Set(), seen = new Set();             // handed out on a device whose clock is ahead (its list drops them too early); known to the server
-  if (trace) globalThis.__devs = devs;
+  if (trace) Object.assign(globalThis, { __devs: devs, __server: server });
   const use = d => { globalThis.localStorage = d.st; at = d; return d; };
   const slotOf = () => JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
   const readAll = () => ({ ws: readWs(), lib: readLibrary().lib, sessions: mySessions(), kept: readKept(), draft: slotOf() });
@@ -99,6 +107,7 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
     return sid;
   };
   const cut = f => { drop(f); };
+  const refused = s => server.keys.has(s.sid) && server.keys.get(s.sid) !== s.key;        // it has got another key elsewhere
   const acts = {
     subject() { const r = change(({ lib }) => addSubject(lib, pick(["音響学", "音響学２", "聴覚心理学", "言語聴覚", "Acoustics", "ACOUSTICS"]) + pick(["", "", " B"]))); return r.ok; },
     renameSubject() { const { lib } = readLibrary(), s = pick(lib.subjects); return !!s && change(x => renameSubject(x.lib, s.id, pick(["音響学", "聴覚心理学", "科目 1", "音響学２"]))).ok; },
@@ -139,10 +148,10 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
       keepHandout({ sid, exp: "pack", title: p.title, lang: "ja", days: 30, at: Date.now(), pack: { steps, riape: { mode: "none", includeSurvey: "summary" } } });
       return change(d => { handedOut(d, sid, { from: "p:" + p.id }); }).ok;
     },
-    fix() { const s = pick(mySessions().filter(x => x.exp === "survey")); if (!s) return false; updateSession(s.sid, { title: pick(["直した題", "別の題"]) }); return true; },
-    close() { const s = pick(mySessions()); if (!s) return false; if (chance(0.5)) ends.set(s.sid, ends.get(s.sid) + DAY); updateSession(s.sid, { closed: 1, expires_at: ends.get(s.sid) }); return true; },
+    fix() { const s = pick(mySessions().filter(x => x.exp === "survey")); if (!s || refused(s)) return false; updateSession(s.sid, { title: pick(["直した題", "別の題"]) }); return true; },
+    close() { const s = pick(mySessions()); if (!s || refused(s)) return false; if (chance(0.5)) ends.set(s.sid, ends.get(s.sid) + DAY); updateSession(s.sid, { closed: 1, expires_at: ends.get(s.sid) }); return true; },
     answers() { const s = pick(mySessions()); if (!s) return false; updateSession(s.sid, { n: (s.n || 0) + 1 }); return true; },
-    endHandout() { const s = pick(mySessions()); if (!s) return false; for (const x of [localStorage.getItem(PANEL_KEY + s.sid), localStorage.getItem(NOTE_KEY + s.sid)]) if (x) drop(x); server.keys.delete(s.sid); forgetSession(s.sid); localStorage.removeItem(PANEL_KEY + s.sid); localStorage.removeItem(NOTE_KEY + s.sid); return true; },
+    endHandout() { const s = pick(mySessions()); if (!s || refused(s)) return false; for (const x of [localStorage.getItem(PANEL_KEY + s.sid), localStorage.getItem(NOTE_KEY + s.sid)]) if (x) drop(x); server.keys.delete(s.sid); forgetSession(s.sid); localStorage.removeItem(PANEL_KEY + s.sid); localStorage.removeItem(NOTE_KEY + s.sid); return true; },
     // plans
     plan() { return change(d => { const e = pick([...d.lib.surveys, null]), x = newTok("plan"); return !!putPlan(d.ws, { kind: "pack", exp: "pack", title: "パック", place: spot(d), set: { lang: "ja", days: 30, note: wrap(x), steps: [{ src: "exp", exp: "srm", title: "" }, ...(e ? [{ src: "survey", exp: "survey", title: "", fid: e.id, form: e.form }] : [])] } }); }).ok; },
     replan() { const p = pick(readWs().plans); return !!p && change(d => !!putPlan(d.ws, { id: p.id, title: p.title, set: { ...p.set, note: p.set.note + wrap(newTok("plan")) } })).ok; },
@@ -172,34 +181,71 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
   function leaveSlot(s) { if (JSON.stringify(s.form) !== s.base) { const r = change(d => keepSurvey(d, { id: s.savedId, form: s.form })); if (!r.ok) cut(s.form); } }
   /** The browser loses everything (then the teacher types the code in again), or, which should not happen, one store. What
    *  was not sent yet is gone. */
-  function forget(d) {
+  async function forget(d) {
     const all = chance(0.5), keys = Array.from({ length: d.st.length }, (_, i) => d.st.key(i)).filter(k => (all ? true : !k.startsWith("pc.teacher.")));
     const lose = all ? keys : keys.length ? [pick(keys)] : [];
     stat.lost++;
-    const sentAll = d.dirty === false;
+    const sids = mySessions().map(s => s.sid), own = codeIn(d), sentAll = d.dirty === false && !!own && own.code === code && !own.old;     // (to a place that is there, and known to be)
     // (Without what the editor holds, its survey is as it was saved last: as if the changes had been thrown away)
     for (const k of lose) { if (!sentAll || k === DRAFT_KEY) { drop(d.st.getItem(k)); lostKeys(d); } d.st.removeItem(k); }
-    if (all) d.linked = false;
+    if (all) {
+      // Lost with it: a new code that the teacher has not seen (then they get another one), or whose place was not made (then the one before goes on)
+      if (d.linked && (d.fresh || d.was)) { const there = server.places.has((await placeOf(own.code)).id); if (d.fresh && there) { code = ""; for (const x of sids) shutOut.add(x); } if (!d.fresh && !there) code = d.was; }
+      Object.assign(d, { linked: false, fresh: false, was: "" });
+    }
     say(d.name, "forgets", all ? "everything" : lose.join());
     return !all;
   }
-  const lostSids = new Set();
+  const lostSids = new Set(), shutOut = new Set();                       // shutOut: their new keys were with a code that nobody has seen
   function lostKeys() { for (const s of mySessions()) lostSids.add(s.sid); }
 
   async function link(d) {
     use(d);
+    const typed = code;
     try {
       let sent = true;
       if (!code) code = await d.sync.issue(); else sent = await d.sync.link(code);
       d.linked = true;
       d.dirty = !sent;
-    } catch (e) { if (!["network", "timeout"].includes(e.code)) bad.push(`${d.name} link: ${e.code || e.stack} ${(e.keys || []).slice(0, 5)}`); }
+    } catch (e) { if (!["network", "timeout"].includes(e.code) && !(e.code === "no_box" && devs.some(x => x.was && !x.fresh)) && !(e.code === "gone" && (typed !== code || devs.some(x => x.fresh)))) bad.push(`${d.name} link: ${e.code || e.stack} ${(e.keys || []).slice(0, 5)}`); }
+  }
+  const codeIn = d => JSON.parse(d.st.getItem("pc.teacher.code") || "null");
+  /** The code is made anew. The tab may be closed in the middle of it (fresh: the teacher has not seen the new code then); the next
+   *  page on that device goes on with the code it finds. was: the code before, as long as the new place may not be there. */
+  async function renew(d) {
+    use(d);
+    if (!d.linked) return;
+    const was = codeIn(d).code;
+    stat.renewed++;
+    let closed = false;
+    const end = new Promise(r => { if (chance(0.5)) shut = { n: Math.floor(R() * 8), there: chance(0.5), now: () => { closed = true; r(); return new Promise(() => {}); } }; });
+    try { await Promise.race([d.sync.renew(), end]); if (!closed) { d.dirty = false; use(d); for (const s of mySessions()) seen.add(s.sid); } } catch (e) {
+      if (!["network", "timeout", "gone"].includes(e.code)) bad.push(`${d.name} renew: ${e.code || e.stack}`);
+    }
+    shut = null;
+    use(d);
+    const own = codeIn(d);
+    if (!own) { Object.assign(d, { linked: false, fresh: false, was: "" }); return; }               // (somebody else had made it anew)
+    if (closed) { stat.cut++; d.dirty = true; }
+    if (own.code === was) return;
+    Object.assign(d, { fresh: closed, was: own.old ? d.was || was : "" });
+    if (!closed) { code = own.code; if (own.old) d.dirty = true; }
   }
   async function sync(d, read = true) {
     if (!d.linked) return link(d);
     use(d);
     stat.rounds++;
-    try { await d.sync.round({ read }); d.dirty = false; use(d); for (const s of mySessions()) seen.add(s.sid); } catch (e) { if (!["network", "timeout"].includes(e.code)) bad.push(`${d.name} round: ${e.code || e.stack} ${(e.keys || []).slice(0, 5)}`); }
+    try {
+      await d.sync.round({ read });
+      if (d.fresh) code = codeIn(d).code;                                                         // the page shows it
+      Object.assign(d, { dirty: false, fresh: false, was: "" });
+      use(d);
+      for (const s of mySessions()) seen.add(s.sid);
+      if (d.sync.due()) { await d.sync.catchUp(); await d.sync.round({ read: false }); }          // (as js/sync-runner.js does)
+    } catch (e) {
+      if (e.code === "gone" && e.why === "renewed") Object.assign(d, { linked: false, fresh: false, was: "" });     // its list stays, and it takes the new code next
+      else if (!["network", "timeout"].includes(e.code)) bad.push(`${d.name} round: ${e.code || e.stack} ${(e.keys || []).slice(0, 5)}`);
+    }
     use(d);
   }
 
@@ -214,7 +260,8 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
       const d = use(pick(devs));
       tick(1000 + Math.floor(R() * 60_000));
       const x = R();
-      if (x < 0.68) { const a = pick(names); const did = acts[a](); if (did) { stat.acts++; d.dirty = true; } say(i, d.name, a, did ? "" : "-"); } else if (x < 0.70) { if (forget(d)) await sync(d); }
+      if (x < 0.68) { const a = pick(names); const did = acts[a](); if (did) { stat.acts++; d.dirty = true; } say(i, d.name, a, did ? "" : "-"); } else if (x < 0.70) { if (await forget(d)) await sync(d); }
+      else if (x < 0.715) { net = chance(0.3) ? 0.25 : 0; say(i, d.name, "renew"); await renew(d); net = 0; }
       else if (x < 0.76) { net = 0.35; say(i, d.name, "sync, bad network"); await sync(d, chance(0.5)); net = 0; } else if (x < 0.82) {
         // somebody else changes things and syncs while this round is under way
         const e = pick(devs);
@@ -248,7 +295,7 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
     const text = JSON.stringify(a.items), alive = new Set(tokensIn(text));
     for (const [x, { what, sid }] of made) if (!alive.has(x) && !gone.has(x) && !(sid && (over(sid) || !server.keys.has(sid) || lostSids.has(sid) || (early.has(sid) && !seen.has(sid))))) bad.push(`lost: ${what} ${x}${sid && " of " + sid}`);
     if (/geheim/.test(text)) bad.push("words of students in what is shared");
-    for (const [sid, key] of server.keys) { const s = use(devs[0]) && findSession(sid); if (s ? s.key !== key : !over(sid) && !lostSids.has(sid) && (seen.has(sid) || !early.has(sid))) bad.push(`handout ${sid}: ${s ? "another key" : "not in the list"}`); }
+    for (const [sid, key] of server.keys) { if (shutOut.has(sid)) continue; const s = use(devs[0]) && findSession(sid); if (s ? s.key !== key || s.next : !over(sid) && !lostSids.has(sid) && (seen.has(sid) || !early.has(sid))) bad.push(`handout ${sid}: ${s ? "another key" : "not in the list"}`); }
     for (const [k, v] of Object.entries(a.items)) if (k.startsWith("p:") && v.topic && !(("w:" + v.topic) in a.items)) bad.push(`${k} is in a week that is not there`);
   }
   return { bad, stat, devs, server };

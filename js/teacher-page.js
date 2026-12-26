@@ -3,6 +3,7 @@
 
 import { DEMO, HOME, findSession } from "./api.js";
 import { OVER_KEY, changedHands, isShared, sharedIsOver, sharedNote } from "./device.js";
+import { t } from "./i18n.js";
 import { $, el, store } from "./util.js";
 
 let page = null;
@@ -16,13 +17,17 @@ export function syncing() {
 /** What this browser has is brought up to date, where a teacher code is in use: for something that is not here, but may be on
  *  another device. */
 export async function upToDate() { const m = await syncing(); if (m) await m.syncNow(); }
-/** The server does not take the key of a handout any more. Another device of the teacher may have made it anew (with the
- *  teacher code). → the key as it is now; "": there is no other one, the handout is gone */
+/** The server does not take the key of a handout any more: another device of the teacher has made it anew (with the teacher
+ *  code). → the key as it is now, or the one that was about to come (js/sessions.js next); "": not known here. The handout is
+ *  still there then, and stays in the list: with the new teacher code it opens again (t("share.renewed") says so). */
 export async function keyNow(sid, key) {
-  const now = () => { const s = findSession(sid); return s && s.key !== key ? s.key : ""; };
+  const now = () => { const s = findSession(sid); return s && s.key !== key && s.next !== key ? s.key : ""; };
   if (!now()) await upToDate();
-  return now();
+  const s = findSession(sid);
+  return now() || (s && s.key === key && s.next) || "";
 }
+/** The way to go on after that. */
+export const toCode = () => el("a", { href: "teacher.html", "data-testid": "key-renewed" }, t("share.renewed.go"));
 /** A request with the key of a handout, ask(key); once more when there is a newer key. */
 export async function withKey(sid, ask) {
   const { key } = findSession(sid) || {};

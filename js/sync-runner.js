@@ -63,8 +63,8 @@ export function syncRunner({ sync, alone = fn => fn(), tell = () => {}, hidden =
     try {
       await alone(async () => {
         if (!on() || !(await sync.round({ read: wanted }))) return;
-        // The code was made anew, and something of that is still to be done
-        if ((sync.mine() || {}).renew) { await sync.catchUp(); await sync.round({ read: false }); }
+        // The code was made anew, here or on another device, and something of that is still to be done
+        if (sync.due()) { await sync.catchUp(); await sync.round({ read: false }); }
       });
       if (wanted) ask = false;
       worked();
@@ -113,7 +113,7 @@ export function syncRunner({ sync, alone = fn => fn(), tell = () => {}, hidden =
       unplan();
       let ok = false;
       const job = (async () => alone(fn))();
-      running = job.then(() => { ok = true; }, () => {}).then(() => { running = null; if (ok) worked(); say(); return ok; });
+      running = job.then(() => { ok = true; }, () => {}).then(() => { running = null; if (ok) worked(); if (ok && sync.due()) ask = more = true; say(); return ok; });
       say();
       try { return await job; } finally { await running; if (more) go(); }
     },

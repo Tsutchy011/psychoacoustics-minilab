@@ -21,6 +21,7 @@ beforeEach(() => {
       this.at = Date.now();
       return true;
     },
+    due() { return !!this.code && !!this.code.renew; },
     async catchUp() { rounds.push(["catch up", (Date.now() - T0) / 1000]); delete this.code.renew; runner.changed(LIST); },
   };
   runner = syncRunner({ sync, tell: s => told.push(s), hidden: () => !looked });
@@ -177,7 +178,7 @@ test("the place is gone, or there is no code: nothing runs", async () => {
 });
 
 test("after the code was made anew, what is left of that is done with the next round, and the new keys are sent", async () => {
-  sync.code = { code: "y", renew: { old: null, left: [] } };
+  sync.code = { code: "y", renew: { old: { id: "i", key: "k" } } };
   await runner.open();
   assert.deepEqual(since().map(x => x[0]), ["read", "catch up", "send"]);
   assert.equal(runner.state().sent, true);

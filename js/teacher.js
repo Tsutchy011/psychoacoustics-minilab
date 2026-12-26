@@ -106,12 +106,11 @@ function newCard() {
   const go = el("button", { class: "btn primary wide", type: "button", disabled: !!F.busy, "data-testid": "tc-issue" }, w(F.busy === "issue" ? "new.busy" : "new.go"));
   go.addEventListener("click", async () => {
     F.busy = "issue"; draw();
-    store.set(UNNOTED_KEY, 1);
+    store.set(UNNOTED_KEY, "new");
     try {
       await act(s => s.issue());
       store.del(GONE_KEY);
       M.see = true;
-      M.again = false;
       F.busy = ""; draw({ top: true });
     } catch (e) {
       store.del(UNNOTED_KEY);
@@ -175,7 +174,7 @@ async function open() {
 
 // ---------------------------------------------------------------- the code
 
-const M = { see: false, noted: false, again: false };                    // the code that has just been made
+const M = { see: false, noted: false };                                  // the code that has just been made
 const U = { see: false };                                                // the code in use
 
 /** The code in a field that a password manager can read; hidden as one while see is false. */
@@ -202,7 +201,7 @@ function madeCard(code) {
     try { navigator.credentials.store(new window.PasswordCredential({ id: plain(w("user")), name: plain(w("user")), password: showCode(code) })).catch(() => {}); } catch { /* the other two ways are there */ }
   } }, userField(), box, el("button", { class: "btn tint wide", type: "submit", "data-testid": "tc-save" }, w("made.save")));
   return el("section", { class: "card", "aria-labelledby": "madeH", "data-testid": "tc-made" },
-    el("h2", { id: "madeH", tabindex: "-1" }, w(M.again ? "made.again" : "made.title")),
+    el("h2", { id: "madeH", tabindex: "-1" }, w(store.get(UNNOTED_KEY) === "again" ? "made.again" : "made.title")),
     save,
     el("div", { class: "tc-pair" }, copyButton(code), el("button", { class: "btn soft", type: "button", "data-testid": "tc-file", onclick: () => saveFile(code) }, w("made.file"))),
     M.see ? null : seeButton(false, () => { M.see = true; draw(); }),
@@ -213,7 +212,7 @@ function madeCard(code) {
     el("button", { class: "btn primary wide", type: "button", "data-testid": "tc-go", onclick: () => {
       if (!M.noted) { note.textContent = w("made.notedFirst"); $("[data-testid=tc-noted]").focus(); return; }
       store.del(UNNOTED_KEY);
-      Object.assign(M, { see: false, noted: false, again: false });
+      Object.assign(M, { see: false, noted: false });
       draw({ top: true });
     } }, w("made.go")),
     el("p", { class: "hint" }, w("made.hint")),
@@ -307,9 +306,10 @@ function askRenew() {
     title: w("renew.title"), lead: w("renew.text"), testid: "tc-renew-ask",
     fields: [el("ul", { class: "tc-points" }, [1, 2, 3].map(i => el("li", {}, w("renew." + i)))), note()],
     acts: [{ label: w("cancel"), kind: "quiet" }, { label: w("renew.yes"), kind: "primary", testid: "tc-renew-yes", run: () => during(s.node, w("renew.busy"), async () => {
-      await act(x => x.renew());
-      store.set(UNNOTED_KEY, 1);
-      Object.assign(M, { see: true, noted: false, again: true });
+      // (The mark goes with the code: should this tab be closed in the middle, the next page says that there is another code to be kept)
+      const was = store.get(UNNOTED_KEY), mark = v => (v ? store.set(UNNOTED_KEY, v) : store.del(UNNOTED_KEY));
+      try { await act(x => x.renew(() => mark("again"))); } catch (e) { mark(was); throw e; }
+      Object.assign(M, { see: true, noted: false });
       U.see = false;
       afterwards(s);
     }) }],

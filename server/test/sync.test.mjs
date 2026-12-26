@@ -29,7 +29,7 @@ test("random histories on two to four devices: they end up with the same, and no
     assert.deepEqual(bad, [], `seed ${seed}: node server/test/sync-histories.mjs has the tools to look into it`);
     for (const [k, v] of Object.entries(stat)) sum[k] = (sum[k] || 0) + v;
   }
-  for (const k of ["rounds", "sent", "twice", "lost", "acts"]) assert.ok(sum[k] > 0, k);
+  for (const k of ["rounds", "sent", "twice", "lost", "acts", "renewed", "cut"]) assert.ok(sum[k] > 0, k);
 });
 
 // ---------------------------------------------------------------- the real server
@@ -299,7 +299,7 @@ test("the code is made anew: the old one stops, the management keys are new, and
   await phone.sync.round();
   const next = await mac.sync.renew();
   assert.notEqual(next, c);
-  assert.deepEqual([mac.sync.mine().code, mac.sync.mine().renew], [next, undefined]);
+  assert.deepEqual([mac.sync.mine().code, mac.sync.due()], [next, false]);
   assert.deepEqual(mySessions(boxOf(mac.st), time).map(s => s.kv), [1, 1], "numbered, so that the newer key counts wherever the two meet");
   assert.ok(row(mac.st, "まだ送っていない"), "what the other device had sent is in the new place");
   for (const { sid, key } of list) assert.deepEqual([await opens(sid, key), await opens(sid, keyOn(mac.st, sid))], ["bad_key", "no error"], "the old management link stops, the new one shows the answers");
@@ -315,29 +315,46 @@ test("the code is made anew: the old one stops, the management keys are new, and
   assert.deepEqual(items(phone.st), items(mac.st));
 });
 
-test("the code is made anew with a bad connection: the old one goes on, or the rest is done later", async () => {
-  const mac = device("Mac", memoryStorage()), list = await withHandouts(mac.st), c = await mac.sync.issue();
-  wire = async (path, go) => { if (path.endsWith("/create")) throw new TypeError("Failed to fetch"); return go(); };
+test("the code is made anew with a bad connection: nothing changes, or the rest is done later", async () => {
+  const mac = device("Mac", memoryStorage()), list = await withHandouts(mac.st), c = await mac.sync.issue(), was = items(mac.st);
+  // No connection at all
+  wire = async () => { throw new TypeError("Failed to fetch"); };
   assert.equal(await code(mac.sync.renew()), "network");
   wire = null;
-  assert.equal(mac.sync.mine().code, c);
+  assert.deepEqual([mac.sync.mine().code, items(mac.st)], [c, was]);
   await mac.sync.round();
-  // The new place is there, but the old one could not be deleted, nor the keys changed
-  wire = async (path, go) => { if (path.endsWith("/delete") || path.endsWith("/rekey")) throw new TypeError("Failed to fetch"); return go(); };
+  // It breaks when the new place is to be made, before or after the request got there: nobody knows. The new code stays, and
+  // the next round finds out. Until then the old one works, or is gone already
+  let last = c;
+  for (const arrives of [false, true]) {
+    wire = async (path, go) => { if (path.endsWith("/create")) { if (arrives) await go(); wire = async () => { throw new TypeError("Failed to fetch"); }; throw new TypeError("Failed to fetch"); } return go(); };
+    const next = await mac.sync.renew();
+    wire = null;
+    assert.deepEqual([mac.sync.mine().code, !!mac.sync.mine().old, mac.sync.due()], [next, true, true]);
+    assert.equal(await code(device("someone").sync.look(last)), arrives ? "gone" : "no error");
+    await mac.sync.round(); await mac.sync.catchUp(); await mac.sync.round({ read: false });
+    assert.deepEqual([mac.sync.mine().old, mac.sync.due(), await code(device("someone").sync.look(last))], [undefined, false, "gone"]);
+    last = next;
+  }
+  assert.deepEqual(mySessions(boxOf(mac.st), time).map(s => s.kv), [2, 2]);
+  for (const s of list) s.key = keyOn(mac.st, s.sid);
+  // The new place is there, but the keys could not be changed
+  wire = async (path, go) => { if (path.endsWith("/rekey")) throw new TypeError("Failed to fetch"); return go(); };
   const next = await mac.sync.renew();
   wire = null;
-  assert.equal(mac.sync.mine().renew.left.length, 2);
-  assert.equal(await opens(list[0].sid, list[0].key), "no error");
+  assert.equal(mac.sync.mine().old, undefined);
+  assert.ok(mac.sync.due());
+  for (const { sid, key } of list) assert.deepEqual([keyOn(mac.st, sid), await opens(sid, key)], [key, "no error"], "the key of before counts until the server has the new one");
   // Later: the reply to one of the new keys gets lost, and it is asked again
   let lost = 0;
   wire = async (path, go) => { const r = await go(); if (path.endsWith("/rekey") && !lost++) throw new TypeError("Failed to fetch"); return r; };
   assert.equal(await code(mac.sync.catchUp()), "network");
   await mac.sync.catchUp();
   wire = null;
-  assert.equal(mac.sync.mine().renew, undefined);
+  assert.equal(mac.sync.due(), false);
   await mac.sync.round();
   for (const { sid, key } of list) assert.deepEqual([await opens(sid, key), await opens(sid, keyOn(mac.st, sid))], ["bad_key", "no error"]);
-  assert.equal(await code(device("someone").sync.look(c)), "gone");
+  assert.equal(await code(device("someone").sync.look(last)), "gone");
   // A device that takes part later gets the new keys
   const phone = device("iPhone");
   await phone.sync.link(next);
@@ -360,6 +377,51 @@ test("the tab is closed while the code is made anew: the next page goes on where
   await next.sync.round();
   assert.equal(await code(device("someone").sync.look(c)), "gone");
   for (const { sid, key } of list) assert.deepEqual([await opens(sid, key), await opens(sid, keyOn(st, sid))], ["bad_key", "no error"]);
+});
+
+test("the tab is closed once the new place is there: whichever device opens it next with the new code can go on, and does the rest", async () => {
+  // reached: how many of the handouts have got their new keys on the server before; heard: has this browser heard of the last one?
+  for (const [reached, heard] of [[0, true], [1, true], [1, false], [2, false]]) {
+    const mac = device("Mac", memoryStorage()), list = await withHandouts(mac.st), c = await mac.sync.issue();
+    let n = 0, stop = null, marked = "";
+    const never = new Promise(() => {}), closed = new Promise(r => { stop = r; }), end = () => { stop(); return never; };
+    device("Mac", mac.st, { server: { box: api.box, rekey: async (...a) => {
+      if (n === reached) return end();
+      const r = await api.rekey(...a);
+      return ++n === reached && !heard ? end() : r;
+    } } }).sync.renew(() => { marked = JSON.parse(mac.st.getItem("pc.teacher.code")).code; });
+    await closed;
+    const next = device("Mac", mac.st).sync.mine().code, what = `${reached} on the server, ${heard ? "all" : "one not"} heard of`;
+    assert.notEqual(next, c);
+    assert.equal(marked, next, "the page hears of the new code when it is stored: the teacher has to keep it");
+    // The phone. It has only what is in the new place
+    const phone = device("iPhone");
+    await phone.sync.link(next);
+    assert.equal(phone.sync.due(), true, what);
+    await phone.sync.catchUp();
+    await phone.sync.round({ read: false });
+    assert.equal(phone.sync.due(), false);
+    for (const { sid, key } of list) assert.deepEqual([await opens(sid, key), await opens(sid, keyOn(phone.st, sid))], ["bad_key", "no error"], what);
+    // The first browser again: the same keys, and the old place goes
+    const again = device("Mac", mac.st);
+    await again.sync.round(); await again.sync.catchUp(); await again.sync.round({ read: false });
+    await phone.sync.round();
+    assert.equal(await code(device("someone").sync.look(c)), "gone");
+    assert.deepEqual([items(phone.st), again.sync.due(), phone.sync.due()], [items(mac.st), false, false], what);
+    for (const { sid } of list) assert.equal(await opens(sid, keyOn(mac.st, sid)), "no error", what);
+    assert.deepEqual(mySessions(boxOf(mac.st), time).map(s => [s.kv, s.next]), [[1, undefined], [1, undefined]]);
+  }
+});
+
+test("the code could not be made anew: the old one goes on, and no key that was never used stays in the list", async () => {
+  const mac = device("Mac", memoryStorage()), list = await withHandouts(mac.st), c = await mac.sync.issue(), was = items(mac.st);
+  let told = 0;
+  env.BOX_PER_MIN = "1";
+  assert.equal(await code(mac.sync.renew(() => { told++; })), "too_fast");
+  delete env.BOX_PER_MIN;
+  assert.deepEqual([mac.sync.mine().code, mac.sync.due(), items(mac.st), told], [c, false, was, 1]);
+  await mac.sync.round();
+  for (const { sid, key } of list) assert.equal(await opens(sid, key), "no error");
 });
 
 test("the code is made anew twice, the first time without finishing: neither of the old ones is left", async () => {

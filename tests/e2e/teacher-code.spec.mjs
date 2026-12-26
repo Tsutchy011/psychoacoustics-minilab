@@ -238,6 +238,56 @@ test("a new code instead of one that somebody else has seen: the old one and the
   expect(mac.url()).toContain("#open=" + ex.sid);
 });
 
+test("the tab is closed while the code is made anew: the next page shows the new code, to be kept, and every device can go on with it", async ({ device }) => {
+  const mac = await device(), phone = await device(IPHONE);
+  await mac.goto("./");
+  const ex = await handOut(mac, { exp: "survey", form: FORM("第10回 質問"), config: { title: "第10回", lang: "ja", link: { mode: "none" } } });
+  await has(mac, { "pc.sessions": [mine(ex, "第10回")] });
+  const code = await issue(mac), context = mac.context();
+  let page = mac;
+  // The new place is made, but the page does not hear of it any more; or the request does not even get out
+  for (const arrives of [true, false]) {
+    const before = (await stored(page, "pc.teacher.code")).code;
+    let there;
+    const closed = new Promise(r => { there = r; });
+    await context.route("**/v1/box/create", async route => { if (arrives) await route.fetch(); there(); });
+    await page.goto("teacher.html");
+    await id(page, "tc-renew").click();
+    await id(page, "tc-renew-yes").click();
+    await closed;
+    const next = await context.newPage();
+    await page.close();
+    await context.unroute("**/v1/box/create");
+    await next.goto("./");
+    await says(id(next, "tc-page"), "教員コードを控える");
+    await id(next, "tc-page").click();
+    await says(id(next, "tc-made"), "教員コードを作り直しました");
+    await id(next, "tc-show").click();
+    const now = await id(next, "tc-code").inputValue();
+    expect(now.replace(/-/g, "") === before).toBe(false);
+    expect(now).not.toBe(code);
+    await sent(next);
+    await id(next, "tc-noted").check();
+    await id(next, "tc-go").click();
+    await expect(id(next, "tc-counts")).toBeVisible();
+    if (arrives) await useCode(phone, now); else {
+      await comeBack(phone);
+      await id(phone, "tc-gone-go").click();
+      await id(phone, "tc-in").fill(now);
+      await id(phone, "tc-own").check();
+      await id(phone, "tc-open").click();
+      await id(phone, "tc-join-go").click();
+    }
+    await expect(rows(phone)).toHaveCount(1);
+    // The server takes the key that each of them has
+    const count = page => page.evaluate(sid => import("/js/api.js").then(m => m.api.results(sid, m.findSession(sid).key, 0)).then(r => r.devices, e => e.code), ex.sid);
+    expect([await count(phone), await count(next)]).toEqual([0, 0]);
+    expect((await stored(phone, "pc.sessions"))[0].key === (await stored(next, "pc.sessions"))[0].key).toBe(true);
+    expect((await stored(next, "pc.sessions"))[0]).not.toHaveProperty("next");
+    page = next;
+  }
+});
+
 test("ended on one device, with its list or without it; deleted from the server: the others are told and keep what they have", async ({ device }) => {
   const mac = await device(), phone = await device(IPHONE);
   await has(mac, { "pc.survey.library": library("第3回 質問") });
