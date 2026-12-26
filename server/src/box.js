@@ -1,7 +1,7 @@
 // 教員コード: a place where a teacher's list is kept, so that their other computers and phones show the same (js/sync.js).
-//   POST /v1/box/create { id, key, by, parts }        → { rev: 1, size }
-//   POST /v1/box/read   { id, key, since }            → { rev, by, from, size, parts }    the parts written after `since`
-//   POST /v1/box/write  { id, key, seen, by, parts }  → { rev, size }, or 409 "changed" with what read gives for `seen`:
+//   POST /v1/box/create { id, key, by, parts }        → { rev: 1, size, born, now }
+//   POST /v1/box/read   { id, key, since }            → { rev, by, from, size, born, now, parts }   the parts written after `since`
+//   POST /v1/box/write  { id, key, seen, by, parts }  → { rev, size, now }, or 409 "changed" with what read gives for `seen`:
 //                                                       somebody else has written meanwhile (nothing was stored)
 //   POST /v1/box/delete { id, key, why }              → {}: the content goes; the other devices are told so (410 "gone", why)
 // The code itself never comes here. The browser makes three things from it (js/teacher-code.js): the name of the place (id),
@@ -10,6 +10,7 @@
 //   parts  { <name>: "<encrypted text>" }: whole parts, each replaced at once (what they are for is up to the page)
 //   rev    goes up by one with every write       by  a random name that the page gives to a write. The last ones are sent back,
 //          the newest first: a page whose reply got lost finds out that its write had arrived
+//   born   when the place was made (one that was made anew counts from 1 again)      now   the time here
 // Each write is one transaction: all its parts or none.
 
 import { BAD, DAY_MS, KEY_RE, fail, limitOf, ok, readBody, sameText, sha256hex } from "./http.js";
@@ -37,7 +38,7 @@ const ACTIONS = { create, read, write, delete: remove };
 // ---------------------------------------------------------------- helpers
 
 async function load(env, { id, key }) {
-  const b = await env.DB.prepare("SELECT id, write_hash, rev, last, room, used_at, gone_at, why FROM boxes WHERE id = ?").bind(id).first();
+  const b = await env.DB.prepare("SELECT id, write_hash, rev, last, room, created_at, used_at, gone_at, why FROM boxes WHERE id = ?").bind(id).first();
   if (!b) fail(404, "no_box");
   if (!sameText(await sha256hex(key), b.write_hash)) fail(403, "bad_key");
   if (b.gone_at) fail(410, "gone", { why: b.why });
@@ -45,13 +46,13 @@ async function load(env, { id, key }) {
 }
 
 /** What a page needs that has seen everything up to `since` (one that has seen more than there is, gets everything). */
-async function news(env, b, since) {
+async function news(env, b, since, now) {
   const from = since > b.rev ? 0 : since;
   const [sizes, changed] = await env.DB.batch([
     env.DB.prepare("SELECT COALESCE(SUM(size), 0) AS size FROM box_parts WHERE id = ?").bind(b.id),
     env.DB.prepare("SELECT part, data FROM box_parts WHERE id = ? AND rev > ? AND rev <= ?").bind(b.id, from, b.rev),
   ]);
-  return { rev: b.rev, by: JSON.parse(b.last), from, size: sizes.results[0].size, parts: Object.fromEntries(changed.results.map(p => [p.part, p.data])) };
+  return { rev: b.rev, by: JSON.parse(b.last), from, size: sizes.results[0].size, born: b.created_at, now, parts: Object.fromEntries(changed.results.map(p => [p.part, p.data])) };
 }
 
 function sent({ by, parts }) {
@@ -105,13 +106,13 @@ async function create(body, env, now, request) {
     ...put(env, body.id, 1, last, list),
   ]);
   if (made.meta.changes !== 1) fail(409, "exists");                                // made by another device a moment ago
-  return ok({ rev: 1, size }, 201);
+  return ok({ rev: 1, size, born: now, now }, 201);
 }
 
 const revOf = v => (Number.isSafeInteger(v) && v >= 0 ? v : BAD());
 
 async function read(body, env, now) {
-  const since = revOf(body.since), b = await load(env, body), out = await news(env, b, since);
+  const since = revOf(body.since), b = await load(env, body), out = await news(env, b, since, now);
   // (written once a day at most: reading alone also keeps a place in use)
   if (now - b.used_at > DAY_MS) await env.DB.prepare("UPDATE boxes SET used_at = ? WHERE id = ?").bind(now, b.id).run();
   return ok(out);
@@ -119,7 +120,7 @@ async function read(body, env, now) {
 
 async function write(body, env, now) {
   const seen = revOf(body.seen), list = sent(body), b = await load(env, body);
-  if (b.rev !== seen) fail(409, "changed", await news(env, b, seen));
+  if (b.rev !== seen) fail(409, "changed", await news(env, b, seen, now));
 
   const sizes = new Map((await env.DB.prepare("SELECT part, size FROM box_parts WHERE id = ?").bind(b.id).all()).results.map(p => [p.part, p.size]));
   for (const [part, data] of list) sizes.set(part, data.length);
@@ -130,8 +131,8 @@ async function write(body, env, now) {
     env.DB.prepare("UPDATE boxes SET rev = ?, last = ?, room = ?, used_at = ? WHERE id = ? AND rev = ? AND gone_at = 0").bind(rev, last, room, now, b.id, seen),
     ...put(env, b.id, rev, last, list),
   ]);
-  if (won.meta.changes !== 1) fail(409, "changed", await news(env, await load(env, body), seen));      // another write was faster
-  return ok({ rev, size });
+  if (won.meta.changes !== 1) fail(409, "changed", await news(env, await load(env, body), seen, now));      // another write was faster
+  return ok({ rev, size, now });
 }
 
 async function remove(body, env, now) {

@@ -27,7 +27,9 @@ async function post(env, path, body, headers = {}) {
   const res = await worker.fetch(new Request("https://api.example.test" + path, { method: "POST", headers, body: JSON.stringify(body) }), env);
   return { status: res.status, ...(await res.json()) };
 }
-const box = (env, action, body) => post(env, "/v1/box/" + action, body);
+/** A request to a place. The two times in a reply are looked at in a test of their own. */
+const boxAt = (env, action, body) => post(env, "/v1/box/" + action, body);
+const box = async (env, action, body) => { const { born, now, ...r } = await boxAt(env, action, body); return r; };
 let n = 0;
 const by = () => `write-${String(++n).padStart(6, "0")}`;
 const place = async () => { const { id, key } = await placeOf(newCode()); return { id, key }; };
@@ -46,6 +48,24 @@ test("create, read, write: only the parts written since then come back, and the 
   // A page that has seen more than there is (the database was put back to an earlier day) gets everything
   assert.deepEqual((await box(env, "read", { ...me, since: 7 })).from, 0);
   assert.deepEqual(Object.keys((await box(env, "read", { ...me, since: 7 })).parts).sort(), ["kept", "lists", "surveys"]);
+});
+
+test("every reply says when the place was made, and what time it is on the server", async () => {
+  const env = await makeEnv(), me = await place(), near = (a, b) => assert.ok(Math.abs(a - b) < 5000, `${a} ${b}`);
+  const made = await boxAt(env, "create", { ...me, by: by(), parts: { lists: "A" } });
+  near(made.born, Date.now());
+  assert.equal(made.now, made.born);
+  travel(3 * DAY);
+  for (const [action, more] of [["read", { since: 0 }], ["write", { seen: 0, by: by(), parts: { lists: "B" } }]]) {      // (this write comes too late: 409)
+    const r = await boxAt(env, action, { ...me, ...more });
+    assert.equal(r.born, made.born, action);
+    near(r.now, Date.now());
+  }
+  near((await boxAt(env, "write", { ...me, seen: 1, by: by(), parts: { lists: "B" } })).now, Date.now());
+  // Made anew after the server had lost it: another date, though the numbers of its writes start again
+  await env.DB.exec("DELETE FROM box_parts; DELETE FROM boxes;");
+  await box(env, "create", { ...me, by: by(), parts: { lists: "A" } });
+  assert.ok((await boxAt(env, "read", { ...me, since: 1 })).born > made.born);
 });
 
 test("two devices: the one that has not seen the last write stores nothing and gets what is new", async () => {

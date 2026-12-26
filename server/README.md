@@ -132,9 +132,9 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 | `POST /v1/sessions/{sid}/form` | teacher (surveys) | `{key, form}` | `{form}`: the same questions with corrected wording only (else 400 `bad_form`, `why: "shape"`, `at`: the item) |
 | `POST /v1/sessions/{sid}/summarize` | teacher (surveys) | `{key, qid, task: "summary" \| "groups", texts:[…], lang?}` | `{summary}` or `{groups:[{name, items}]}`, with `model`, `count`, `left` |
 | `POST /v1/sessions/{sid}/rekey` | teacher | `{key, next}` | `{}`: `next` is the teacher's key from now on, `key` stops working |
-| `POST /v1/box/create` | teacher code | `{id, key, by, parts}` | 201 `{rev: 1, size}` |
-| `POST /v1/box/read` | teacher code | `{id, key, since}` | `{rev, by:[…], from, size, parts}` |
-| `POST /v1/box/write` | teacher code | `{id, key, seen, by, parts}` | `{rev, size}` |
+| `POST /v1/box/create` | teacher code | `{id, key, by, parts}` | 201 `{rev: 1, size, born, now}` |
+| `POST /v1/box/read` | teacher code | `{id, key, since}` | `{rev, by:[…], from, size, born, now, parts}` |
+| `POST /v1/box/write` | teacher code | `{id, key, seen, by, parts}` | `{rev, size, now}` |
 | `POST /v1/box/delete` | teacher code | `{id, key, why: "deleted" \| "renewed"}` | `{}` |
 | `GET /v1/health` | anyone | – | `{version}` |
 
