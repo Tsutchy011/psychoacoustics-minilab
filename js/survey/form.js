@@ -11,6 +11,9 @@
 //   vis: "teacher" (results for the teacher only) | "live" (students see the class results
 //        after they answer) | "after" (students see them when the teacher opens them)
 //   key (quizzes only): { points, answer, explain }
+//   stimulus (optional, also on each row of a grid): what was played or shown, in a line or two, for the figures of the
+//        results and the pictures to hand out (「どんな音だったか」). It would give answers away: like key, it is never in
+//        what students receive (studentForm).
 //   resRows (grid and checkgrid, optional): [{ id: <row id>, label }, …], every row once, in the order the results
 //        show them, each with its own name there ("" keeps the row's label). Students still answer in the order of
 //        rows. For speaker tasks: numbers read out in order, stimuli played in random steps, results shown by step.
@@ -57,6 +60,7 @@ export const LIMITS = {
   msg: 200,
   pattern: 200,
   waitNote: 120,         // the line on the waiting page before a section
+  stimulus: 300,         // what was played (of a question, of a row of a grid)
   live: 300,             // how often one student's answers are stored while they are given
 };
 
@@ -96,6 +100,9 @@ export function cleanBlock(v, max) {
     .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/ {2,}/g, " ").trim();
   return [...s].slice(0, max).join("").trim();
 }
+
+/** What was played, for the figures of the results: a few lines without empty ones between them. */
+export const cleanStimulus = v => cleanBlock(v, LIMITS.stimulus).replace(/\n{2,}/g, "\n");
 
 const utf8 = s => new TextEncoder().encode(s).length;
 export const formBytes = form => utf8(JSON.stringify(form));
@@ -162,6 +169,13 @@ function cleanOptions(list, at, max = LIMITS.options) {
     out.push({ id: o.id, label: cleanLine(o.label, LIMITS.label) });
   }
   return out;
+}
+
+/** The rows of a grid: as options, each with what was played (stimulus) where the teacher wrote it. */
+function cleanRows(list, at) {
+  const rows = cleanOptions(list, at, LIMITS.rows);
+  rows.forEach((r, i) => { const s = cleanStimulus(list[i].stimulus); if (s) r.stimulus = s; });
+  return rows;
 }
 
 /** resRows of a grid: every row id once, with a label for the results. null when it does not fit the rows. */
@@ -340,6 +354,8 @@ function cleanItem(raw, quizOn) {
   q.vis = VIS.includes(raw.vis) ? raw.vis : defaultVis(type);
   const media = cleanMedia(raw.media, at);
   if (media) q.media = media;
+  const stimulus = cleanStimulus(raw.stimulus);
+  if (stimulus) q.stimulus = stimulus;
 
   if (type === "short" || type === "paragraph") {
     const v = cleanValid(raw.valid, type, at);
@@ -373,7 +389,7 @@ function cleanItem(raw, quizOn) {
     q.hi = int(raw.hi, 3, 10, 5);
     q.icon = ICONS.includes(raw.icon) ? raw.icon : "star";
   } else if (GRID_TYPES.includes(type)) {
-    q.rows = cleanOptions(raw.rows, at, LIMITS.rows);
+    q.rows = cleanRows(raw.rows, at);
     q.cols = cleanOptions(raw.cols, at, LIMITS.cols);
     if (type === "grid" && raw.perCol === true) q.perCol = true;
     if (raw.shuffle === true) q.shuffle = true;
@@ -443,12 +459,20 @@ export const itemById = (form, id) => form.items.find(it => it.id === id) || nul
 /** Do the answers go to the teacher while they are given? (A quiz: never. It takes one whole answer.) */
 export const sendsLive = form => !!form && !(form.quiz && form.quiz.on) && form.send !== "end";
 
-/** The form without quiz answers and explanations (what students receive). */
-export function studentForm(form) {
+/** What only the teacher has of a question, and of a row of a grid: the quiz answers with their explanations, and what
+ *  was played. Whatever is added to a question and would give answers away belongs here. */
+const TEACHER_ONLY = ["key", "stimulus"];
+/** A copy of a form without these fields of its questions and rows. */
+function without(form, fields) {
   const out = JSON.parse(JSON.stringify(form));
-  for (const it of out.items) delete it.key;
+  for (const it of out.items) for (const x of [it, ...(Array.isArray(it.rows) ? it.rows : [])]) for (const k of fields) delete x[k];
   return out;
 }
+
+/** What students receive: the form without what only the teacher has. */
+export const studentForm = form => without(form, TEACHER_ONLY);
+/** What the answer page gets for the teacher's own preview: as students do, but with the quiz answers, which it marks with. */
+export const previewForm = form => without(form, TEACHER_ONLY.filter(k => k !== "key"));
 
 /** The quiz answers and explanations only: { <id>: key }. */
 export function answerKey(form) {
@@ -461,8 +485,8 @@ export function answerKey(form) {
 
 /** The words of a form that may change after it is handed out: titles, descriptions, the words of choices, rows,
  *  columns and scale ends, alternative texts, tone names, check messages, quiz explanations, the lines of waiting
- *  pages. Nothing else does: the answers already sent stay counted under the same questions and choices. */
-const WORDING = new Set(["title", "desc", "label", "labels", "loLabel", "hiLabel", "alt", "msg", "explain", "waitNote"]);
+ *  pages, what was played. Nothing else does: the answers already sent stay counted under the same questions and choices. */
+const WORDING = new Set(["title", "desc", "label", "labels", "loLabel", "hiLabel", "alt", "msg", "explain", "waitNote", "stimulus"]);
 
 /** A form without its wording. */
 export function formShape(form) {

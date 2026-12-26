@@ -29,7 +29,7 @@ import { joinClass, hideHomeLink, inSample, sampleStep } from "../js/exp-client.
 import { addSurveyWords, addPageWords } from "../js/survey/words.js";
 import {
   SURVEY, FormError, cleanForm, sectionsOf, pathOf, shownQuestions, checkAnswers, checkPart, checkLive, sendsLive, scoreOf,
-  parseValue, questions, isQuestion, itemById, answerKey, waitsOf, heldAt, LIMITS,
+  parseValue, questions, isQuestion, itemById, answerKey, previewForm, waitsOf, heldAt, LIMITS,
 } from "../js/survey/form.js";
 import { liveSender } from "./live.js";
 import { keepLooking } from "../js/wait.js";
@@ -189,7 +189,7 @@ function loadPreview() {
   S.form = null;
   if (!raw) { S.mode = "nopreview"; return; }
   try {
-    S.form = cleanForm(raw);
+    S.form = previewForm(cleanForm(raw));
   } catch (e) {
     S.mode = "badform";
     S.formErr = e instanceof FormError ? e.code : "bad_form";

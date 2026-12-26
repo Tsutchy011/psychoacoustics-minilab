@@ -65,7 +65,7 @@ import { waitMark } from "../js/wait.js";
 import { SITE_ROOT } from "../config.js";
 import {
   SURVEY, FORM_V, TYPES, BLOCKS, VIS, TEXT_TYPES, CHOICE_TYPES, GRID_TYPES, GRADABLE, ICONS, LIMITS,
-  FormError, cleanForm, formBytes, blankForm, blankItem, newId, youtubeId, defaultVis, shapeChange, sendsLive,
+  FormError, cleanForm, previewForm, formBytes, blankForm, blankItem, newId, youtubeId, defaultVis, shapeChange, sendsLive,
 } from "../js/survey/form.js";
 import { addSurveyWords, addPageWords } from "../js/survey/words.js";
 import { buildKeepFile, buildSetFile, keepFileName, readSurveyFile } from "./keepfile.js";
@@ -258,7 +258,7 @@ function fixList(list) {
     if (!isObj(o)) continue;
     const id = typeof o.id === "string" && ID_RE.test(o.id) && !seen.has(o.id) ? o.id : newId(seen, 3);
     seen.add(id);
-    out.push({ id, label: str(o.label) });
+    out.push({ id, label: str(o.label), ...(str(o.stimulus) ? { stimulus: o.stimulus } : {}) });       // (a row's: what was played)
   }
   if (!out.length) out.push({ id: newId(seen, 3), label: "" });
   return out;
@@ -286,7 +286,7 @@ function normalize(raw) {
     if (typeof it.id !== "string" || !ID_RE.test(it.id) || RESERVED.has(it.id) || taken.has(it.id)) it.id = newId(taken);
     taken.add(it.id);
     it.title = str(it.title);
-    if ("desc" in it) it.desc = str(it.desc);
+    for (const k of ["desc", "stimulus"]) if (k in it) it[k] = str(it[k]);
     if (isQ(it)) {
       it.required = it.required === true;
       if (!VIS.includes(it.vis)) it.vis = defaultVis(it.type);
@@ -2176,7 +2176,11 @@ function duplicateItem(id) {
   it.id = newId(itemIds());
   // 「1番の音は…」 copied asks about 2番の音, unless there is such a question already (survey/series.js)
   const title = copiedTitle(S.form.items.slice(0, i + 1).filter(x => (isQ(it) ? isQ(x) : x.type === it.type)).map(x => x.title));
-  if (title && title.length <= LIMITS.title && !titled(title)) it.title = title;
+  if (title && title.length <= LIMITS.title && !titled(title)) {
+    it.title = title;
+    // … and what was played is another sound: the note of the first one would be wrong in the results
+    for (const x of [it, ...(it.rows || [])]) delete x.stimulus;
+  }
   const renew = list => {
     const map = new Map(), seen = new Set();
     for (const o of list || []) { const nid = newId(seen, 3); seen.add(nid); map.set(o.id, nid); o.id = nid; }
@@ -2266,6 +2270,7 @@ function changeType(id, type) {
       // A visibility the teacher chose stays; the default one follows the new type.
       it.vis = old.vis === defaultVis(old.type) && !S.bulk ? defaultVis(type) : old.vis;
       if (isObj(old.media)) it.media = old.media;
+      if (str(old.stimulus)) it.stimulus = old.stimulus;
     } else {
       if (S.bulk) it.vis = S.bulk;
       if ((old.type === "image" || old.type === "video") && str(old.src)) {
@@ -3101,7 +3106,7 @@ function readHash() {
  *  nothing is stored for it: it gets the form when it asks, and after each change, as long as this page is open. */
 function writePreview() {
   try {
-    const form = cleanForm(S.form);
+    const form = previewForm(cleanForm(S.form));
     if (!VISIT) store.set(PREVIEW, form);
     else if (previewLine) previewLine.postMessage({ preview: VISIT, form });
     return true;
