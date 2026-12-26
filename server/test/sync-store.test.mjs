@@ -9,6 +9,7 @@ import { DRAFT_KEY, WS_KEY, arrange, change, keepSurvey, readWs, rowsOf } from "
 import { NOTE_KEY, PANEL_KEY, collect, onlyHere, prepare, settle } from "../../js/sync-store.js";
 import { PART_NAMES, baseOf, hashOf, merge, pick, tidy } from "../../js/sync-merge.js";
 import { cleanForm } from "../../js/survey/form.js";
+import { figForKeeping } from "../../js/survey/figure.js";
 import { markOf } from "../../survey/resume.js";
 import { DAY, NOW, SECRET, resultsState, surveyForm, teacherBrowser } from "./fixtures/teacher-browser.mjs";
 
@@ -77,6 +78,25 @@ test("nothing of the students is among it, and nothing that is not the teacher's
   want.q.q2.cats[0].name = "ラウドネス"; want.figs[1].title = "図 2（改）"; want.an.push(there.an[1]);
   assert.deepEqual(now, want);
   for (const [k, v] of Object.entries(others)) assert.equal(st.getItem(k), v, k);
+});
+
+test("what was played, and the right answer, go along with a figure: to the other device, back, and into the copy for next year", () => {
+  const { st } = teacherBrowser(), key = PANEL_KEY + "sv22222", phone = memoryStorage(), state = JSON.parse(st.getItem(key));
+  Object.assign(state.figs[0], { stimulus: { q1: "純音（1000 Hz）\n1秒" }, right: true });
+  st.setItem(key, JSON.stringify(state));
+  prepare(st, { now: NOW });
+  const items = itemsOf(st), of = s => JSON.parse(s.getItem(key)).figs.map(d => [d.stimulus, d.right]);
+  receive(phone, items);
+  assert.deepEqual(of(phone)[0], [{ q1: "純音（1000 Hz）\n1秒" }, true]);
+  // Written anew on the phone
+  const there = JSON.parse(phone.getItem(key));
+  there.figs[0].stimulus.q1 = "純音（2000 Hz）";
+  phone.setItem(key, JSON.stringify(there));
+  receive(st, itemsOf(phone), { base: baseOf({ items, gone: {} }) });
+  assert.deepEqual(of(st)[0], [{ q1: "純音（2000 Hz）" }, true]);
+  // Next year's class starts from the copy: the same sounds
+  const form = surveyForm(), kept = figForKeeping(form, { names: {}, hide: [], order: [], where: [], ...JSON.parse(st.getItem(key)).figs[0] });
+  assert.deepEqual([kept.stimulus, kept.right, kept.note], [{ q1: "純音（2000 Hz）" }, true, ""]);
 });
 
 test("a figure without its questions at hand: nothing that could be a student's word goes out", () => {
