@@ -25,7 +25,7 @@ import { el, store, toast, saveBlob } from "../util.js";
 import { api, DEMO, mySessions } from "../api.js";
 import { keysOf, teacherStorage } from "../device.js";
 import {
-  questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, isWhole, sendsLive, OTHER_MARK,
+  questions, isQuestion, isOther, otherText, parseValue, scoreOf, checkAnswers, shownQuestions, waitsOf, openSection, partOf, isWhole, sendsLive, newId, OTHER_MARK,
 } from "./form.js";
 import { aggregate, studentView, studentSees, isTextual, PUB_MAX } from "./aggregate.js";
 import { resultNode, answerText, fmtNum, growOn } from "./charts.js";
@@ -1223,10 +1223,8 @@ export function createPanel(root, ctx) {
       growOn(catsUi.chart, chart);
       catsUi.chart.replaceChildren(el("h4", { class: "sv-sub", text: t("svp.tt.catChart") }), chart);
     }
-    function newCatId(st) {
-      st.next = (Number(st.next) || 0) + 1;
-      return "c" + st.next;
-    }
+    /** Not a number: two devices with the same teacher code may each make one. */
+    const newCatId = st => "c" + newId(new Set(st.cats.map(c => c.id.slice(1))));
     function addCat() {
       const st = s();
       if (st.cats.length >= CAT_MAX) { toast(t("svp.tt.catMax", { n: CAT_MAX })); return; }
