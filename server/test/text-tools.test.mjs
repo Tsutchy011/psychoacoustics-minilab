@@ -97,6 +97,42 @@ test("keywords: how many answers use each word, most first", () => {
   for (const { w } of s) assert.ok(texts.some(x => wordsOf(x).includes(w.toLowerCase())), w);
 });
 
+test("a short answer without any of these words is one as it stands: kana that browsers cut up, one sign, a common word", () => {
+  const short = { short: true }, one = (s, want, lang = "ja") => { for (const segmenter of [true, false]) assert.deepEqual(wordsOf(s, lang, { short: true, segmenter }), want, `${s} (${segmenter})`); };
+  for (const s of ["じかん", "かね", "あしおと", "みずのおと", "が", "前", "右", "わからない", "いいえ", "なし", "3番", "8"]) one(s, [s]);
+  one("「じかん」。", ["じかん"]);
+  one("A", ["a"], "en");
+  one("No.", ["no"], "en");
+  assert.deepEqual(keywords(["じかん", "みかん", "じかん。", "みかん", "ミカン", "みかん"], "ja", short).slice(0, 2), [{ w: "みかん", n: 3 }, { w: "じかん", n: 2 }]);
+  // Several of them in one answer
+  for (const s of ["みかん、じかん", "みかん　じかん", "「みかん」と「じかん」", "みかん（じかん）", "みかん・じかん。"]) assert.deepEqual(wordsOf(s, "ja", short), ["みかん", "じかん"], s);
+  one("A, C", ["a", "c"], "en");
+  one("よく わからない", ["わからない"]);
+  // Not where a word counts already, not a sentence, not that there is nothing more to say; and not where sentences are asked for
+  assert.deepEqual(wordsOf("時計の音", "ja", short), wordsOf("時計の音"));
+  assert.deepEqual(wordsOf("雑音があって、よくわからないです", "ja", short), ["雑音"]);
+  for (const s of ["", "。。。", "1234567890123"]) assert.deepEqual(wordsOf(s, "ja", short), [], s);
+  for (const s of ["とくになし", "特になし。", "とくにありません。", "特にございません", "何もないです", "何もなかったです。"]) for (const opts of [{}, short]) assert.deepEqual(wordsOf(s, "ja", opts), [], s);
+  for (const s of ["かね", "前", "が", "なし", "8"]) assert.deepEqual(wordsOf(s), [], s);
+});
+
+test("no pieces of words: polite endings, adjectives in kana, a verb of two", () => {
+  const all = (s, want) => assert.deepEqual(wordsOf(s).sort(), want.sort(), s);
+  all("違いがありました。", ["違い"]);
+  all("とくに違いはありませんでした。", ["違い"]);
+  all("知りませんでした", ["知り"]);
+  all("話がおもしろかったです。", ["話", "おもしろい"]);
+  all("雑音があるとむずかしかった", ["雑音", "むずかしい"]);
+  all("たのしくて、おもしろい", ["たのしい", "おもしろい"]);
+  all("わかりやすかったです", ["わかりやすい"]);
+  all("雑音で聞き取れなかった", ["雑音", "聞き取れない"]);
+  all("音が途切れても、つながって聞こえた", ["音", "途切れ", "聞こえ"]);
+  all("脳が補っていると知って驚いた", ["脳", "補う", "知る", "驚いた"]);
+  all("音って不思議", ["音", "不思議"]);
+  all("雑音のほうが、何を言っているか分からない", ["雑音", "言う"]);
+  assert.deepEqual(keywords(["おもしろかったです", "おもしろい！", "とてもおもしろくて"])[0], { w: "おもしろい", n: 3 });
+});
+
 test("categorize: the teacher's categories by keyword", () => {
   assert.deepEqual(splitKeywords("大きい、うるさい, loud  音量／ボリューム"), ["大きい", "うるさい", "loud", "音量", "ボリューム"]);
   assert.deepEqual(splitKeywords(""), []);

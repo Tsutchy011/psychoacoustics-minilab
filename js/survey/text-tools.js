@@ -94,7 +94,7 @@ const STOP = new Set([
   "そして", "それで", "それから", "それと", "しかも", "ただし", "つまり", "たとえば", "例えば",
   "これ", "それ", "あれ", "どれ", "この", "その", "あの", "どの", "ここ", "そこ", "あそこ", "です", "でした",
   "ます", "ました", "でしょう", "だった", "である", "ください", "とても", "すごく", "すごい", "ちょっと", "かなり",
-  "よく", "もっと", "あまり", "ほとんど", "やはり", "やっぱり", "まだ", "もう", "また", "さらに", "特に", "少し",
+  "よく", "もっと", "あまり", "ほとんど", "やはり", "やっぱり", "まだ", "もう", "また", "さらに", "特に", "とくに", "少し", "ほうが", "いるか", "何",
   "一番", "本当", "全然", "結構", "思う", "思った", "思い", "思います", "思いました", "感じ", "感じた", "感じる",
   "感じました", "考え", "分", "方", "人", "時", "中", "的", "等", "回", "点", "上", "下", "前", "後", "今", "特",
   "今回", "今日", "前回", "次回", "自分", "私", "僕", "皆", "みんな", "自身", "場合", "部分", "感想", "にくい",
@@ -145,6 +145,9 @@ function adjective(k, h, start = false) {
   return k + m[1] + "い";
 }
 
+// Verbs of one kanji that stand before って or った without their ending, with the one they have in a dictionary (知|って → 知る)
+const VERB_END = Object.fromEntries(["う言補違使習笑歌迷疑扱", "つ持待立打", "る知残鳴入取困走切変終始"].flatMap(s => [...s.slice(1)].map(k => [k, s[0]])));
+
 const segmenters = new Map();
 function segmenterFor(lang) {
   if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return null;
@@ -160,6 +163,7 @@ function segmenterFor(lang) {
 function segmentWords(s, seg) {
   const parts = [...seg.segment(s)].map(x => ({ w: x.segment, word: !!x.isWordLike }));
   const out = [];
+  let first = "";                                            // 聞き, of 聞き取れない
   for (let i = 0; i < parts.length; i++) {
     let w = parts[i].w;
     if (!parts[i].word) continue;
@@ -171,6 +175,9 @@ function segmentWords(s, seg) {
     }
     if (KANJI.test(w)) {
       while (KANJI.test(next()) && (w.length === 1 || next().length === 1)) w += parts[++i].w;
+      if (VERB_END[w] && next().startsWith("っ")) { out.push(first + w + VERB_END[w]); first = ""; i++; continue; }
+      // 途|切れ, 気|付き, 音|漏れ
+      if (w.length === 1 && /^\p{sc=Han}+\p{sc=Hiragana}*[きぎしじちびみりえけげせてねべめれ]$/u.test(next())) { out.push(first + w + parts[++i].w); first = ""; continue; }
       // The kana pieces that follow (up to 4 characters), and those at their start that fit in 2 characters.
       // A piece that ends in a particle (ICU: 大|きさの, 思|っ|たより) is cut there, and the word ends.
       let h = "", j = i + 1, h1 = "", j1 = i + 1, short = true;
@@ -184,19 +191,23 @@ function segmentWords(s, seg) {
         if (cut) break;
       }
       const adj = adjective(w, h);
-      if (adj) { out.push(adj); i = j - 1; continue; }
+      if (adj) { out.push(first + adj); first = ""; i = j - 1; continue; }
       if (h1.endsWith("っ")) { h1 = h1.slice(0, -1); j1--; }   // a word never ends on a small っ (分か|っ|た)
       // a verb or noun with one or two kana (聞|く, 高|さ, 大|き|さ, 聞|こ|え); longer kana stay apart
       if (h1 && h1 !== "か") {
         w += h1;
         i = j1 - 1;
         // a compound verb or noun: 聞き|取り, 聞き|分け
-        const n = next();
+        const n = next(), after = i + 2 < parts.length && parts[i + 2].word ? parts[i + 2].w : "";
         if (STEM_END.test(h1) && /^\p{sc=Han}/u.test(n) && !KANJI.test(n) && n.length <= 3) w += parts[++i].w;
-        out.push(w);
+        // the second half in pieces: 聞|き|取|れ|なか|っ|た
+        else if (/[きぎしちりみび]$/u.test(h1) && KANJI.test(n) && n.length === 1 && HIRAGANA.test(after) && !CLOSE.has(after) && !PARTICLE_START.test(after)) { first += w; continue; }
+        out.push(first + w);
+        first = "";
         continue;
       }
-      out.push(w);
+      out.push(first + w);
+      first = "";
       continue;
     }
     out.push(w);
@@ -224,20 +235,39 @@ function worth(w, k) {
   return true;
 }
 
-/** The words of one answer as { k: key for counting (lower case), w: as written }, each once. */
-function terms(text, lang = "ja", { segmenter = true } = {}) {
-  const s = String(text == null ? "" : text).normalize("NFKC");
-  const seg = segmenter ? segmenterFor(lang) : null;
-  const raw = seg ? segmentWords(s, seg) : runWords(s);
-  const out = [], seen = new Set();
-  for (let w of raw) {
-    w = w.replace(/^['’]+|['’]+$/g, "").replace(/['’]s$/i, "");
-    const k = w.toLowerCase();
-    if (!worth(w, k) || seen.has(k)) continue;
-    seen.add(k);
-    out.push({ k, w });
-  }
-  return out;
+/** An answer that only says that there is nothing more to say. */
+const NOTHING = /^(?:とくに|特に|なにも|何も)(?:なし|無し|ない|無い|なかった|ありません|ございません)(?:です|でした)?$/;
+// What browsers cut in the wrong place. The polite end of a verb (ありま|した, 知|りま|した) is set apart before they come to it …
+const POLITE = /ま(?=した|せん|しょう|す(?![くまい]))/gu;
+// … and these adjectives in kana (おもし|ろか|っ|た, む|ず|か|しか|っ|た) are taken out as they stand in a dictionary
+const KANA_ADJ = /(おもしろ|むずかし|たのし|うれし|やさし|くるし|くわし|めずらし|あたらし|ちいさ|おおき|みじか|(?:わかり|ききとり|きき|きこえ)(?:やす|にく))(?:かった|くて|く|い)/gu;
+
+/** The words of a text by the rules for sentences, as written. */
+function wordsIn(s, seg) {
+  const adjs = [], rest = s.replace(KANA_ADJ, (_, a) => { adjs.push(a + "い"); return " "; }).replace(POLITE, " ま");
+  return [...adjs, ...(seg ? segmentWords(rest, seg) : runWords(rest))].map(w => w.replace(/^['’]+|['’]+$/g, "").replace(/['’]s$/i, "")).filter(w => worth(w, w.toLowerCase()));
+}
+
+const BETWEEN = /[」』"]\s*[とかや]\s*[「『"]|[^\p{L}\p{N}\s.,/'’-]+|[,/](?!\d)/u;
+/** What a short answer lists: 「みかん、じかん」, 「みかん じかん」, or the one thing that it is; [] where it is a sentence. */
+function itemsOf(s) {
+  const apart = p => p.split(/\s+/).filter(x => (x.length > 1 || KANJI.test(x)) && !/[\p{sc=Latin}\p{N}]/u.test(x) && !STOP.has(x));
+  const items = s.split(BETWEEN).map(p => p.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean).flatMap(p => (/\s/.test(p) ? apart(p) : [p]));
+  return items.length === 1 || items.every(x => x.length <= 6) ? items.filter(x => /^[\p{L}\p{N}]{1,12}$/u.test(x)) : [];
+}
+
+/**
+ * The words of one answer as { k: key for counting (lower case), w: as written }, each once.
+ * short: it answers a question that asks for a few words. What it lists counts as it stands where there is no word in it by
+ * the rules for sentences, or where it is numbered: 「じかん」 (browsers cut it into じ and かん), 「かね」, 「前」, "A", 「3番」.
+ */
+function terms(text, lang = "ja", { segmenter = true, short = false } = {}) {
+  const s = String(text == null ? "" : text).normalize("NFKC"), seg = segmenter ? segmenterFor(lang) : null, out = new Map();
+  if (NOTHING.test(s.replace(/[^\p{L}\p{N}]+/gu, ""))) return [];
+  const items = short ? itemsOf(s) : [], add = w => { const k = w.toLowerCase(); if (!out.has(k)) out.set(k, { k, w }); };
+  for (const x of items) { const words = wordsIn(x, seg); (words.length && !/\p{N}/u.test(x) ? words : [x]).forEach(add); }
+  if (!items.length) wordsIn(s, seg).forEach(add);
+  return [...out.values()];
 }
 
 /** The words of one answer (keys in lower case, each once), as keywords() counts them. */
@@ -248,13 +278,13 @@ export function wordsOf(text, lang = "ja", opts = {}) {
 /**
  * Frequent words: [{ w, n }], n = how many answers use the word (each answer counts once), most first.
  * w is the word as written most often; compare it with wordsOf() in lower case.
- * opts: top (how many, default 30), segmenter (false: runs of kanji, katakana and letters only).
+ * opts: top (how many, default 30), segmenter (false: runs of kanji, katakana and letters only), short (terms()).
  */
-export function keywords(texts, lang = "ja", { top = 30, segmenter = true } = {}) {
+export function keywords(texts, lang = "ja", { top = 30, segmenter = true, short = false } = {}) {
   const map = new Map();
   let order = 0;
   for (const text of texts || []) {
-    for (const { k, w } of terms(text, lang, { segmenter })) {
+    for (const { k, w } of terms(text, lang, { segmenter, short })) {
       let e = map.get(k);
       if (!e) map.set(k, (e = { n: 0, forms: new Map(), first: order++ }));
       e.n++;

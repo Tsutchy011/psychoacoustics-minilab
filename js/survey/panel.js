@@ -897,11 +897,12 @@ export function createPanel(root, ctx) {
 
     // worked out from the answers
     const texts = () => (memo.texts ||= list.map(a => a.text));
-    const tokens = () => (memo.tokens ||= list.map(a => wordsOf(a.text, studentLang())));
+    const short = other || q.type === "short";              // a few words are asked for: 「じかん」 counts as it stands
+    const tokens = () => (memo.tokens ||= list.map(a => wordsOf(a.text, studentLang(), { short })));
     function words() {
       if (!memo.words) {
         const hide = new Set(s().hide);
-        memo.words = keywords(texts(), studentLang(), { top: WORDS + hide.size }).filter(w => !hide.has(w.w.toLowerCase())).slice(0, WORDS);
+        memo.words = keywords(texts(), studentLang(), { top: WORDS + hide.size, short }).filter(w => !hide.has(w.w.toLowerCase())).slice(0, WORDS);
       }
       return memo.words;
     }

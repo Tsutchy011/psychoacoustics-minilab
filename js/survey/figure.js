@@ -159,13 +159,13 @@ export function sourcesOf(form, ctx = {}, score = "") {
       const cut = new Set(all.map(day)).size > 12 ? month : day, opts = [...new Set(all.map(cut))].sort().slice(0, 40).map(d => ({ id: d, label: d.replace(/-0?/g, "/").replace(/^0/, "") + (cut === month && !q.year ? "/–" : "") }));
       add([{ ...base, type: "cat", opts, pts: null, at: r => (r.answers[q.id] == null ? null : orNull(opts.findIndex(o => o.id === cut(r.answers[q.id])))) }]);
     } else if (isTextual(q)) {
-      const text = r => (r.answers[q.id] == null ? null : String(r.answers[q.id])), hide = new Set((ctx.hide ? ctx.hide(q.id) : []).map(s => s.toLowerCase()));
-      const used = keywords(rows.map(text).filter(Boolean), ctx.lang || "ja", { top: WORDS_MAX + hide.size }).filter(x => x.n > 1 && !hide.has(x.w.toLowerCase())).slice(0, WORDS_MAX);
+      const text = r => (r.answers[q.id] == null ? null : String(r.answers[q.id])), hide = new Set((ctx.hide ? ctx.hide(q.id) : []).map(s => s.toLowerCase())), short = q.type === "short";
+      const used = keywords(rows.map(text).filter(Boolean), ctx.lang || "ja", { top: WORDS_MAX + hide.size, short }).filter(x => x.n > 1 && !hide.has(x.w.toLowerCase())).slice(0, WORDS_MAX);
       const opts = used.map(x => ({ id: x.w.toLowerCase(), label: x.w })), at = new Map(opts.map((o, k) => [o.id, k])), memo = new Map();
       add([{ ...base, type: "multi", opts, text: true, at: r => {
         const s = text(r);
         if (s == null) return null;
-        if (!memo.has(s)) memo.set(s, [...wordsOf(s, ctx.lang || "ja")].map(w => at.get(String(w).toLowerCase())).filter(k => k != null));
+        if (!memo.has(s)) memo.set(s, [...wordsOf(s, ctx.lang || "ja", { short })].map(w => at.get(String(w).toLowerCase())).filter(k => k != null));
         return memo.get(s);
       } }], { what: "words" });
       const c = ctx.cats && ctx.cats(q.id);
