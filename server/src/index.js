@@ -28,7 +28,7 @@ import {
 import { PUB_MAX } from "../../js/survey/aggregate.js";
 import { PACK, PackError, cleanPack, packConfig, setWait } from "../../js/lesson-pack.js";
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.6.0";
 
 const MAX_BODY = 2048;                                  // bytes (most requests)
 const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character)
