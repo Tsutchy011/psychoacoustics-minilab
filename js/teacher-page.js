@@ -2,7 +2,7 @@
 // on a shared PC), the rest follows: js/sync-page.js. Students' phones load nothing more.
 
 import { DEMO, HOME, findSession } from "./api.js";
-import { OVER_KEY, changedHands, isShared, sharedNote } from "./device.js";
+import { OVER_KEY, changedHands, isShared, sharedIsOver, sharedNote } from "./device.js";
 import { $, el, store } from "./util.js";
 
 let page = null;
@@ -55,6 +55,6 @@ if (isShared()) $("header").after(el("div", { class: "banner shared", id: "share
 syncing();
 lookAround();
 // The browser's Back. The code may have come on teacher.html before it; or this tab was, or is now, on a shared PC
-addEventListener("pageshow", e => { if (e.persisted) { if (changedHands()) leaveThis(); else syncing(); } });
+addEventListener("pageshow", e => { if (e.persisted) { if (changedHands() || sharedIsOver()) leaveThis(); else syncing(); } });
 addEventListener("storage", e => { if (e.key === "pc.teacher.code") syncing(); });
 addEventListener("online", () => syncing());             // (the connection broke while this page was loading)

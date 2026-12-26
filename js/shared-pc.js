@@ -1,6 +1,6 @@
 // 共用のPC (a PC in a classroom, js/device.js): on each page of the teacher a band with ［終了］, and the ends of it.
 //   ［終了］                       what is not sent yet is sent first. Then nothing of the teacher is left in this tab, nor in
-//                                a copy of it, and the top page says so
+//                                a copy of it (also one that was closed before, and is brought back), and the top page says so
 //   not used for two hours       the same by itself; also for a tab that was closed and is brought back
 //   ended on another device      the same (the code was made anew, or the list was deleted from the server)
 //   the browser's Back           a page of before shows nothing any more
@@ -65,7 +65,7 @@ function said(why, alone = false) {
 
 // ---------------------------------------------------------------- the end
 
-let over = false, busy = false, asking = false;
+let over = false, busy = false, asking = false, last = false;            // last: it has ended in another tab, this one sends the rest
 /** Nothing stays here. The page goes at once: it still has the teacher's things in its memory, and on the screen.
  *  first: this is where it ended, so the other tabs hear of it. */
 function finish(why, first = true) {
@@ -124,6 +124,7 @@ async function end() {
 /** It has ended in a copy of this tab. (One that nobody has used for two hours: this one may be in use) */
 async function endToo(why) {
   if (why === "over") return;
+  last = true;
   if (why === "ended") await allSent(OTHERS_MS);
   finish(why, false);
 }
@@ -150,12 +151,12 @@ export function watch() {
   show("shared-band", drawBand);
 
   const look = () => {
-    if (over) return;
+    if (over || last) return;
     if (changedHands()) { over = true; root.classList.add("put-away"); leaveThis(); }
-    else if (sharedIsOver()) finish("over");
+    else if (sharedIsOver()) finish(sharedNote(OVER_KEY));
   };
-  let last = Date.now();
-  const used = () => { if (Date.now() - last < USED_MS) return; last = Date.now(); look(); if (!over) usedShared(); };
+  let seen = Date.now();
+  const used = () => { if (Date.now() - seen < USED_MS) return; seen = Date.now(); look(); if (!over) usedShared(); };
   for (const name of ["pointerdown", "keydown", "wheel", "touchmove"]) addEventListener(name, used, { capture: true, passive: true });
   setInterval(look, LOOK_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) look(); });

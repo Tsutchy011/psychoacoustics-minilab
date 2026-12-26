@@ -3,7 +3,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
-  OVER_KEY, SHARED_KEY, SHARED_MS, VISIT_KEY, changedHands, closeShared, endShared, isShared, isTeacherKey, keysOf, onTeacherChange, sharedIsOver, sharedNote, startShared, storageFor,
+  ENDED_KEY, OVER_KEY, SHARED_KEY, SHARED_MS, VISIT_KEY, changedHands, closeShared, endShared, isShared, isTeacherKey, keysOf, onTeacherChange, sharedIsOver, sharedNote, startShared, storageFor,
   teacherStorage, usedShared,
 } from "../../js/device.js";
 import { memoryStorage, readLibrary, addSubject, writeLibrary, LIB_KEY } from "../../survey/saved.js";
@@ -12,6 +12,8 @@ import { store } from "../../js/util.js";
 
 beforeEach(() => { globalThis.localStorage = memoryStorage(); globalThis.sessionStorage = memoryStorage(); endShared(); });
 const all = s => Object.fromEntries(keysOf(s).sort().map(k => [k, s.getItem(k)]));
+/** … without the note that a visit has ended, which holds nothing but its number and the time. */
+const kept = s => { const { [ENDED_KEY]: _, ...rest } = all(s); return rest; };
 const HOUR = 3600_000, handout = (sid, more) => ({ sid, key: "k".repeat(22), exp: "srm", title: "", expires_at: Date.now() + 24 * HOUR, ...more });
 
 test("which keys are the teacher's", () => {
@@ -98,7 +100,9 @@ test("a page that is still there after the end reads and writes nothing, and wha
   }
   assert.equal(store.set("pc.survey.draft", { form: { items: [] } }), false);
   store.del("pc.survey.draft");
-  assert.deepEqual([all(localStorage), all(sessionStorage)], [before, { [OVER_KEY]: "ended" }]);
+  assert.deepEqual([kept(localStorage), all(sessionStorage)], [before, { [OVER_KEY]: "ended" }]);
+  const [[id, at], ...more] = JSON.parse(localStorage.getItem(ENDED_KEY));
+  assert.ok(id === number && Date.now() - at < 5000 && !more.length);
 
   // The top page belongs to nobody's visit: it shows what the PC has
   const top = await open();
@@ -114,6 +118,56 @@ test("a page that is still there after the end reads and writes nothing, and wha
   assert.equal(first.teacherStorage(), null);
   assert.ok(top.changedHands(), "the list of the PC is not shown in between either");
   next.closeShared("ended");
+});
+
+// "Duplicate" in the menu of a tab: the browser gives the new one a copy of what this one keeps
+const copyOf = s => { const c = memoryStorage(); for (const k of keysOf(s)) c.setItem(k, s.getItem(k)); return c; };
+
+test("a copy of the tab that was closed before the end, and is brought back afterwards, has nothing left either", async () => {
+  startShared();
+  store.set("pc.teacher.code", { code: "x" });
+  store.set("pc.survey.draft", { form: { items: [] } });
+  const first = globalThis.sessionStorage, closed = copyOf(first), away = copyOf(first);
+  globalThis.sessionStorage = away;
+  const page = await open();                                              // (this one has gone to another site, and comes back with Back)
+  assert.ok(page.teacherStorage().getItem("pc.teacher.code"));
+  globalThis.sessionStorage = first;
+  closeShared("ended");
+  globalThis.sessionStorage = away;
+  assert.ok(page.sharedIsOver() && page.changedHands());
+  assert.deepEqual(all(away), { [OVER_KEY]: "ended" });
+  assert.equal(page.teacherStorage(), null);
+
+  globalThis.sessionStorage = closed;
+  const back = await open();
+  assert.deepEqual(all(closed), { [OVER_KEY]: "ended" });
+  assert.ok(!back.isShared() && !back.changedHands());
+
+  // Somebody else in the same tab: another visit
+  assert.ok(back.startShared());
+  assert.ok(!back.changedHands() && !back.sharedIsOver());
+  back.closeShared("renewed");
+  assert.equal(JSON.parse(localStorage.getItem(ENDED_KEY)).length, 2);
+
+  // After two hours no copy of them could be used any more, and the note goes as well
+  localStorage.setItem(ENDED_KEY, JSON.stringify(JSON.parse(localStorage.getItem(ENDED_KEY)).map(([id, at]) => [id, at - SHARED_MS - 1000])));
+  await open();
+  assert.equal(localStorage.getItem(ENDED_KEY), null);
+  localStorage.setItem(ENDED_KEY, "{no list");
+  await open();
+  assert.equal(localStorage.getItem(ENDED_KEY), null);
+});
+
+test("not used for two hours ends the tab, not the copy of it that is in use", async () => {
+  startShared(Date.now() - SHARED_MS - 1000);
+  store.set("pc.teacher.code", { code: "x" });
+  const used = copyOf(globalThis.sessionStorage);
+  used.setItem(SHARED_KEY, String(Date.now()));
+  await open();
+  assert.deepEqual(all(sessionStorage), { [OVER_KEY]: "over" });
+  globalThis.sessionStorage = used;
+  const page = await open();
+  assert.ok(page.isShared() && !page.changedHands() && page.teacherStorage().getItem("pc.teacher.code"));
 });
 
 test("a page that is left while the code is still being looked up: the tab is not on a shared PC", async () => {

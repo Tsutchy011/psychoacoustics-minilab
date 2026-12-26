@@ -143,7 +143,7 @@ export default {
   "shared.end": "Finish",
   "shared.ending": "Finishing…",
   "shared.title": "You are using a shared computer",
-  "shared.text": "The list is removed from this device when you close this tab or press Finish, and when it is not used for 2 hours.",
+  "shared.text": "Press Finish when you are done: the list is removed from this device, as it is when it is not used for 2 hours. If you only close the tab, the browser may still bring it back with the list (“Reopen closed tab”) within 2 hours.",
   "shared.no": "Use your own device to show, renew or delete the teacher code.",
   "shared.ended": "Finished. The list and the teacher code are no longer on this device. Files that you downloaded stay: delete them if they are not needed.",
   "shared.over": "The shared computer was not used for 2 hours, so the list was removed. Type your teacher code to go on.",

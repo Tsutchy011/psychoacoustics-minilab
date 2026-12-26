@@ -6,14 +6,19 @@ const title = page => id(page, "form-title");
 const ready = page => page.waitForFunction(() => !!window.psychoacousticsSurvey);
 const names = page => page.locator("#my .item .t").allTextContents().then(l => l.map(plain).sort(), () => []);
 const lists = (page, ...titles) => expect.poll(() => names(page)).toEqual([...titles].sort());
-/** What the browser keeps, and what this tab keeps (without the language and the colours). */
-const inBrowser = page => page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => !["pc.lang", "pc.theme"].includes(k)).sort()));
+/** What the browser keeps, and what this tab keeps (without the language, the colours, and the numbers of the visits that have
+ *  ended, each with the time). */
+const inBrowser = async page => {
+  const { "pc.shared.ended": ended, ...rest } = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => !["pc.lang", "pc.theme"].includes(k)).sort()));
+  if (ended) expect(ended).toMatch(/^\[(?:\["[a-z0-9]{1,20}",\d{13}\],?)+\]$/);
+  return rest;
+};
 const inTab = page => page.evaluate(() => Object.keys(sessionStorage).sort());
 /** (A sheet that was closed is still there for a moment) */
 const press = (page, name) => page.locator(`dialog[open] [data-testid="${name}"], body:not(:has(dialog[open])) [data-testid="${name}"]`).click();
 /** It is over: the top page says why, and the tab holds nothing any more. */
 async function isOver(page, words) {
-  await expect.poll(() => page.url()).toMatch(/:\d+\/(?:index\.html)?$/);
+  await expect.poll(() => page.url()).toMatch(/:\d+\/(?:index\.html)?(?:#my)?$/);
   await says(id(page, "shared-over"), words);
   expect(await inTab(page)).toEqual([]);
 }
@@ -176,6 +181,24 @@ test("a copy of the tab ends with it, and a page in another tab says where the l
   await sync(mac);
   await mac.goto("./");
   await lists(mac, "第3回 質問", "第4回 感想");
+});
+
+test("a copy of the tab in which something else is open at the end: coming back to it, nothing is there", async ({ device }) => {
+  const { pc, own } = await room(device), all = pc.context();
+  const copies = [];
+  for (let i = 0; i < 2; i++) copies.push((await Promise.all([all.waitForEvent("page"), pc.evaluate(() => { open(location.href); })]))[0]);
+  for (const copy of copies) {
+    await lists(copy, "第3回 質問", "第4回 ふりかえり");
+    await copy.goto("about:blank");
+  }
+  await press(pc, "shared-end");
+  await isOver(pc, "終了しました");
+  await copies[0].goBack();                                                   // the browser's Back …
+  await isOver(copies[0], "終了しました");
+  await copies[1].goto(new URL("share.html#exp=srm", pc.url()).href);         // … or, like a tab that was closed, opened anew
+  await isOver(copies[1], "終了しました");
+  await lists(copies[1], "ほかの先生の質問");
+  expect(await inBrowser(pc)).toEqual(own);
 });
 
 test("ended on the teacher's own device: a new code, or the list deleted from the server", async ({ device }) => {

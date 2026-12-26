@@ -17,6 +17,9 @@ export const isTeacherKey = key => TEACHER.test(key);
 // can be duplicated) | why it ended ("ended", "over", "renewed", "deleted"), until the top page has said so
 export const SHARED_KEY = "pc.teacher.shared", VISIT_KEY = "pc.teacher.visit", OVER_KEY = "pc.teacher.over";
 export const SHARED_MS = 2 * 3600_000;
+// In localStorage: the numbers of the visits that have ended here, each with the time. A copy of the tab may have been closed
+// before the end; brought back afterwards, it still has everything. After SHARED_MS it is over by itself, and the note goes
+export const ENDED_KEY = "pc.shared.ended";
 const VIEW_KEY = "pc.workspace.view";                   // (what is open in the list, js/workspace-view.js: it goes as well)
 
 const own = name => { try { return globalThis[name] || null; } catch { return null; } };       // (a browser may refuse even to be asked)
@@ -24,7 +27,16 @@ const read = (s, key) => { try { return s ? s.getItem(key) : null; } catch { ret
 
 /** Is this tab on a shared PC? */
 export const isShared = () => read(own("sessionStorage"), SHARED_KEY) != null;
-const visit = () => (isShared() ? read(own("sessionStorage"), VISIT_KEY) || "?" : "");
+const number = () => read(own("sessionStorage"), VISIT_KEY) || "?";
+const visit = () => (isShared() ? number() : "");
+/** [number, time] of each visit that has ended in the last two hours. */
+function ended(now) {
+  try { return JSON.parse(read(own("localStorage"), ENDED_KEY) || "[]").filter(([id, at]) => typeof id === "string" && now - at <= SHARED_MS); } catch { return []; }
+}
+function noteEnded(list) {
+  const s = own("localStorage");
+  try { if (list.length) s.setItem(ENDED_KEY, JSON.stringify(list.slice(-20))); else s.removeItem(ENDED_KEY); } catch { /* no room: the copies of the tab hear of it, if they are open */ }
+}
 let began = "";                                         // the visit that this page belongs to ("": it is not on a shared PC)
 /** The tab is not what it was when this page was opened (the browser's Back: after ［終了］, or when somebody else has begun).
  *  What the page has in its memory is another teacher's: it must be left, and until then it reads and writes nothing. */
@@ -85,18 +97,26 @@ export function usedShared(now = Date.now()) {
   if (isShared() && now - Number(read(own("sessionStorage"), SHARED_KEY)) > 60_000) note(SHARED_KEY, now);
 }
 /** The end: nothing of the teacher is left in this tab. The page has to be left at once (changedHands). why: OVER_KEY */
-export function closeShared(why) { clear(); note(OVER_KEY, why); }
-/** Not used for a while: that is the end as well. → true when it was over */
+export function closeShared(why, now = Date.now()) {
+  // (Not used for two hours is the end of this tab alone: a copy of it may be in use)
+  if (why !== "over" && isShared() && number() !== "?") noteEnded([...ended(now).filter(([id]) => id !== number()), [number(), now]]);
+  clear();
+  note(OVER_KEY, why);
+}
+/** Not used for a while: that is the end as well. Or the visit has ended in another tab: one that is open hears of it by itself
+ *  (js/shared-pc.js) and may still have something to send; one that is opened now has nothing any more. → true when it was over */
 export function sharedIsOver(now = Date.now()) {
-  if (!isShared() || now - Number(read(own("sessionStorage"), SHARED_KEY)) <= SHARED_MS) return false;
-  closeShared("over");
-  return true;
+  if (!isShared()) return false;
+  const why = ended(now).some(([id]) => id === number()) ? "ended" : now - Number(read(own("sessionStorage"), SHARED_KEY)) > SHARED_MS ? "over" : "";
+  if (why) closeShared(why, now);
+  return !!why;
 }
 /** One of the notes above; "": there is none. */
 export const sharedNote = key => read(own("sessionStorage"), key) || "";
 
-// Before any other code reads what is stored. A tab that was closed may be brought back after hours; and a page may have been
-// left while the code was still being looked up: then there is nothing yet
+// Before any other code reads what is stored. A tab that was closed may be brought back after hours, or after the end; and a
+// page may have been left while the code was still being looked up: then there is nothing yet
 sharedIsOver();
+if (read(own("localStorage"), ENDED_KEY) != null && !ended(Date.now()).length) noteEnded([]);
 if (isShared() && read(own("sessionStorage"), "pc.teacher.code") == null) clear();
 began = visit();
