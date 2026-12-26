@@ -34,7 +34,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}${pad2(d.g
 export function packPictures(node, { steps, pack, errorText }) {
   // items: the answers, null until they are here; n: how many had answered then; data: what the figures are made from
   const list = steps.map((s, i) => ({ ...s, no: i + 1, items: null, n: -1, at: 0, config: {}, form: null, spec: null, data: null, src: null, why: "", gone: false, reading: null }));
-  let dlg = null, busy = false, held = false, stale = false, closed = false;
+  let dlg = null, held = false, stale = false, closed = false;
   const hold = () => { held = true; };                      // no button is replaced between press and release
 
   // ---------------------------------------------------------------- the answers
@@ -82,26 +82,36 @@ export function packPictures(node, { steps, pack, errorText }) {
 
   // ---------------------------------------------------------------- saving
 
-  /** One press: the answers are read once more, then make() draws and saves, and says how many pictures (0: nothing to draw). */
-  async function save(x, make) {
-    if (busy) return;
-    busy = true;
+  const waiting = new Set();                                // the buttons whose pictures are not saved yet
+  let last = Promise.resolve(), saved = 0, trouble = "";
+  /**
+   * One press: the answers are read once more, then make() draws and saves, and says how many pictures (0: nothing to draw).
+   * Presses on other buttons meanwhile are done one after the other (a second one on the same is the same), and there is one
+   * message at the end for all of them.
+   */
+  function save(x, id, make) {
+    const key = `${x.no}:${id}`;
+    if (waiting.has(key)) return;
+    waiting.add(key);
     node.setAttribute("aria-busy", "true");
     toast(t("pack.pics.busy"), 60_000);
-    try {
-      await read(x);
-      const n = await make();
-      toast(!n ? t("share.empty") : DEMO ? t("demo.saveNote") : n > 1 ? w("c.sheet.saved", { n }) : t("share.saved"));
-    } catch { toast(x.why || t("err.other", { code: "png" })); }
-    busy = false;
-    node.removeAttribute("aria-busy");
-    redraw();
+    last = last.then(async () => {
+      try { await read(x); saved += await make(); } catch { trouble = x.why || t("err.other", { code: "png" }); }
+      waiting.delete(key);
+      if (waiting.size) toast(t("pack.pics.busy"), 60_000);
+      else {
+        toast(trouble || (!saved ? t("share.empty") : DEMO ? t("demo.saveNote") : saved > 1 ? w("c.sheet.saved", { n: saved }) : t("share.saved")));
+        [saved, trouble] = [0, ""];
+        node.removeAttribute("aria-busy");
+      }
+      redraw();
+    });
   }
   /** id: one of the sheets; else all of them. */
-  const saveSurvey = (x, id = null) => save(x, () => saveSheets(srcOf(x), sheetsNow(srcOf(x)).filter(s => s.ready && (id == null || s.id === id)), {
+  const saveSurvey = (x, id = null) => save(x, id == null ? "all" : "s:" + id, () => saveSheets(srcOf(x), sheetsNow(srcOf(x)).filter(s => s.ready && (id == null || s.id === id)), {
     step: (i, n) => { if (n > 1) toast(w("c.sheet.step", { i, n }), 60_000); return true; },
   }));
-  const saveClass = x => save(x, async () => {
+  const saveClass = x => save(x, "", async () => {
     const { recs, times, unread } = readClass(x.items, x.spec);
     if (!recs.length) return 0;
     const { svg, name } = classPicture(recs, x.spec, t, { exp: x.exp, lang: lang(), cls: x.config.title || "", times, unread, day: today(), summary: sentencesOf(noteOf(x.sid), null) });
@@ -111,7 +121,7 @@ export function packPictures(node, { steps, pack, errorText }) {
 
   const shut = () => { if (dlg) dlg.close(); };
   function choose(x) {
-    if (dlg || busy) return;
+    if (dlg) return;
     x.data = null;
     dlg = openSheets(srcOf(x), { closed: () => { dlg = null; removeEventListener("hashchange", shut); redraw(); } });
     addEventListener("hashchange", shut);

@@ -99,6 +99,31 @@ test("the surveys, one picture for each section, and the experiments, one for ea
   expect(own.bytes.equals(exp.bytes)).toBe(true);
 });
 
+test("one press after the other, without waiting for the pictures: all of them are saved, in turn, and nothing is refused", async ({ page, baseURL }) => {
+  const sv = await survey(page, baseURL, FORM, ROWS.map(r => r.answers)), ex = await experiment(page, baseURL, "srm", 14), steps = [sv, ex], names = [];
+  await openPack(page, await packOf(page, baseURL, steps), steps);
+  await expect(byId(page, "pack-pic-2")).toBeEnabled();
+  await expect(byId(page, "pack-pic-1-3")).toBeEnabled();
+  page.on("download", f => names.push(f.suggestedFilename().normalize("NFC").replace(/_\d{8}/, "")));
+  // Twice on the first one: that is one press by a hasty hand
+  await page.evaluate(ids => { for (const id of ids) document.querySelector(`[data-testid="${id}"]`).click(); }, ["pack-pic-1-3", "pack-pic-1-3", "pack-pic-2", "pack-pic-1-1", "pack-pic-1-choose"]);
+  await expect(byId(page, "sheet-dialog")).toBeVisible();
+  await reads(page.locator(".toast"), "3枚を保存しました。");
+  expect(names).toEqual(["第11回聴覚心理学_環境音クイズ.png", "第11回聴覚心理学_方向性マスキング解除（SRM）_結果のまとめ.png", "第11回聴覚心理学_まず聴いてみる.png"]);
+  await byId(page, "sheet-close").click();
+
+  // One of two cannot be read: the other is saved, and the last word is what went wrong. The next press works as ever
+  const all = `**/v1/sessions/${sv.sid}/results`;
+  await page.route(all, route => (JSON.parse(route.request().postData()).since ? route.fallback() : route.abort()));
+  await page.evaluate(ids => { for (const id of ids) document.querySelector(`[data-testid="${id}"]`).click(); }, ["pack-pic-1-1", "pack-pic-2"]);
+  await expect(page.locator(".toast")).toContainText("サーバーに接続できませんでした。");
+  expect(names.length).toBe(4);
+  await page.unroute(all);
+  await byId(page, "pack-pic-1-2").click();
+  await expect(page.locator(".toast")).toHaveText("保存しました");
+  expect(names.slice(3)).toEqual([names[1], "第11回聴覚心理学_音韻修復.png"]);
+});
+
 test("a written question that the teacher has chosen is in the picture of its section, saved from here at one press", async ({ page, baseURL }) => {
   const sv = await survey(page, baseURL, SHORT, ["残響の話", "残響が印象に残りました", "聴力のこと"].map((r2, i) => ({ r1: i + 3, r2 }))), steps = [sv];
   await openPack(page, await packOf(page, baseURL, steps), steps);
