@@ -40,7 +40,14 @@ const watch = page => page.evaluate(() => {
   document.addEventListener("animationstart", e => window.moved.push(`${e.animationName} ${name(e.target)}${e.pseudoElement}`), true);
 });
 const moved = page => page.evaluate(() => window.moved.slice());
-const settled = page => page.waitForTimeout(420);                      // longer than anything here takes
+/** Longer than anything here takes; and where only a few pictures a second are drawn (the computers of GitHub), until what moves is at its end. */
+const settled = async page => {
+  await page.waitForTimeout(420);
+  await page.evaluate(async () => {
+    const picture = () => new Promise(r => requestAnimationFrame(r)), going = a => a.playState !== "finished" && Number.isFinite(a.effect.getComputedTiming().endTime);
+    do { await picture(); await picture(); } while (document.getAnimations().some(going));   // (the looks of a thing are those of the last picture)
+  });
+};
 const looks = locator => locator.evaluate(n => { const c = getComputedStyle(n); return { transform: c.transform, opacity: Number(c.opacity), display: c.display }; });
 const scale = async locator => { const m = /^matrix\(([\d.]+)/.exec((await looks(locator)).transform); return m ? Number(m[1]) : 1; };
 
@@ -96,13 +103,16 @@ test("a dialog goes from its place with what was in it, and the page behind it t
     const place = () => [d.offsetLeft, d.offsetTop, d.offsetWidth, d.offsetHeight, getComputedStyle(d).display].join(" ");
     document.querySelector("#buildBtn").click();
     await new Promise(r => setTimeout(r, 450));
-    const before = place(), mid = [innerWidth / 2, d.offsetTop + 20];
+    const before = place(), mid = [innerWidth / 2, d.offsetTop + 20], t0 = performance.now();
     d.querySelector("[data-testid=modal-close]").click();
+    await new Promise(r => setTimeout(r));
+    const going = place(), under = document.elementFromPoint(...mid), focus = document.activeElement.id, opacity = Number(getComputedStyle(d).opacity);
     await frame();
-    const going = place(), under = document.elementFromPoint(...mid), focus = document.activeElement.id;
-    return { before, going, open: d.open, reached: d.contains(under), focus, opacity: Number(getComputedStyle(d).opacity) };
+    const later = performance.now() - t0 < 150 ? place() : going;                        // (a slow computer draws the next picture when it is gone)
+    return { before, going, later, open: d.open, reached: d.contains(under), focus, opacity };
   });
   expect(seen.going).toBe(seen.before);
+  expect(seen.later).toBe(seen.before);
   expect(seen).toMatchObject({ open: false, reached: false, focus: "buildBtn" });
   expect(seen.opacity).toBeGreaterThan(0);
 });
@@ -121,7 +131,9 @@ test("the large figure and the QR code come out of the button that was pressed, 
   await expect(page.locator(".sv-fig-large")).toHaveCount(0);
 
   await page.locator(".ws-views a, .ws-views button").nth(1).click();
-  const big = page.locator("#bigBtn"), at = await big.evaluate(n => { const b = n.getBoundingClientRect(); return b.left + b.width / 2; });
+  const big = page.locator("#bigBtn");
+  await expect(big).toBeVisible();                                                       // (the page 配布・QR is there: before that its button has no place)
+  const at = await big.evaluate(n => { const b = n.getBoundingClientRect(); return b.left + b.width / 2; });
   await big.click();
   expect(Math.abs(parseFloat(await page.locator("#overlay").evaluate(n => getComputedStyle(n).transformOrigin)) - at)).toBeLessThan(2);
   await settled(page);
@@ -135,34 +147,46 @@ test("the bars of a question grow on from where they were when an answer arrives
   const card = page.locator(".sv-q").first(), bars = card.locator(".sv-bar-fill");
   const widths = () => bars.evaluateAll(all => all.map(b => Math.round(100 * b.getBoundingClientRect().width / b.parentElement.getBoundingClientRect().width)));
   await expect.poll(async () => (await widths())[0]).toBe(100);
+  // The way is walked through by hand as soon as it begins: how many pictures of it are drawn is up to the computer
   await page.evaluate(() => {
-    window.seen = [];
-    const look = () => { const b = document.querySelector(".sv-q .sv-bar-fill"); window.seen.push(Math.round(100 * b.getBoundingClientRect().width / b.parentElement.getBoundingClientRect().width)); requestAnimationFrame(look); };
-    look();
+    new MutationObserver(() => {
+      const b = document.querySelector(".sv-q .sv-bar-fill"), way = b && b.getAnimations().find(a => a.transitionProperty === "width");
+      if (!way || window.seen) return;
+      const long = way.effect.getComputedTiming().duration;
+      way.pause();
+      window.seen = [0, 0.1, 0.25, 0.5, 1].map(p => { way.currentTime = p * long; return 100 * b.getBoundingClientRect().width / b.parentElement.getBoundingClientRect().width; });
+      way.currentTime = 0;
+      way.play();
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
   });
   await answer(page, baseURL, sv, 5, { q1: "o1" });
   await expect.poll(async () => (await widths()).slice(0, 2), { timeout: 12_000 }).toEqual([50, 50]);
   const seen = await page.evaluate(() => window.seen);
-  expect(seen.filter(w => w > 50 && w < 100).length).toBeGreaterThan(2);                 // on the way
-  expect(seen.every((w, i) => !i || w <= seen[i - 1])).toBe(true);                       // and never back or from nothing
+  expect(seen[0]).toBeCloseTo(100, 0);                                                   // from where it was, not from nothing
+  expect(seen.slice(1, -1).every(w => w > 50 && w < 100)).toBe(true);                    // on the way
+  expect(seen.every((w, i) => !i || w < seen[i - 1])).toBe(true);                        // and never back
+  expect(seen.at(-1)).toBeCloseTo(50, 0);
 });
 
 test("the next section of a survey comes from the right, the one before from the left", async ({ page, baseURL }) => {
   await survey(page, baseURL);
   await watch(page);
+  const turns = async () => (await moved(page)).filter(m => m.startsWith("page-"));
   await page.locator(".sva-next").click();
   await expect(page.locator(".sva-page")).toHaveClass(/\bnext\b/);
   await expect(page.getByText("二つ目の質問")).toBeVisible();
+  await expect.poll(turns).toEqual(["page-next sva-page"]);                              // (what starts is told with the next picture: only then back)
   await page.locator(".sva-nav .btn:not(.primary)").first().click();
   await expect(page.locator(".sva-page")).toHaveClass(/\bback\b/);
   await expect(page.getByText("一つ目の質問")).toBeVisible();
-  await settled(page);                                                                   // (what starts is told with the next frame)
-  expect((await moved(page)).filter(m => m.startsWith("page-"))).toEqual(["page-next sva-page", "page-back sva-page"]);
+  await expect.poll(turns).toEqual(["page-next sva-page", "page-back sva-page"]);
+  await settled(page);
+  expect(await turns()).toHaveLength(2);                                                 // each page came once
   // An answer draws the page again where it is: nothing slides
   await watch(page);
   await page.locator(".sva-opt").first().click();
   await settled(page);
-  expect((await moved(page)).filter(m => m.startsWith("page-"))).toEqual([]);
+  expect(await turns()).toEqual([]);
 });
 
 test.describe("with 「動きを減らす」", () => {

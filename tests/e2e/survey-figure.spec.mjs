@@ -350,9 +350,9 @@ test("large, on the whole window: the arrow keys lead from figure to figure", as
   await byId(page, "fig-big-g1").click();
   const stage = byId(page, "fig-stage");
   await expect(stage).toHaveAttribute("aria-label", /^最も聞き取りにくかった条件はどれですか。/);
-  const [box, view] = [await stage.locator("svg").boundingBox(), page.viewportSize()];
-  expect(box.width).toBeGreaterThan(view.width * 0.95);
-  expect(box.height).toBeGreaterThan(view.height * 0.7);
+  const box = () => stage.locator("svg").boundingBox(), view = page.viewportSize();
+  await expect.poll(async () => (await box()).width).toBeGreaterThan(view.width * 0.95);  // (it grows out of its button)
+  expect((await box()).height).toBeGreaterThan(view.height * 0.7);
   await expect(byId(page, "fig-big-prev")).toBeDisabled();
   await page.keyboard.press("ArrowRight");
   await expect(stage).toHaveAttribute("aria-label", /^授業の前の理解度/);

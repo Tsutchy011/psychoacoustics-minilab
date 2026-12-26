@@ -86,8 +86,8 @@ test("conditions and right answers chosen by hand give means and SDs; everything
   await byId(page, "an-level-0-11").getByRole("button", { name: "小", exact: true }).click();
 
   // Names that change between press and release (a word still being converted in the field ends with the press): it counts
-  const small = byId(page, "an-level-0-0").getByRole("button", { name: "小", exact: true }), at = await small.boundingBox();
-  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  const small = byId(page, "an-level-0-0").getByRole("button", { name: "小", exact: true });
+  await small.hover();                                                                     // (the last press was at the end of the table: the first row can be out of sight)
   await page.mouse.down();
   await byId(page, "an-cond-levels-0").evaluate(n => { n.value = "大、中、小、なし"; n.dispatchEvent(new Event("input", { bubbles: true })); });
   await expect(byId(page, "an-level-0-0").getByRole("button")).toHaveCount(4);
