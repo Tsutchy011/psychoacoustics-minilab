@@ -5,6 +5,9 @@
 // these very answers; the groups to compare. Folded below: whose answers count, how numbers are shown, names and order,
 // headings and colours. A change shows at once, and so do new answers. Before there are any, the figures are drawn from
 // made-up answers and say so, so that they can be prepared before class. Nothing leaves this browser.
+// Above the figures stand the ways to deal with many at once: 結果を画像にして配る, one picture for each section of the survey
+// (js/survey/section-card.js), and for questions with the same choices a line that makes all of their figures, or gives
+// them one style (js/survey/style-card.js). Under each figure: what was played, as the teacher writes it for the class.
 //   createFigures({ form, state, save, rows, anyone, ui, about, saveCsv, earlier, cats, hide, sample, open, counted })
 //     → { node, button(id), count(), show(on), update(), destroy() }
 //     state.figs: the definitions (js/survey/figure.js), kept by the panel; state.figFrom: the day of the handout they
@@ -14,7 +17,7 @@
 //     cats(question), hide(question): the teacher's categories and hidden words of written answers; sample(): one
 //     made-up set of answers, as stored; open(): bring this tab to the front; counted(): the number of figures changed;
 //     others: a node that stands between the figures and おすすめの図 (the cards of 条件別の集計); offers(): the buttons
-//     that make one of those
+//     that make one of those. state.sheet: the choices of the pictures to hand out
 // Styles: .sv-fig-* in css/survey-panel.css.
 
 import { t, lang, plain } from "../i18n.js";
@@ -22,85 +25,26 @@ import { el, put, toast, saveBlob } from "../util.js";
 import { DEMO } from "../api.js";
 import { breakJa } from "../wrap-ja.js";
 import { palette, LIGHT, svgToPng } from "../charts.js";
+import { noteMark } from "../svg-text.js";
 import { daysText, fileName, reportSvg } from "../report.js";
 import { resultWords } from "../result-words.js";
 import { growFrom, icon, menuButton, OUT_MS } from "../ui.js";
 import { FIGS_READ } from "../kept.js";
-import { parseValue } from "./form.js";
-import { addPageWords } from "./words.js";
+import { LIMITS, parseValue, questions } from "./form.js";
 import {
-  FIG_LIMITS, FAMILY, SERIES, sourcesOf, groupings, pick, figureOf, cleanFig, newFigId, itemsOf, moved, swapped, rightOf, suggestions,
+  FIG_LIMITS, FAMILY, SERIES, sourcesOf, groupings, pick, figureOf, cleanFig, firstFig, newFigId, itemsOf, moved, playedIn, playedOf, swapped, rightOf, seriesOf, styleOf, suggestions, withStyle,
 } from "./figure.js";
-import { figSvg } from "./figure-chart.js";
+import { figSvg, footHeight } from "./figure-chart.js";
 import {
-  sourceWords, valueText, varName, levelText, groupText, titleOf, figWords, resultText, textOf, tableOf, csvLines, figReport,
+  sourceWords, varName, levelText, groupText, titleOf, figWords, resultText, textOf, tableOf, csvLines, figReport, playedText,
 } from "./figure-text.js";
-import ja from "./i18n/figure.ja.js";
-import en from "./i18n/figure.en.js";
+import { cleanSheet } from "./section-report.js";
+import { openSheets } from "./section-card.js";
+import { alikeOf, figsOf, openStyle } from "./style-card.js";
+import { w, p, copyOf, between, without, same, fill, field, seg, menu, flag, number, thumb, styleParts } from "./figure-set.js";
 
-addPageWords("svf.", ja, en);
-
-const w = (key, vars) => t("svf." + key, vars);
-/** The same for places that draw no line breaks themselves: labels, placeholders, options, files, pictures. */
-const p = (key, vars) => plain(w(key, vars));
 const WIDTH = { min: 480, max: 860, phone: 640, report: 760, png: 1920 };        // of the sheet; of a saved picture in px
 const SAMPLE = 24;                       // made-up respondents
-const TOPS = [3, 5, 8, 10, 15, 20, 30, 40];
-const COLORS = ["", "1", "2", "3", "4", "5", "6", "mono"];
-/** What each kind of figure lets one choose, and in which order. */
-const USES = {
-  bar: ["unit", "sort", "top", "line", "values", "share"], column: ["unit", "sort", "top", "line", "values", "share"],
-  donut: ["unit", "sort", "values"], stack: ["unit", "sort", "values"], likert: ["sort", "values"], heat: ["unit", "sort", "values"], cloud: ["top"],
-  hist: ["unit", "stat", "bins", "line"], dots: ["sort", "stat", "line"], box: ["sort", "flip", "stat", "dots", "line"], violin: ["sort", "flip", "dots", "line"],
-  mean: ["shape", "err", "sort", "flip", "dots", "line", "join", "values"], pair: ["stat", "line", "values"], scatter: ["fit"], corr: [],
-};
-const AXES = { bar: ["xName"], stack: ["xName"], heat: ["xName"], donut: [], cloud: [], corr: [] };        // the others: both
-
-const copyOf = x => JSON.parse(JSON.stringify(x));
-const between = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const without = (list, some) => list.filter(k => !some.includes(k));
-const same = (a, b) => a.length === b.length && a.every(k => b.includes(k));
-/** A number as it is typed: 48.2, ４８, −1, or 23:30 where the answers are times. Nothing, or something else: null. */
-function toNum(s, unit) {
-  const x = String(s).normalize("NFKC").replace(/[−ー–]/g, "-").trim(), m = unit ? x.match(/^(-?\d{1,3}):(\d{2})$/) : null;
-  if (m) return Number(m[1]) * 60 + Number(m[2]);
-  return x === "" || !Number.isFinite(Number(x)) ? null : Number(x) * (unit === "clock" ? 60 : 1);
-}
-
-// ---------------------------------------------------------------- parts of the page
-
-const typing = a => !!a && a.matches('textarea, input:not([type="checkbox"], [type="radio"])');
-/**
- * Fill a part of the settings anew. The focus stays on the same control (data-fk), and a list stays where it was scrolled
- * to (data-top). A field that is being typed in is left alone; so is an open menu while only the answers have changed.
- */
-function fill(node, build, live = false) {
-  const a = document.activeElement, inside = !!a && node.contains(a);
-  if (inside && (typing(a) || (live && a.matches("select")))) return;
-  const fk = inside ? a.dataset.fk : "", tops = [...node.querySelectorAll("[data-top]")].map(n => [n.dataset.top, n.scrollTop]);
-  put(node, build());
-  for (const [k, y] of tops) { const n = node.querySelector(`[data-top="${k}"]`); if (n) n.scrollTop = y; }
-  let b = fk ? node.querySelector(`[data-fk="${CSS.escape(fk)}"]`) : null;
-  if (b && b.disabled) b = b.parentNode.querySelector("button:not(:disabled)");
-  if (b) b.focus({ preventScroll: true });
-}
-
-const field = (label, ...kids) => el("div", { class: "field sv-an-field" }, el("span", {}, label), ...kids);
-/** One of a few: buttons side by side. */
-const seg = (key, options, value, onPick, label) => el("div", { class: "seg sv-an-seg", role: "group", "aria-label": label, "data-testid": "fig-" + key },
-  options.map(o => el("button", { type: "button", "aria-pressed": String(o.id === value), "data-value": o.id, "data-fk": `${key}:${o.id}`, onclick: () => { if (o.id !== value) onPick(o.id); } }, o.label)));
-/** One of many: a menu. */
-const menu = (key, options, value, onPick, label) => {
-  const node = el("select", { "aria-label": label, "data-fk": key, "data-testid": "fig-" + key, onchange: () => onPick(node.value) }, options.map(o => el("option", { value: o.id, selected: o.id === value }, plain(o.label))));
-  return node;
-};
-const flag = (key, on, onPick, label) => el("label", { class: "choice" }, el("input", { type: "checkbox", checked: on, "data-fk": key, "data-testid": "fig-" + key, onchange: e => onPick(e.target.checked) }), el("span", {}, label));
-const number = (key, value, unit, onSet, label, ph = "") => {
-  const node = el("input", { type: "text", inputmode: unit ? "text" : "decimal", class: "sv-fig-num", autocomplete: "off", "aria-label": label, placeholder: ph, "data-fk": key, "data-testid": "fig-" + key, oninput: () => onSet(toNum(node.value, unit)) });
-  node.value = value == null ? "" : valueText(value, unit);
-  return node;
-};
-
 // ---- what a mark says: under the pointer, or when it is tapped
 
 let bubble = null;
@@ -173,7 +117,6 @@ export function createFigures({
   }
   const work = def => figureOf(form, def, D.rows, D.ctx);
   const wordsFor = (R, def) => { const x = figWords(R, def, t); if (D.made) x.made = p("c.madeMark"); return x; };
-  const thumb = (R, def, width) => { const s = el("span", { class: "sv-fig-thumb", "aria-hidden": "true" }); s.innerHTML = figSvg(R, def, { width, small: true, pal: palette(), words: figWords(R, def, t) }).replace(/ role="img"/, ""); return s; };
 
   const qName = no => (no ? p("q", { n: no }) : "");
   const titled = s => plain(s.title) || p("c.of.untitled");
@@ -195,7 +138,7 @@ export function createFigures({
       const d = own(id);
       if (d) { open(); if (!cards.has(d.id)) drawList(); cards.get(d.id).show(); return; }
       const sorted = cats(id);
-      make({ of: [sorted && sorted.list.length ? id + "#" : id] });
+      make(sorted && sorted.list.length ? { of: [id + "#"] } : firstFig(form, id, defs, D.ctx));
     } });
     buttons.set(id, { node, q });
     nameButton(id);
@@ -204,7 +147,15 @@ export function createFigures({
 
   // ---------------------------------------------------------------- the tab
 
-  const newBtn = el("button", { type: "button", class: "btn primary", "data-testid": "fig-new", onclick: () => make({ of: [] }) }, w("c.new"));
+  // 結果を画像にして配る: what most teachers come for stands first, and works without a single figure of their own
+  const dialog = opened => { if (tab.dlg) tab.dlg.close(); tab.dlg = opened; };
+  const parted = form.items.some(it => it.type === "section");
+  const give = el("section", { class: "card sv-fig-give", "aria-labelledby": "figGive", "data-testid": "fig-give" },
+    el("h3", { class: "h-sm", id: "figGive" }, w("c.give")), el("p", { class: "hint" }, w(parted ? "c.give.lead" : "c.give.leadOne")),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", "data-testid": "fig-sheets", onclick: () => dialog(openSheets(src, { closed: () => { tab.dlg = null; } })) }, w(parted ? "c.give.sheets" : "c.give.sheet"))));
+  give.hidden = !questions(form).length;
+  const bars = el("div", { class: "sv-fig-bars", "data-testid": "fig-bars" });
+  const newBtn = el("button", { type: "button", class: "btn", "data-testid": "fig-new", onclick: () => make({ of: [] }) }, w("c.new"));
   const allBtn = el("button", { type: "button", class: "btn", "data-testid": "fig-all", onclick: () => saveAll() }, w("c.all"));
   const lead = el("p", { class: "sv-fig-lead" }, w("c.lead"));
   const madeNote = el("p", { class: "sv-fig-made", role: "status", "data-testid": "fig-made" }, w("c.made"));
@@ -213,9 +164,10 @@ export function createFigures({
   const ideas = el("details", { class: "more sv-fig-ideabox", "data-testid": "fig-ideas" }, el("summary", { onclick: () => { tab.ideas = !ideas.open; } }, w("c.ideas")), el("div", { class: "stack" }, el("p", { class: "hint" }, w("c.ideas.note")), ideaList,
     trials.length ? el("div", { class: "stack tight" }, el("p", { class: "hint" }, w("c.ideas.trials")), el("div", { class: "row" }, trials)) : null));
   ideas.addEventListener("toggle", () => { if (ideas.open && on) drawIdeas(); });
-  const node = el("div", { class: "sv-figtab", "data-testid": "figures" }, el("div", { class: "sv-fig-top" }, lead, el("div", { class: "row" }, newBtn, allBtn)), madeNote, list, others, ideas);
+  const node = el("div", { class: "sv-figtab", "data-testid": "figures" }, give, el("div", { class: "sv-fig-top" }, lead, el("div", { class: "row" }, newBtn, allBtn)), madeNote, bars, list, others, ideas);
   // A control must not be replaced between press and release: new answers wait until then
-  node.addEventListener("pointerdown", () => { held = true; });
+  const hold = () => { held = true; };
+  node.addEventListener("pointerdown", hold);
   const letGo = () => { if (held) setTimeout(() => { held = false; if (stale && on) refresh(); }, 80); };
   addEventListener("pointerup", letGo, true);
   addEventListener("pointercancel", letGo, true);
@@ -228,8 +180,55 @@ export function createFigures({
   const lit0 = of => (of.length === 1 ? rightOf(form, of[0]) : []);
   function make(raw) {
     if (defs.length >= FIG_LIMITS.figs) { toast(w("c.max", { max: FIG_LIMITS.figs })); return; }
-    add(clean({ mark: lit0(raw.of), ...raw, id: freshId() }), defs.length, { settings: true });
+    add(clean({ mark: lit0(raw.of), stimulus: heard(raw.of), ...raw, id: freshId() }), defs.length, { settings: true });
   }
+  /** What was played in these questions, as the teacher has written it under another figure. */
+  const heard = of => Object.assign({}, ...defs.map(d => Object.fromEntries(Object.entries(d.stimulus).filter(([k]) => of.some(x => x.split(/[.#]/)[0] === k.split(".")[0])))));
+  /** The figures of several questions, one for each that has none yet, all in the same style; each stands where its question does. */
+  function makeAll(ids) {
+    const some = ids.filter(id => !own(id)).slice(0, Math.max(0, FIG_LIMITS.figs - defs.length)), left = ids.filter(id => !own(id)).length - some.length;
+    if (!some.length) { toast(w("c.max", { max: FIG_LIMITS.figs })); return; }
+    for (const c of cards.values()) c.fold();
+    const made = some.map(id => {
+      const all = seriesOf(form).find(s => s.ids.includes(id)).ids, before = all.slice(0, all.indexOf(id)).map(own).filter(Boolean).pop(), after = all.slice(all.indexOf(id)).map(own).find(Boolean);
+      const def = clean({ ...firstFig(form, id, defs, D.ctx), stimulus: heard([id]), id: freshId() });
+      ui.delete(def.id);
+      defs.splice(before ? defs.indexOf(before) + 1 : after ? defs.indexOf(after) : defs.length, 0, def);
+      return def;
+    });
+    keep();
+    open();
+    drawList();
+    cards.get(made[0].id).show();
+    toast([w("c.madeN", { n: made.length }), left ? w("c.madeLeft", { n: left, max: FIG_LIMITS.figs }) : ""].filter(Boolean).join(plain(t("svf.sp"))), 0, { label: w("c.undo"), testid: "fig-unmake", run: () => takeOut(made) });
+  }
+  function takeOut(some) {
+    for (const def of some) {
+      const c = cards.get(def.id), i = defs.indexOf(def);
+      if (i >= 0) defs.splice(i, 1);
+      if (c) { if (sizes) sizes.unobserve(c.pic); cards.delete(def.id); }
+    }
+    keep();
+    drawList();
+  }
+  /** These figures in the style of `like`, a definition. What was there comes back at a press. */
+  function restyle(ids, like, { items = false, said = "c.style.done" } = {}) {
+    const style = styleOf(like, work(like).kind), was = [], stay = [];
+    for (const d of defs) {
+      if (!ids.includes(d.id)) continue;
+      const next = withStyle(form, d, style, D.ctx, { items });
+      was.push(copyOf(d));
+      Object.assign(d, next.def);
+      if (next.kept) stay.push(defs.indexOf(d) + 1);
+    }
+    if (!was.length) return;
+    redrawn();
+    toast([w(said, { n: was.length }), stay.length ? w("c.style.stay", { figs: figList(stay) }) : ""].filter(Boolean).join(plain(t("svf.sp"))), 0, { label: w("c.undo"), testid: "fig-unstyle", run: () => {
+      for (const x of was) { const d = defs.find(y => y.id === x.id); if (d) Object.assign(d, clean(x)); }
+      redrawn();
+    } });
+  }
+  const redrawn = () => { keep(); for (const c of cards.values()) c.update(); drawTop(); drawIdeas(); };
   const freshId = () => newFigId(new Set([...defs.map(d => d.id), ...(gone ? [gone.def.id] : [])]));
   function add(def, i, { settings = false } = {}) {
     if (settings) for (const c of cards.values()) c.fold();         // one figure at a time is being worked on
@@ -284,6 +283,36 @@ export function createFigures({
     lead.hidden = defs.length > 0;
     madeNote.hidden = !D.made;
     allBtn.hidden = D.made || defs.length < 2;
+    drawBars();
+  }
+
+  // ---- questions with the same choices (環境音クイズ: 1番 to 8番): one press for all of them
+
+  /** 図1〜図4・図7: the numbers of figures, those in a row as from … to. */
+  function figList(nos) {
+    const runs = [];
+    for (const n of [...nos].sort((a, b) => a - b)) { const r = runs[runs.length - 1]; if (r && r[1] === n - 1) r[1] = n; else runs.push([n, n]); }
+    return runs.map(([a, b]) => (a === b ? p("c.no", { n: a }) : p(b === a + 1 ? "c.no.two" : "c.no.to", { a: p("c.no", { n: a }), b: p("c.no", { n: b }) }))).join(p("dot"));
+  }
+  const alike = seriesOf(form), byHead = seriesOf(form, { by: "head" }), short = s => { const x = [...plain(s || "").trim()]; return x.length > 16 ? x.slice(0, 15).join("") + "…" : x.join(""); };
+  const askedAs = new Map(form.items.map(it => [it.id, it.title || ""]));
+  function bar(set) {
+    const none = set.ids.filter(id => !own(id)), figs = figsOf(defs, set.ids);
+    const name = i => [qName(set.nos[i]), short(askedAs.get(set.ids[i]))].filter(Boolean).join(" "), from = p("c.alike.from", { a: name(0), b: name(set.ids.length - 1) });
+    const heads = none.length ? byHead.filter(h => h.head && h.ids.every(id => set.ids.includes(id))).map(h => ({ h, ids: h.ids.filter(id => none.includes(id)) })).filter(x => x.ids.length) : [];
+    const text = !none.length ? w("c.alike.figs", { figs: figList(figs.map(d => defs.indexOf(d) + 1)) }) : figs.length ? w("c.alike.left", { all: set.ids.length, n: none.length }) : w("c.alike", { n: set.ids.length });
+    return el("div", { class: "hint-band sv-fig-bar", "data-testid": "fig-bar" },
+      el("div", {}, el("b", {}, text), none.length ? el("span", { class: "ugc", text: breakJa(set.section.title ? p("c.alike.in", { sec: plain(set.section.title), qs: from }) : from) }) : null),
+      el("div", { class: "row" },
+        none.length ? el("button", { type: "button", class: "btn pill", "data-fk": "make:" + set.ids[0], "data-testid": "fig-bar-make", onclick: () => makeAll(none) }, w(figs.length ? "c.alike.makeLeft" : "c.alike.make", { n: none.length })) : null,
+        heads.length > 1 ? menuButton({ class: "btn pill", "data-testid": "fig-bar-heads" }, [w("c.alike.heads"), icon("chev", "dn")], () => heads.map(x => ({ label: w("c.alike.head", { head: x.h.head, n: x.ids.length }), run: () => makeAll(x.ids), testid: "fig-bar-head" }))) : null,
+        figs.length > 1 ? el("button", { type: "button", class: "btn pill", "data-fk": "style:" + set.ids[0], "data-testid": "fig-bar-style", onclick: () => style1(figs[0], figs.map(d => d.id)) }, w("c.alike.style", { n: figs.length })) : null));
+  }
+  const style1 = (base, ids) => dialog(openStyle(src, { base, ids, closed: () => { tab.dlg = null; } }));
+  function drawBars() {
+    const some = alike.filter(s => s.ids.some(id => !own(id)) || figsOf(defs, s.ids).length > 1), few = some.length > 3 && !tab.bars ? some.slice(0, 2) : some;
+    fill(bars, () => [...few.map(bar), few.length < some.length ? el("div", { class: "row" }, el("button", { type: "button", class: "btn quiet", "data-testid": "fig-bars-more", onclick: () => { tab.bars = true; drawBars(); } }, w("c.alike.more", { n: some.length - few.length }))) : null].filter(Boolean));
+    bars.hidden = !some.length;
   }
 
   // ---- figures to start with
@@ -312,6 +341,8 @@ export function createFigures({
   async function savePicture(svg, name) {
     try { saveBlob(await svgToPng(svg, scaleOf(svg)), name); saved(); } catch { toast(t("err.other", { code: "png" })); }
   }
+  /** What was played, as it stands under a figure in a picture. */
+  const heardIn = (R, def) => (def.parts.stimulus ? playedText(form, R, def, t) : []);
   /** The first lines of a picture with explanation: the class and the survey; the day. */
   function origin() {
     const a = about();
@@ -321,7 +352,7 @@ export function createFigures({
     const a = about(), from = origin(), some = defs.map((def, i) => ({ def, i, R: work(def) })).filter(x => x.R.kind && x.R.people);
     if (!some.length) return;
     const svg = reportSvg({ eyebrow: a.survey && a.title ? a.title : "", title: a.survey || a.title || p("tab"), sub: from.sub, foot: plain(t("rep.foot")),
-      charts: some.map(({ def, i, R }) => ({ title: p("c.no", { n: i + 1 }), svg: figSvg(R, def, { width: WIDTH.report, pal: LIGHT, words: wordsFor(R, def) }), text: textOf(R, def, t) })) });
+      charts: some.map(({ def, i, R }) => ({ title: p("c.no", { n: i + 1 }), svg: figSvg(R, def, { width: WIDTH.report, pal: LIGHT, words: wordsFor(R, def) }), played: heardIn(R, def), text: textOf(R, def, t) })) });
     savePicture(bare(svg), fileName([a.title, p("c.allFile"), a.day], "png"));
   }
 
@@ -347,6 +378,7 @@ export function createFigures({
     });
     const pic = tips(el("div", { class: "sv-fig-pic", role: "img", "data-testid": "fig-chart-" + id }));
     const words = resultWords({ name: "fig-text-" + id, level: 4, max: FIG_LIMITS.note, ui: u, auto: () => resultText(R, def, t), get: () => def.note, set: s => { def.note = clean({ ...def, note: s }).note; keep(); } });
+    const played = el("div", { class: "sv-fig-played", "data-testid": "fig-played-" + id });
     const table = el("div", { class: "tablewrap" });
     const tableBox = el("details", { class: "more", "data-testid": "fig-table-" + id }, el("summary", {}, w("c.table")), table);
     tableBox.open = u.tableOpen;
@@ -361,7 +393,7 @@ export function createFigures({
     const saves = el("div", { class: "row sv-fig-save" }, copyBtn, saveBtn);
     const about1 = el("div", { class: "sv-fig-about" }, words.node, tableBox);
     const set = el("div", { class: "sv-fig-set", id: "figS-" + id });
-    const out = el("div", { class: "sv-fig-out" }, pic, saves, about1);
+    const out = el("div", { class: "sv-fig-out" }, pic, played, saves, about1);
     const node1 = el("section", { class: "card sv-fig", "data-testid": "fig-card-" + id, "aria-labelledby": "figT-" + id },
       el("div", { class: "sv-fig-head" }, head, el("div", { class: "row" }, gear, big, more)), el("div", { class: "sv-fig-cols" }, set, out));
 
@@ -406,6 +438,7 @@ export function createFigures({
       number1();
       node1.classList.toggle("untitled", !def.parts.title || !has);        // the picture has no title: the heading shows it
       drawPic();
+      drawPlayed();
       saves.hidden = about1.hidden = !real;
       big.disabled = !has;
       if (!real) return;
@@ -422,6 +455,39 @@ export function createFigures({
       pic.classList.toggle("stay", u.open && sheetOf(pic.innerHTML)[1] < innerHeight * 0.55);          // on narrow screens it stays in sight above the settings
       pic.setAttribute("aria-label", [W.title, ...W.sub, W.made || "", ...(D.made || !R.people ? [R.people ? "" : W.none] : textOf(R, def, t))].filter(Boolean).join(" "));
     }
+    // ---- どんな音だったか, under the picture: as it is read, and as it is written
+
+    const said = playedIn(form);
+    /** What the teacher writes; as long as it is what the questionnaire says, nothing of its own. */
+    function hear(key, text) {
+      const next = { ...def.stimulus, [key]: text };
+      if (text.trim() === said.get(key)) delete next[key];
+      def.stimulus = clean({ ...def, stimulus: next }).stimulus;
+      keep();
+    }
+    function drawPlayed() {
+      const all = playedOf(form, def, R.vars, { all: true }), some = all.filter(x => x.text), rowOf = x => (x.v ? plain(x.v.row || "") : "");
+      played.hidden = !all.length || !def.parts.stimulus;
+      if (played.hidden) { u.hear = false; put(played); return; }
+      const which = all.map(x => x.id).join();
+      if (u.hear) { if (played.dataset.of !== which || !played.querySelector("textarea")) { played.dataset.of = which; writePlayed(all, rowOf); } return; }
+      const write = label => el("button", { type: "button", class: "btn quiet", "data-testid": "fig-played-edit", onclick: () => { u.hear = true; drawPlayed(); played.querySelector("textarea").focus(); } }, label);
+      const mark = el("span", { class: "sv-fig-noteic", "aria-hidden": "true" });
+      mark.innerHTML = `<svg viewBox="0 0 12 16">${noteMark(0, 0, 14.8, "currentColor")}</svg>`;
+      put(played, some.length ? [mark, el("div", { class: "sv-fig-heard ugc" }, some.map(x => el("p", {}, rowOf(x) ? el("b", { text: breakJa(rowOf(x)) }) : null, el("span", { text: breakJa(x.text) })))), write(w("c.played.edit"))] : write([mark, w("c.played.add")]));
+    }
+    function writePlayed(all, rowOf) {
+      const done = () => { u.hear = false; drawPlayed(); const b = played.querySelector("button"); if (b) b.focus({ preventScroll: true }); };
+      const one = all.length === 1, back = all.some(x => said.get(x.id) && x.id in def.stimulus);
+      put(played, el("div", { class: "field sv-fig-hear" }, el("span", {}, w("c.played")), el("p", { class: "hint" }, w("c.played.note")),
+        all.map((x, i) => {
+          const area = el("textarea", { class: "ugc", rows: one ? "2" : "1", maxlength: String(LIMITS.stimulus), placeholder: i ? "" : p("c.played.ph"), "aria-label": rowOf(x) || p("c.played"), "data-testid": "fig-played-area", oninput: () => hear(x.id, area.value) });
+          area.value = x.text;
+          return one ? area : el("label", { class: "sv-fig-hearrow" }, el("span", { class: "ugc", text: breakJa(rowOf(x) || p("c.played.all")) }), area);
+        }),
+        el("div", { class: "row" }, el("button", { type: "button", class: "btn", "data-testid": "fig-played-done", onclick: done }, t("rep.done")),
+          back ? el("button", { type: "button", class: "btn quiet", "data-testid": "fig-played-back", onclick: () => { for (const x of all) hear(x.id, said.get(x.id) || ""); done(); } }, w("c.played.back")) : null)));
+    }
     function number1() {
       const n = defs.indexOf(def) + 1;
       put(no, w("c.no", { n }));
@@ -432,9 +498,9 @@ export function createFigures({
 
     const file = (what, ext) => fileName([about().title, titleOf(R, def, t), what, about().day], ext);
     /** The picture as it stands on the page, on white. */
-    const picture = () => bare(figSvg(R, def, { width: innerWidth < WIDTH.phone ? WIDTH.phone : between(width, WIDTH.min, WIDTH.max), pal: LIGHT, words: W }));
+    const picture = () => bare(figSvg(R, def, { width: innerWidth < WIDTH.phone ? WIDTH.phone : between(width, WIDTH.min, WIDTH.max), pal: LIGHT, words: { ...W, played: heardIn(R, def) } }));
     function savePng() { return savePicture(picture(), file(p("c.file.fig"), "png")); }
-    function saveReport() { return savePicture(bare(figReport(R, def, t, origin())), file(p("c.file.report"), "png")); }
+    function saveReport() { return savePicture(bare(figReport(R, def, t, { ...origin(), form })), file(p("c.file.report"), "png")); }
     function saveSvg() { saveBlob(new Blob([picture()], { type: "image/svg+xml" }), file(p("c.file.fig"), "svg")); saved(); }
     function saveTable() {
       const a = about();
@@ -450,6 +516,7 @@ export function createFigures({
 
     // ---- the settings: one part after the other, each filled by its own function
 
+    const style = styleParts({ now: () => ({ def, R }), work, change, type });
     let parts = null;
     function part(key, build, { step = 0, fold = false, shown = () => true, sum = null } = {}) {
       const box = el("div", { class: "sv-fig-in" }), hid = `figH-${id}-${key}`, note = sum ? el("span", { class: "summary-note" }) : null;
@@ -466,15 +533,26 @@ export function createFigures({
       set.hidden = false;
       if (!parts) {
         parts = [
-          part("of", questionPart, { step: 1 }), part("kind", kindPart, { step: 2 }), part("by", groupPart, { step: 3, shown: () => def.of.length > 0 }),
+          part("of", questionPart, { step: 1 }), part("kind", style.kind, { step: 2 }), part("by", groupPart, { step: 3, shown: () => def.of.length > 0 }),
           part("where", wherePart, { fold: true, shown: () => def.of.length > 0, sum: () => (def.where.length ? w("c.where.sum", { n: R.of, k: R.asked }) : "") }),
-          part("how", howPart, { fold: true, shown: () => howPart().length > 0 }),
+          part("how", () => style.how(), { fold: true, shown: () => style.how().length > 0 }),
           part("items", itemsPart, { fold: true, shown: () => !!R.kind && itemSets().length > 0 }),
-          part("look", lookPart, { fold: true, shown: () => !!R.kind }),
+          part("look", () => [...style.names(), ...style.color(), ...style.shape()], { fold: true, shown: () => !!R.kind }),
         ];
-        put(set, parts.map(x => x.node), el("div", { class: "row" }, el("button", { type: "button", class: "btn", "data-testid": "fig-close-" + id, onclick: () => { settings(false); gear.focus({ preventScroll: true }); } }, w("c.close"))));
+        put(set, parts.map(x => x.node), others1, el("div", { class: "row" }, el("button", { type: "button", class: "btn", "data-testid": "fig-close-" + id, onclick: () => { settings(false); gear.focus({ preventScroll: true }); } }, w("c.close"))));
       }
       for (const x of parts) x.draw(live);
+      drawOthers();
+    }
+    /** At the end of the settings: the same style for other figures. */
+    const others1 = el("div", { class: "hint-band sv-fig-bar", "data-testid": "fig-others-" + id });
+    function drawOthers() {
+      const set1 = alikeOf(form, def), like = set1 ? figsOf(defs, set1.ids).filter(d => d !== def).map(d => d.id) : [];
+      others1.hidden = defs.length < 2 || !R.kind;
+      if (others1.hidden) return;
+      fill(others1, () => [el("div", {}, el("b", {}, w("c.style.use")), el("span", {}, w("c.style.keep"))), el("div", { class: "row" },
+        like.length ? el("button", { type: "button", class: "btn primary", "data-fk": "alike", "data-testid": "fig-style-alike", onclick: () => restyle(like, def, { said: "c.style.used" }) }, w("c.style.useAlike", { n: like.length })) : null,
+        el("button", { type: "button", class: "btn", "data-fk": "pick", "data-testid": "fig-style-pick", onclick: () => style1(def, [id, ...like]) }, w("c.style.pick")))]);
     }
 
     /** The first question of the figure comes into sight in its list. */
@@ -509,17 +587,6 @@ export function createFigures({
       // Every row of a table question: the question itself
       for (const s of sources) if (s.vars.length > 1 && s.vars.every(v => next.of.includes(v.id))) next.of = next.of.flatMap(x => (x === s.vars[0].id ? [s.id] : s.vars.some(v => v.id === x) ? [] : [x]));
       change({ ...next, ...(same(def.mark, lit0(def.of)) ? { mark: lit0(next.of) } : {}) });
-    }
-
-    // 2  Which kind
-
-    function kindPart() {
-      if (!R.kinds.length) return [el("p", { class: "hint" }, def.of.length ? w("none.kind") : w("c.kind.note"))];
-      return [el("div", { class: "sv-fig-kinds", role: "group", "aria-label": p("c.kind"), "data-testid": "fig-kinds" }, R.kinds.map((k, i) => {
-        const d = { ...def, kind: k }, now = k === R.kind;
-        return el("button", { type: "button", "aria-pressed": String(now), "data-fk": "k:" + k, "data-testid": "fig-kind-" + k, onclick: () => { if (!now || def.kind !== k) change({ kind: k }); } },
-          thumb(now ? R : work(d), d, 104), el("span", {}, w("kind." + k)), i === 0 && R.kinds.length > 1 ? el("small", {}, w("c.kind.best")) : null);
-      }))];
     }
 
     // 3  Which groups
@@ -560,41 +627,6 @@ export function createFigures({
           def.where.length ? el("p", { class: "hint", role: "status", "data-testid": "fig-where-count" }, w("c.where.count", { n: R.of, k: R.asked })) : null)];
     }
 
-    // How the numbers are shown: what this kind of figure can show in more than one way
-
-    function howPart() {
-      const uses = USES[R.kind] || [], fam = FAMILY[R.kind], unit = R.axis ? R.axis.unit : "", bands = R.xs ? R.xs.length : 0;
-      const one = (key, ids, now = def[key] || ids[0], word = x => x || "auto") => field(w("c." + key), seg(key, ids.map(x => ({ id: x, label: w(`c.${key}.${word(x)}`) })), now, x => change({ [key]: x }), p("c." + key)));
-      const yes = key => flag(key, def[key], x => change({ [key]: x }), w("c." + key));
-      const draw1 = {
-        unit: () => (R.kind !== "hist" || R.group ? one("unit", ["p", "n"], def.unit) : null),
-        sort: () => {
-          const rows1 = ["stack", "likert", "heat"].includes(R.kind), auto = R.multi && !rows1 ? "desc" : "form", number2 = fam !== "count" || rows1;
-          if (fam === "count" ? (rows1 ? R.vars.length < 2 : (R.cats || []).length < 3) : bands < 2) return null;
-          return one("sort", ["form", "desc", "asc"], def.sort || auto, x => (x === "form" ? (def.order.length ? "own" : "form") : number2 ? (x === "desc" ? "high" : "low") : x));
-        },
-        top: () => {
-          const v = R.vars[0], n = v.opts ? v.opts.length : 0, first = v.text ? Math.min(15, n) : 0;
-          if (n < 6 || R.yes) return null;
-          return field(w("c.top"), menu("top", [...(v.text ? [] : [{ id: "0", label: p("c.top.all") }]), ...[...new Set([...TOPS, first, def.top])].filter(x => x > 0 && (x < n || x === def.top || x === first)).sort((a, b) => a - b).map(x => ({ id: String(x), label: p("c.top.n", { n: x }) }))], String(def.top || first), x => change({ top: Number(x) }), p("c.top")));
-        },
-        shape: () => one("shape", ["dot", "bar"]),
-        err: () => one("err", ["sd", "se", "ci", "none"]),
-        stat: () => one("stat", R.kind === "box" ? ["mean", "none"] : ["mean", "med", "none"], R.kind === "box" && def.stat === "med" ? "mean" : def.stat),
-        dots: () => (R.several && R.kind !== "mean" && R.group ? null : one("dots", ["", "on", "off"], def.dots)),
-        flip: () => one("flip", ["", "h", "v"], def.flip),
-        bins: () => (R.axis && !R.axis.scale ? field(w("c.bins"), number("bins", def.bins || null, unit, x => type({ bins: x || 0 }), p("c.bins"), p("c.bins.auto"))) : null),
-        line: () => field(w("c.line"), number("line", def.line, fam === "count" ? "" : unit, x => type({ line: x }), p("c.line"), p("c.line.none"))),
-        values: () => flag("values", def.parts.values, x => change({ parts: { ...def.parts, values: x } }), w("c.values")),
-        share: () => (def.unit === "p" ? yes("share") : null), join: () => (bands > 1 ? yes("join") : null), fit: () => yes("fit"),
-      };
-      const picks = uses.map(k => [k, draw1[k]()]).filter(x => x[1]), isFlag = k => ["values", "share", "join", "fit"].includes(k);
-      const worded = R.all.some(v => v.worded && v.opts.filter(o => !o.other).length > 2);
-      const flags = [...picks.filter(x => isFlag(x[0])).map(x => x[1]), R.test ? yes("test") : null].filter(Boolean);
-      return [...picks.filter(x => !isFlag(x[0])).map(x => x[1]), flags.length ? el("div", { class: "stack tight" }, flags) : null,
-        worded ? field(w("c.score"), seg("score", ["", "up", "down", "off"].map(x => ({ id: x, label: w("c.score." + (x || "auto")) })), def.score, x => change({ score: x }), p("c.score")), el("p", { class: "hint" }, w("c.score.note"))) : null].filter(Boolean);
-    }
-
     // Names, order, what is shown and what stands out
 
     /** Can one item of these have the colour alone? Only where the colours are theirs. */
@@ -614,31 +646,13 @@ export function createFigures({
           star ? el("button", { type: "button", class: "sv-fig-star", "aria-pressed": String(lit), "aria-label": p("c.items.mark", { a }), title: p("c.items.mark", { a }), "data-fk": "m:" + k0, "data-testid": "fig-mark", onclick: () => change({ mark: lit ? without(def.mark, ks) : [...def.mark, ...ks] }) }, "★") : null,
           el("span", { class: "sv-fig-mvs" }, step(-1, "up", "↑"), step(1, "down", "↓")));
       };
-      const stars = sets.some(s => lights(s.what));
+      const stars = sets.some(s => lights(s.what)), v = R.vars[0];
+      // One question without an answer key: is what is picked out here the right answer?
+      const tellRight = stars && R.vars.length === 1 && def.mark.some(k => k.startsWith(v.key + "=")) && !rightOf(form, v.id).length;
       return [el("p", { class: "hint" }, [sets.some(s => s.what !== "vars") ? w("c.items.note") : "", stars ? w("c.items.markNote") : ""].filter(Boolean).join(plain(t("svf.sp")))),
+        tellRight ? flag("right", def.right, x => change({ right: x }), w("c.right")) : null,
         ...sets.map(({ what, items }) => el("div", { class: "sv-fig-items" }, sets.length > 1 ? el("h5", {}, w("c.items." + what)) : null, el("ol", { "data-top": what, "data-testid": "fig-items-" + what }, items.map((x, i) => row(what, items, x, i, lights(what)))))),
         any ? el("div", { class: "row" }, el("button", { type: "button", class: "btn pill", "data-fk": "items-reset", "data-testid": "fig-items-reset", onclick: () => change({ names: {}, order: [], hide: [], mark: lit0(def.of) }) }, w("c.items.reset"))) : null];
-    }
-
-    // Headings, colours, sizes
-
-    function lookPart() {
-      const line1 = (key, max, ph) => {
-        const input = el("input", { type: "text", class: "ugc", maxlength: String(max), "aria-label": p("c." + key), placeholder: ph, "data-fk": key, "data-testid": "fig-" + key, oninput: () => type({ [key]: input.value }) });
-        input.value = def[key];
-        return field(w("c." + key), input);
-      };
-      const cs = palette().cats, swatch = x => el("button", { type: "button", class: "sv-fig-color", "aria-pressed": String(def.color === x), "aria-label": p("c.color." + (x || "auto")), title: p("c.color." + (x || "auto")), "data-value": x, "data-fk": "color:" + x, onclick: () => change({ color: x }) },
-        el("span", { style: x === "" ? `background:conic-gradient(${[0, 1, 2, 3].map(i => `${cs[i]} ${i * 90}deg ${i * 90 + 90}deg`).join(",")})` : x === "mono" ? "background:var(--muted)" : `background:${cs[Number(x) - 1]}` }));
-      const part1 = key => flag("part-" + key, def.parts[key], x => change({ parts: { ...def.parts, [key]: x } }), w("c.parts." + key));
-      return [
-        line1("title", FIG_LIMITS.title, titleOf(R, { ...def, title: "" }, t)),
-        ...(AXES[R.kind] || ["xName", "yName"]).map(k => line1(k, FIG_LIMITS.axis, p("c.axis.auto"))),
-        field(w("c.color"), el("div", { class: "sv-fig-colors", role: "group", "aria-label": p("c.color"), "data-testid": "fig-color" }, COLORS.filter(x => R.kind !== "corr" || !Number(x)).map(swatch))),
-        field(w("c.size"), seg("size", ["m", "l", "xl"].map(x => ({ id: x, label: w("c.size." + x) })), def.size, x => change({ size: x }), p("c.size"))),
-        field(w("c.ratio"), seg("ratio", ["", "16:9", "4:3", "1:1"].map(x => ({ id: x, label: x || w("c.ratio.auto") })), def.ratio, x => change({ ratio: x }), p("c.ratio"))),
-        field(w("c.parts"), el("div", { class: "stack tight" }, part1("title"), part1("note"))),
-      ];
     }
 
     function draw() {
@@ -665,21 +679,28 @@ export function createFigures({
   }
 
   // ---------------------------------------------------------------- 大きく表示: one figure on the whole window, for the projector
+  // The class looks at it: which answer is right, and what was played, are told at a press, for one figure after the other
 
   function showLarge(first) {
-    let i = Math.max(0, defs.indexOf(first));
+    let i = Math.max(0, defs.indexOf(first)), told = false;
     const stage = tips(el("div", { class: "sv-fig-stage", role: "img", "data-testid": "fig-stage" })), at = el("span", { class: "sv-fig-at", "aria-live": "polite" });
-    const go = by => { i = between(i + by, 0, defs.length - 1); draw(); };
+    const go = by => { const was = i; i = between(i + by, 0, defs.length - 1); if (i !== was) told = false; draw(); };
+    const tell = el("button", { type: "button", class: "btn", "data-testid": "fig-big-tell", onclick: () => { told = !told; draw(); } });
     const to = (by, key, sign) => el("button", { type: "button", class: "btn", "aria-label": p("c.big." + key), title: p("c.big." + key), "data-testid": "fig-big-" + key, onclick: () => go(by) }, sign);
     const prev = to(-1, "prev", "←"), next = to(1, "next", "→");
     const full = el("button", { type: "button", class: "btn", "data-testid": "fig-big-full", onclick: () => (document.fullscreenElement ? document.exitFullscreen() : node2.requestFullscreen()).catch(() => {}) }, w("c.big.full"));
     const node2 = el("dialog", { class: "sv-fig-large", tabindex: "-1", "aria-label": p("c.big"), "data-testid": "fig-large" }, stage,
-      el("div", { class: "sv-fig-bigbar" }, el("div", { class: "row" }, prev, at, next), el("div", { class: "row" }, full, el("button", { type: "button", class: "btn", "data-testid": "fig-big-close", onclick: () => node2.close() }, w("c.big.close")))));
+      el("div", { class: "sv-fig-bigbar" }, el("div", { class: "row" }, prev, at, next), el("div", { class: "row" }, tell, full, el("button", { type: "button", class: "btn", "data-testid": "fig-big-close", onclick: () => node2.close() }, w("c.big.close")))));
     full.hidden = typeof node2.requestFullscreen !== "function";
     function draw() {
-      const def = defs[i], R = work(def), W = wordsFor(R, def), wide = Math.max(280, stage.clientWidth), zoom = between(wide / 780, 1, 2.6);
-      stage.innerHTML = figSvg(R, def, { width: wide / zoom, aspect: Math.max(0.3, stage.clientHeight / wide), pal: palette(), words: W });
-      stage.setAttribute("aria-label", [W.title, ...W.sub, W.made || "", ...(D.made ? [] : textOf(R, def, t))].filter(Boolean).join(" "));
+      const own1 = defs[i], R1 = work(own1), right = (R1.right || []).some(k => own1.mark.includes(k)), played = heardIn(R1, own1), quiet = !told && (right || played.length > 0);
+      const def = quiet && right ? { ...own1, mark: without(own1.mark, R1.right), right: false } : own1, R = def === own1 ? R1 : { ...work(def), right: [] };
+      const W = { ...wordsFor(R, def), played: quiet ? [] : played }, wide = Math.max(280, stage.clientWidth), width = wide / between(wide / 780, 1, 2.6);
+      // The lines that a press adds have their place from the start: the bars stay where they are
+      stage.innerHTML = figSvg(R, def, { width, aspect: Math.max(0.3, stage.clientHeight / wide), pal: palette(), words: W, foot: footHeight(R1, own1, { width, words: { ...wordsFor(R1, own1), played } }) });
+      stage.setAttribute("aria-label", [W.title, ...W.sub, W.made || "", ...W.played, ...(D.made || quiet ? [] : textOf(R, def, t))].filter(Boolean).join(" "));
+      tell.hidden = !right && !played.length;
+      put(tell, w(told ? "c.big.hide" : right ? (played.length ? "c.big.tellBoth" : "c.big.tellRight") : "c.big.tellPlayed"));
       put(at, w("c.big.at", { n: i + 1, all: defs.length }));
       prev.disabled = i === 0;
       next.disabled = i === defs.length - 1;
@@ -688,7 +709,11 @@ export function createFigures({
       if (!a || !node2.contains(a) || a.disabled) node2.focus({ preventScroll: true });      // a disabled button would swallow the arrow keys
       hush();
     }
-    const onKey = e => { const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -1, PageDown: 1 }[e.key]; if (by && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); go(by); } };
+    const onKey = e => {
+      if (e.altKey || e.metaKey || e.ctrlKey) return;
+      const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -1, PageDown: 1 }[e.key], show = { ArrowDown: true, ArrowUp: false }[e.key];
+      if (by) { e.preventDefault(); go(by); } else if (show != null && !tell.hidden) { e.preventDefault(); told = show; draw(); }
+    };
     const onSize = () => requestAnimationFrame(() => { if (node2.open) draw(); });
     node2.addEventListener("keydown", onKey);
     node2.addEventListener("close", () => {
@@ -721,10 +746,16 @@ export function createFigures({
     if (had.length !== defs.length || !list.childNodes.length) drawList(); else { drawTop(); drawIdeas(); }
     for (const c of had) c.update();                        // a new card is drawn from these answers already
     if (large) large.draw();
+    if (tab.dlg) tab.dlg.update();
   }
-  const onTheme = () => { if (!on) { stale = true; return; } for (const c of cards.values()) c.repaint(); drawIdeas(); if (large) large.draw(); };
+  const onTheme = () => { if (!on) { stale = true; return; } for (const c of cards.values()) c.repaint(); drawIdeas(); if (large) large.draw(); if (tab.dlg) tab.dlg.update(); };
   addEventListener("themechange", onTheme);
   read();
+  // What the dialogs know of this page. It lives as long as the panel does, so that an open dialog goes on with the figures
+  // of now when they are built anew (something came from another tab or another device)
+  const src = tab.src || (tab.src = {});
+  Object.assign(src, { owner: node, form, data: () => D, defs: () => defs, about, get: () => state.sheet, set: x => { state.sheet = cleanSheet(x); save(); }, work, words: wordsFor, clean, restyle, hold });
+  if (tab.dlg) setTimeout(() => { if (src.owner === node && tab.dlg) tab.dlg.update(); }, 0);
   return {
     node, button,
     count: () => defs.length,
@@ -739,6 +770,7 @@ export function createFigures({
       if (sizes) sizes.disconnect();
       if (large) large.close();
       hush();
+      setTimeout(() => { if (src.owner === node && tab.dlg) tab.dlg.close(); }, 0);          // no other took its place
     },
   };
 }

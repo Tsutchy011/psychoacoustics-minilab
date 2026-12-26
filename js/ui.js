@@ -122,19 +122,20 @@ addEventListener("keydown", () => { touched = false; }, true);
 /**
  * A small dialog. fields: nodes between the heading and the buttons. acts: [{ label, kind: "primary" | "quiet" | "",
  * testid, run }]; run() may return false to keep it open. Enter presses the primary button; Esc and a press beside the
- * sheet close it. → { node, close }
+ * sheet close it. A larger one (cls) can have buttons of its own among the fields, in place of acts: then submit() is what
+ * Enter does. → { node, close }
  */
-export function sheet({ title, lead = "", fields = [], acts = [], testid = "" }) {
+export function sheet({ title, lead = "", fields = [], acts = [], testid = "", cls = "", submit = null }) {
   const id = "sheet" + ++sheets, main = acts.find(a => a.kind === "primary");
   const press = async a => { if (!a.run || (await a.run()) !== false) close(); };
   const quiet = acts.filter(a => a.kind === "quiet"), others = acts.filter(a => a.kind !== "quiet");
   const button = a => el("button", { class: "btn" + (a.kind ? " " + a.kind : ""), type: a === main ? "submit" : "button", "data-testid": a.testid, onclick: a === main ? null : () => press(a) }, a.label);
   const form = el("form", { class: "stack", novalidate: true },
     el("h2", { class: "h-sm", id }, title), lead ? el("p", { class: "hint" }, lead) : null, fields,
-    el("div", { class: "row end sheet-acts" }, quiet.map(button), el("span", { class: "row end" }, others.map(button))));
-  const node = el("dialog", { class: "dlg sheet", "aria-labelledby": id, "data-testid": testid, tabindex: "-1" }, form);
+    acts.length ? el("div", { class: "row end sheet-acts" }, quiet.map(button), el("span", { class: "row end" }, others.map(button))) : null);
+  const node = el("dialog", { class: "dlg sheet" + (cls ? " " + cls : ""), "aria-labelledby": id, "data-testid": testid, tabindex: "-1" }, form);
   const close = () => { if (typeof node.close === "function") node.close(); else node.remove(); };
-  form.addEventListener("submit", e => { e.preventDefault(); if (main) press(main); });
+  form.addEventListener("submit", e => { e.preventDefault(); if (submit) submit(); else if (main) press(main); });
   node.addEventListener("click", e => { if (e.target === node) close(); });
   node.addEventListener("close", () => setTimeout(() => node.remove(), OUT_MS));
   document.body.append(node);

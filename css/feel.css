@@ -16,13 +16,13 @@
 @keyframes screen-in { from { opacity: 0; } }
 
 /* ---- pressing ---- */
-:is(.btn, .icon-btn, .toast-act, .ws-pills button, .seg button, .cat, .subj, .lb-chip, .lb-toggle, .sv-fig-kinds button, .sv-fig-idea, .sv-fig-star, .sv-fig-mv, .sv-fig-color, .sve-preset, .sve-chip, .sve-sum-chip, .sve-pill, .sve-icon) {
+:is(.btn, .icon-btn, .toast-act, .ws-pills button, .seg button, .cat, .subj, .lb-chip, .lb-toggle, .sv-fig-kinds button, .sv-fig-idea, .sv-fig-star, .sv-fig-mv, .sv-fig-color, .sv-sheet-row, .sve-preset, .sve-chip, .sve-sum-chip, .sve-pill, .sve-icon) {
   transition: transform 0.22s var(--glide), background-color 0.14s, border-color 0.14s, color 0.14s;
 }
 :is(.btn, .toast-act, .ws-pills button, .seg button, .cat, a.lb-chip, .lb-toggle, .sv-fig-kinds button, .sve-chip, .sve-sum-chip, .sve-pill):active:not(:disabled) { transform: scale(var(--press)); opacity: var(--pale); transition-duration: 0.04s; }
 /* small and round: as many pixels as the others, so a larger share of its size; large: a smaller one */
 :is(.icon-btn, .sv-fig-star, .sv-fig-mv, .sv-fig-color, .sve-icon):active:not(:disabled) { transform: scale(var(--press-small)); opacity: var(--pale); transition-duration: 0.04s; }
-:is(.btn.big, .btn.wide, .subj, .sv-fig-idea, .sve-preset):active:not(:disabled) { transform: scale(var(--press-big)); opacity: var(--pale); transition-duration: 0.04s; }
+:is(.btn.big, .btn.wide, .subj, .sv-fig-idea, .sv-sheet-row, .sve-preset):active:not(:disabled) { transform: scale(var(--press-big)); opacity: var(--pale); transition-duration: 0.04s; }
 /* words without a shape of their own (links, headings that unfold, tabs): they pale under the finger */
 :is(a:not([class]), .brand, .place a, summary, .fold, .ws-views > *, .sv-tabs button, .sve-tabs button, .sv-chip button):active:not(:disabled), .btn.quiet:active:not(:disabled) { transform: none; opacity: 0.6; }
 /* the student's choices: the mark gives way under the finger (survey/press.js), and fills from its middle */
