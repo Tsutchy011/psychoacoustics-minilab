@@ -139,6 +139,31 @@
 .gf-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--font-mono); }
 .gf-copy { flex: none; padding: 0.15rem 0.55rem; }
 
+/* 結果を画像にして配る (js/pack-pictures.js): the pictures of the surveys, and those of the experiments */
+.pack-pics { border-left: 4px solid var(--accent); }
+.pack-pic-group { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.pack-pic-group h3 { margin: 0; }
+.pack-pic-step + .pack-pic-step { margin-top: 0.7rem; }
+.pack-pic-name { display: flex; gap: 0.35rem; min-width: 0; }
+p.pack-pic-name { margin: 0 0 0.35rem; color: var(--muted); font-size: var(--step--1); }
+.pack-pic-list { list-style: none; margin: 0; padding: 0; }
+.pack-pic { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.2rem 0.75rem; padding: 0.45rem 0; border-top: 1px solid var(--hair); }
+.pack-pic small { color: var(--muted); font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+.pack-pic .btn { white-space: nowrap; }
+.pack-pic.fail { grid-template-columns: minmax(0, 1fr) auto; }                         /* why it cannot be read: a sentence, under the name */
+.pack-pic.fail small { grid-area: 2 / 1; }
+.pack-pic.fail .btn { grid-area: 1 / 2 / 3; }
+.pack-pic-more { gap: 0.2rem 1.2rem; padding-top: 0.3rem; }
+.pack-pic-more .btn.quiet { padding-inline: 0; }
+@media (max-width: 560px) {
+  /* the name on a line of its own: a word is not broken for the button beside it */
+  .pack-pic { grid-template-columns: minmax(0, 1fr) auto; }
+  .pack-pic > .pack-pic-name { grid-column: 1 / -1; }
+  .pack-pic.fail > small { grid-area: 2 / 1 / 3 / -1; }
+  .pack-pic.fail > .btn { grid-area: 3 / 1 / 4 / -1; justify-self: end; }
+  .pack-pic-more .btn.quiet { font-size: var(--step--1); }
+}
+
 /* The pack's tabs over a step's results */
 .pack-tabs { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.6rem 0.75rem; border-radius: var(--radius); background: var(--navy-soft); }
 .pack-tabs .hint { margin: 0; }

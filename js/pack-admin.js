@@ -178,6 +178,8 @@ function drawTabs(nav, p, sid, pack, ctx, again) {
 
 // What is on the page now, so that a change of language draws it again (onLang).
 let shown = null;
+/** Before something else is drawn: what the page has open closes. */
+const leave = () => { if (shown && shown.pics) shown.pics.close(); };
 export function onLang() {
   if (!shown) return;
   if (shown.kind === "pack") drawPack(shown.root, shown.p, shown.ctx, shown.at);
@@ -193,7 +195,8 @@ export async function renderPack(root, p, ctx, { at = "results", end = false } =
 }
 
 async function drawPack(root, p, ctx, at, end = false) {
-  const here = shown = { kind: "pack", root, p, ctx, at, turn: null };
+  leave();
+  const here = shown = { kind: "pack", root, p, ctx, at, turn: null, pics: null };
   const mine = findSession(p);
   if (!mine) { ctx.message(t("share.notMine", { code: p })); ctx.showOnly(""); return; }
   let most = 0;                                  // answers to the step that most have answered
@@ -207,7 +210,7 @@ async function drawPack(root, p, ctx, at, end = false) {
     scrollTo(0, 0);
     drawBar();
   };
-  here.draw = drawBar;
+  here.draw = () => { drawBar(); if (here.pics) here.pics.update(); };
   ctx.showOnly("pack");
   root.replaceChildren(el("p", { class: "status", text: t("lesson.loading") }));
   here.turn(at);
@@ -279,6 +282,7 @@ async function drawPack(root, p, ctx, at, end = false) {
         const text = `${t("pack.count", { n: x.devices })} · ${t(x.open ? "share.isOpen" : "share.isClosed")}`;
         if (node.textContent !== text) node.textContent = text;
         updateSession(s.sid, { n: x.devices, expires_at: x.expires_at, closed: x.open ? 0 : 1 });
+        if (here.pics) here.pics.counted(s.sid, x.devices);
       } catch (e) {
         if (e.code === "not_found") node.textContent = t("pack.stepGone");
       }
@@ -373,6 +377,17 @@ async function drawPack(root, p, ctx, at, end = false) {
       drawPack(root, p, ctx, here.at);
     } catch (e) { toast(ctx.errorText(e)); }
   };
+  // The pictures to hand out after class, of the steps whose answers this browser can read. What draws them is loaded after the page.
+  const withPics = pack.steps.map((s, i) => ({ sid: s.sid, exp: s.exp, mark: markOf(i), name: nameHere(s, i) })).filter(s => findSession(s.sid));
+  const pics = el("section", { class: "card stack pack-pics v-results", "aria-labelledby": "packPicsHead", "data-testid": "pack-pics", hidden: true });
+  const loadPics = async () => {
+    try {
+      const { packPictures } = await import("./pack-pictures.js");
+      if (shown !== here) return;
+      here.pics = packPictures(pics, { steps: withPics, pack: p, errorText: ctx.errorText });
+      pics.hidden = false;
+    } catch { /* no connection: the page says so where it counts */ }
+  };
   const qr = el("div", { class: "qr", "data-testid": "pack-qr" });
   qr.innerHTML = qrSvg(url, { label: plain(t("share.qrLabel")) });
   const about = el("details", { class: "more", open: end, "data-testid": "pack-about" },
@@ -431,9 +446,11 @@ async function drawPack(root, p, ctx, at, end = false) {
         el("h2", { id: "packStepsHead", class: "h-md", text: t("pack.stepsHead") }),
         el("button", { class: "btn", type: "button", onclick: () => loadCounts() }, t("pack.refresh"))),
       pack.waits ? el("p", { class: "hint", text: t("pack.wait.liveNote") }) : null,
-      rowsBox));
+      rowsBox),
+    pics);
   if (end) { confirmBox.hidden = false; confirmBox.scrollIntoView({ block: "center" }); }
   keepCopy();
+  if (withPics.length) loadPics();
   again();
   ctx.sayStored([p, ...pack.steps.map(s => s.sid)], () => packAdminUrl(p, (findSession(p) || mine).key, pack.steps));
 }
@@ -638,6 +655,7 @@ function fillAgain(kept) {
 }
 
 export async function renderNew(root, ctx, { edit: editCode = "", again: againCode = "", plan = "", at = "", view = "" } = {}) {
+  leave();
   const here = shown = { kind: "new", root, ctx, draw: null };
   freshState();
   ctx.showOnly("pack");
