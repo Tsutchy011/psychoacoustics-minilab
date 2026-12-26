@@ -1,10 +1,10 @@
 // Class charts as SVG strings. Ported from the class version (exp_class.html, 2026-11-27):
 // xy (conditions on a number axis), cat (conditions as items), and the presented × answered matrix.
-// grid (2026-12-24): two conditions as rows and columns; each cell shows how many people gave each answer.
+// grid (2026-12-24): two conditions as rows and columns; each cell shows the most common answer.
 // Colours come from a palette: on screen it is read from the CSS tokens; saved images use LIGHT.
 
 import { erbN, signed, fmt, conds, catLabel } from "./stats.js";
-import { esc, widthOf, linesOf } from "./svg-text.js";
+import { esc, widthOf, linesOf, text } from "./svg-text.js";
 export { esc };
 
 export const FONT = "Hiragino Sans, Hiragino Kaku Gothic ProN, Yu Gothic UI, Meiryo, Noto Sans JP, system-ui, sans-serif";
@@ -16,6 +16,8 @@ export const LIGHT = {
   // for people with colour vision deficiencies as well (checked for both themes, 2026-12-25)
   cats: ["#0070C0", "#E04B0B", "#0E9F8E", "#8A4FBF", "#B07A00", "#C2307A"],
 };
+/** The grid chart: how much of its colour a tile has when everyone agrees. More, and the words on it no longer stand out. */
+export const DEEPEST = { light: 0.7, dark: 0.55 };
 
 /** The palette of the current theme, read from the CSS tokens. */
 export function palette() {
@@ -26,6 +28,7 @@ export function palette() {
     ink: v("--ink", LIGHT.ink), muted: v("--muted", LIGHT.muted), accent: v("--accent", LIGHT.accent),
     accentSoft: v("--accent-soft", LIGHT.accentSoft), blue: v("--blue", LIGHT.blue), dot: v("--dot", LIGHT.dot),
     gray: v("--muted", LIGHT.gray), cats: LIGHT.cats.map((c, i) => v(`--cat-${i + 1}`, c)),
+    dark: document.documentElement.dataset.theme === "dark",
   };
 }
 
@@ -37,50 +40,35 @@ const niceLog = (lo, hi) => {
   return out;
 };
 
-/** A part of a bar, w × h, with rounded corners where the bar ends (l, r: the radius on the left and on the right). */
-function barPart(x, y, w, h, l, r) {
-  const turn = (q, dx, dy) => (q ? `a${q} ${q} 0 0 1 ${dx} ${dy}` : ""), n = v => +v.toFixed(2);
-  return `M${n(x + l)} ${n(y)}H${n(x + w - r)}${turn(n(r), n(r), n(r))}V${n(y + h - r)}${turn(n(r), -n(r), n(r))}`
-    + `H${n(x + l)}${turn(n(l), -n(l), -n(l))}V${n(y + l)}${turn(n(l), n(l), -n(l))}z`;
-}
-
 /**
- * The grid chart. Each cell is one condition: a tile in the colour of the most common answer, deeper the more people
- * gave it, with that answer and its share. The bar in it is all the people by their answers, from left to right in the
- * order of chart.answers. A tie has no colour. Narrow tiles go without the name of the answer (the legend has it) and
- * without the % sign (the note under the chart has it).
- * All numbers are in the table below it.
+ * The grid chart. Each cell is one condition: a tile with its most common answer, in the colour of that answer, deeper
+ * the more people gave it (the line on top says so; on a dark page, that colour is the brighter one). A tie has no
+ * colour. The numbers are in the table below the chart.
  */
 function gridSvg(st, spec, { width, t, pal }) {
   const ch = spec.chart, W = Math.max(300, Math.min(760, Math.round(width))), nar = W < 460;
-  const m = { l: nar ? 46 : 62, r: nar ? 4 : 12, t: 44, b: 74 }, gap = nar ? 4 : 6, fT = nar ? 13 : 14, fA = 13;
-  const nx = ch.xs.length, w = (W - m.l - m.r) / nx, h = nar ? 68 : 88, ph = h * ch.ys.length, H = m.t + ph + m.b;
-  const col = a => pal[a.color], names = ch.answers.map(a => t(a.label)), round = nar ? 8 : 10;
+  const m = { l: nar ? 46 : 62, r: nar ? 4 : 12, t: 40, b: 74 }, gap = nar ? 4 : 6, fT = nar ? 13 : 14, fA = 13;
+  const nx = ch.xs.length, w = (W - m.l - m.r) / nx, h = nar ? 56 : 72, ph = h * ch.ys.length, H = m.t + ph + m.b, bw = w - gap, bh = h - gap;
+  const names = ch.answers.map(a => t(a.label)), big = nar ? 15 : 18, small = nar ? 12 : 15, full = DEEPEST[pal.dark ? "dark" : "light"];
+  // An answer stands in one line; one that is too long for the tile gets smaller, in two lines (どちら｜にも)
+  const inTile = word => {
+    if (widthOf(word, big) <= bw - 10) return { size: big, lines: [word] };
+    const lines = linesOf(word, bw - 6, small);
+    return { size: small, lines: lines.some(l => l.endsWith("…")) ? [word] : lines };
+  };
   let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" role="img">`;
   s += `<rect x="0" y="0" width="${W}" height="${H}" fill="${pal.chartBg}"/>`;
-  // The legend stands above: it is what the colours are read by
-  let lx = m.l + gap / 2;
-  ch.answers.forEach((a, i) => {
-    s += `<rect x="${lx.toFixed(1)}" y="13" width="13" height="13" rx="3.5" fill="${col(a)}"/><text x="${(lx + 19).toFixed(1)}" y="24.5" font-size="${fA}" fill="${pal.ink}">${esc(names[i])}</text>`;
-    lx += 19 + widthOf(names[i], fA) + 20;
-  });
+  s += text(m.l + gap / 2, 24, t(pal.dark ? "chart.depthDark" : "chart.depth"), { size: fA, fill: pal.muted, anchor: "start" });
   st.grid.forEach((r, k) => {
-    const x = m.l + (k % nx) * w + gap / 2, y = m.t + Math.floor(k / nx) * h + gap / 2, bw = w - gap, bh = h - gap, cx = (x + bw / 2).toFixed(1);
-    const p = r.c.map(v => (r.n ? Math.round(v / r.n * 100) : 0)), max = Math.max(...r.c), top = r.c.indexOf(max);
-    const one = r.n > 0 && r.c.lastIndexOf(max) === top, tile = fill => `<rect x="${x.toFixed(1)}" y="${y}" width="${bw.toFixed(1)}" height="${bh}" rx="${round}" ${fill}/>`;
-    s += `<g><title>${esc(r.label)}: ${ch.answers.map((a, i) => `${esc(names[i])} ${r.c[i]} (${p[i]}%)`).join(", ")}</title>`;
-    s += one ? tile(`fill="${col(ch.answers[top])}" fill-opacity="${(0.12 + 0.34 * Math.max(0, (max / r.n - 1 / 3) * 1.5)).toFixed(2)}"`) : tile(`fill="${pal.grid}" fill-opacity="0.55"`);
-    if (!r.n) { s += `<text x="${cx}" y="${y + bh / 2 + 5}" font-size="14" text-anchor="middle" fill="${pal.muted}">—</text></g>`; return; }
-    if (!nar) s += `<text x="${cx}" y="${y + 21}" font-size="12" text-anchor="middle" fill="${pal.ink}">${esc(one ? names[top] : t("chart.tie"))}</text>`;
-    s += `<text x="${cx}" y="${y + (nar ? 33 : 47)}" font-size="${nar ? 17 : 24}" font-weight="700" text-anchor="middle" fill="${pal.ink}">${p[top]}${nar ? "" : `<tspan font-size="14" dx="1">%</tspan>`}</text>`;
-    const parts = r.c.map((v, i) => [v, i]).filter(([v]) => v), pad = nar ? 6 : 12, bar = nar ? 6 : 8, free = bw - 2 * pad - 2 * (parts.length - 1);
-    let bx = x + pad;
-    parts.forEach(([v, i], j) => {                          // 2 px between the colours; the ends are rounded, a very short one less
-      const len = free * v / r.n, end = on => (on ? Math.min(3, len) : 0);
-      s += `<path d="${barPart(bx, y + bh - (nar ? 15 : 19), len, bar, end(j === 0), end(j === parts.length - 1))}" fill="${col(ch.answers[i])}"/>`;
-      bx += len + 2;
-    });
-    s += "</g>";
+    const x = m.l + (k % nx) * w + gap / 2, y = m.t + Math.floor(k / nx) * h + gap / 2;
+    const max = Math.max(...r.c), top = r.c.indexOf(max), one = r.n > 0 && r.c.lastIndexOf(max) === top;
+    const depth = 0.12 + (full - 0.12) * Math.max(0, (max / r.n - 1 / 3) * 1.5);          // from a third of the people to all
+    const { size, lines } = inTile(one ? names[top] : r.n ? t("chart.tie") : "—");
+    s += `<g><title>${esc(r.label)}: ${ch.answers.map((a, i) => `${esc(names[i])} ${r.c[i]}`).join(", ")}</title>`
+      + `<rect x="${x.toFixed(1)}" y="${y}" width="${bw.toFixed(1)}" height="${bh}" rx="${nar ? 8 : 10}" `
+      + (one ? `fill="${pal[ch.answers[top].color]}" fill-opacity="${depth.toFixed(2)}"/>` : `fill="${pal.grid}" fill-opacity="0.55"/>`)
+      + lines.map((l, i) => text(x + bw / 2, y + bh / 2 + size * (0.36 + 1.2 * (i - (lines.length - 1) / 2)), l, { size, fill: one ? pal.ink : pal.muted, bold: one })).join("")
+      + "</g>";
   });
   const yb = m.t + ph, mid = m.l + nx * w / 2;
   ch.ys.forEach((v, i) => { s += `<text x="${m.l - 7}" y="${(m.t + (i + 0.5) * h + fT * 0.36).toFixed(1)}" font-size="${fT}" font-weight="700" text-anchor="end" fill="${pal.ink}">${v}</text>`; });

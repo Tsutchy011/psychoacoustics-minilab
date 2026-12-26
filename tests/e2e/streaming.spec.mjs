@@ -228,6 +228,21 @@ test("class results: the grid, its table and CSV; results measured the earlier w
   await page.goto("about:blank");
   await page.goto(link);
   await expect(page.locator("#chart svg g")).toHaveCount(20);
+  // A tile says the most common answer and nothing else: how many people gave it is in its colour, and in the table
+  const tiles = () => page.locator("#chart svg g").evaluateAll(gs => gs.map(g => [...g.querySelectorAll("text")].map(n => n.textContent).join("")));
+  expect((await tiles()).slice(5, 15)).toEqual(["2つ", "2つ", "2つ", "どちらにも", "1つ", "2つ", "どちらにも", "どちらにも", "1つ", "1つ"]);
+  const depth = i => page.locator("#chart svg g").nth(i).locator("rect").evaluate(n => +n.getAttribute("fill-opacity"));
+  expect(await depth(5), "three of three people").toBeGreaterThan(await depth(8) + 0.2);
+  expect(await plainText(page.locator("#chart svg"))).not.toContain("%");
+  // What the depth of a colour means is said in the chart, and turns over with the theme
+  await expect(page.locator("#chart svg")).toContainText("色が濃いほど、回答がそろっています");
+  await page.evaluate(() => localStorage.setItem("pc.theme", "dark"));
+  await page.reload();
+  await expect(page.locator("#chart svg")).toContainText("色が明るいほど、回答がそろっています");
+  expect(await depth(5)).toBeGreaterThan(await depth(8) + 0.2);
+  await page.evaluate(() => localStorage.setItem("pc.theme", "light"));
+  await page.reload();
+  await expect(page.locator("#chart svg")).toContainText("色が濃いほど");
   const rows = page.locator("#tbl tbody tr"), cells = async i => (await rows.nth(i).locator("td").allTextContents()).map(plain);
   await expect(rows).toHaveCount(20);
   expect(await cells(5)).toEqual(["8 半音・63 ms", "3", "0 人（0%）", "0 人（0%）", "3 人（100%）"]);
@@ -250,9 +265,11 @@ test("class results: the grid, its table and CSV; results measured the earlier w
       const over = await page.evaluate(() => {
         const box = document.querySelector("#chart svg").getBoundingClientRect();
         const cut = [...document.querySelectorAll("#chart text")].filter(n => { const r = n.getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1 || r.bottom > box.bottom + 1; });
-        return { page: document.documentElement.scrollWidth - innerWidth, chart: cut.map(n => n.textContent) };
+        const out = [...document.querySelectorAll("#chart svg g")].flatMap(g => { const t = g.querySelector("rect").getBoundingClientRect(); return [...g.querySelectorAll("text")].filter(n => { const r = n.getBoundingClientRect(); return r.left < t.left + 1 || r.right > t.right - 1 || r.top < t.top || r.bottom > t.bottom; }); });
+        return { page: document.documentElement.scrollWidth - innerWidth, chart: cut.map(n => n.textContent), tiles: out.map(n => n.textContent) };
       });
-      expect(over, `${l} ${font}`).toEqual({ page: 0, chart: [] });
+      expect(over, `${l} ${font}`).toEqual({ page: 0, chart: [], tiles: [] });
+      expect((await tiles()).slice(8, 10)).toEqual(l === "en" ? ["Either", "One"] : ["どちらにも", "1つ"]);
     }
   }
 });

@@ -13,7 +13,7 @@ import ja from "../../experiments/streaming/i18n/ja.js";
 import en from "../../experiments/streaming/i18n/en.js";
 import { resultRegex } from "../../js/formats.js";
 import { summarize } from "../../js/stats.js";
-import { chartSvg, LIGHT } from "../../js/charts.js";
+import { chartSvg, LIGHT, DEEPEST } from "../../js/charts.js";
 
 const whole = new RegExp("^(?:" + resultRegex("streaming").source.replace(/^\^|\$$/g, "") + ")$");
 const wordsOf = dict => (key, vars) => (dict[key.replace("streaming.", "")] ?? key).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
@@ -100,24 +100,30 @@ test("the class chart: a grid laid out as in textbooks, counting the people per 
     assert.ok(height > 300 && height < 500, `${width}: ${height}`);
     for (const c of ["blue", "dot", "accent"]) assert.ok(svg.includes(`fill="${LIGHT[c]}"`), c);
 
-    // A cell: its colour and number are the most common answer and its share, the bar is all the people by their answers
-    const cells = svg.match(/<g>.*?<\/g>/g), at = (y, x) => cells[st.grid.indexOf(cell(y, x))], wide = width >= 460;
+    // A cell: a tile with the most common answer in words, and nothing else; its share is only in the depth of the colour
+    const cells = svg.match(/<g>.*?<\/g>/g), at = (y, x) => cells[st.grid.indexOf(cell(y, x))], narrow = width < 460;
     const depth = c => +(c.match(/fill="(#\w+)" fill-opacity="([\d.]+)"/) || [])[2], tile = c => (c.match(/fill="(#\w+)" fill-opacity/) || [])[1];
-    const share = c => (c.match(wide ? />(\d+)<tspan[^>]*>%</ : />(\d+)<\/text>/) || [])[1], words = c => [...c.matchAll(/<text[^>]*>([^<\d]+[^<]*|\d+\D[^<]*)<\/text>/g)].map(q => q[1]);
-    const bar = c => [...c.matchAll(/<path d="([^"]+)" fill="(#\w+)"/g)].map(q => {
-      let px = 0; const xs = [];                          // (the ends of the part, from its path)
-      for (const [, op, v] of q[1].matchAll(/([MHa])([^MHVaz]+)/g)) { const n = v.trim().split(/[ ,]+/).map(Number); px = op === "a" ? px + n[5] : n[0]; xs.push(px); }
-      return { color: q[2], len: Math.max(...xs) - Math.min(...xs) };
-    });
-    assert.deepEqual([tile(at(8, 160)), share(at(8, 160)), words(at(8, 160))], [LIGHT.blue, "67", wide ? [dict["ans.one"]] : []]);
-    const [a, b, ...more] = bar(at(8, 160));
-    assert.deepEqual([a.color, b.color, more], [LIGHT.blue, LIGHT.dot, []]);
-    assert.ok(Math.abs(a.len / b.len - 2) < 0.02, `${width}: ${a.len} and ${b.len}, two people and one`);
-    assert.deepEqual([tile(at(8, 63)), share(at(8, 63)), bar(at(8, 63)).map(q => q.color)], [LIGHT.accent, "100", [LIGHT.accent]]);
-    assert.ok(depth(at(8, 63)) > depth(at(8, 160)), "all of one mind: a deeper colour");
-    // As many "one" as "either": no colour of an answer. Nobody: no number and no bar
-    assert.deepEqual([tile(at(2, 63)), share(at(2, 63)), words(at(2, 63)), bar(at(2, 63)).length], [LIGHT.grid, "50", wide ? [wordsOf(dict)("chart.tie")] : [], 2]);
-    assert.deepEqual([tile(at(4, 63)), share(at(4, 63)), words(at(4, 63)), bar(at(4, 63))], [LIGHT.grid, undefined, ["—"], []]);
+    const words = c => [...c.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(q => q[1]), name = id => wordsOf(dict)("ans." + id);
+    assert.equal(cells.length, 20);
+    assert.doesNotMatch(svg, /%|<path/, "no shares, no bars");
+    assert.ok(svg.includes(">" + wordsOf(dict)("chart.depth") + "<"), "what the depth means is in the chart: it is saved without the note");
+    assert.deepEqual([tile(at(8, 160)), words(at(8, 160))], [LIGHT.blue, [name("one")]]);
+    assert.deepEqual([tile(at(8, 63)), words(at(8, 63))], [LIGHT.accent, [name("two")]]);
+    assert.deepEqual([tile(at(8, 125)), words(at(8, 125)).join("")], [LIGHT.dot, name("either")]);
+    assert.equal(words(at(8, 125)).length, narrow && dict === ja ? 2 : 1, `${width}: どちらにも in two lines where the tile is narrow`);
+    // Two of three people: the same depth for every answer; all three: the full depth
+    assert.equal(depth(at(8, 160)), depth(at(8, 125)));
+    assert.ok(depth(at(8, 63)) > depth(at(8, 160)) + 0.2, "all of one mind: a clearly deeper colour");
+    assert.equal(depth(at(8, 63)), DEEPEST.light);
+    // On a dark page the full colour is the brighter one: the chart says so
+    const night = chartSvg(recs, summarize(recs, spec, wordsOf(dict)), spec, { width, t: wordsOf(dict), pal: { ...LIGHT, dark: true } });
+    assert.ok(night.includes(">" + wordsOf(dict)("chart.depthDark") + "<") && !night.includes(">" + wordsOf(dict)("chart.depth") + "<"));
+    assert.equal(depth(night.match(/<g>.*?<\/g>/g)[st.grid.indexOf(cell(8, 63))]), DEEPEST.dark);
+    // How many people are behind it: when the pointer rests on the tile
+    assert.ok(at(8, 160).includes(`${name("one")} 2, ${name("either")} 1, ${name("two")} 0</title>`));
+    // As many "one" as "either": no colour of an answer. Nobody: a dash
+    assert.deepEqual([tile(at(2, 63)), words(at(2, 63))], [LIGHT.grid, [wordsOf(dict)("chart.tie")]]);
+    assert.deepEqual([tile(at(4, 63)), words(at(4, 63))], [LIGHT.grid, ["—"]]);
   }
 });
 

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { LIGHT as SAVED, DEEPEST } from "../../js/charts.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = p => readFileSync(path.join(ROOT, p), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -35,6 +36,16 @@ test("words in every colour stand out from the ground, from a card and from what
       }
     }
     for (const kind of ["ok", "warn", "err"]) assert.ok(ratio(T[kind], T[kind + "-soft"]) >= 4.5, `${name}: --${kind} on --${kind}-soft`);
+  }
+});
+
+test("the words on a tile of a chart stand out from it, also where the colour is deepest", () => {
+  const over = (fill, ground, part) => "#" + [1, 3, 5].map(i => Math.round(parseInt(fill.slice(i, i + 2), 16) * part + parseInt(ground.slice(i, i + 2), 16) * (1 - part)).toString(16).padStart(2, "0")).join("");
+  for (const [name, T, deep] of [["light", LIGHT, DEEPEST.light], ["dark", DARK, DEEPEST.dark], ["a saved picture", { ...SAVED, "chart-bg": SAVED.chartBg }, DEEPEST.light]]) {
+    for (const c of ["blue", "dot", "accent"]) {
+      const tile = over(T[c], T["chart-bg"], deep);
+      assert.ok(ratio(T.ink, tile) >= 4.5, `${name}: --ink on --${c} is ${ratio(T.ink, tile).toFixed(2)} : 1`);
+    }
   }
 });
 
