@@ -34,7 +34,7 @@ const CLOSE = "）」』】〕］｝〉》";
 function kind(c) {
   if (STOP.includes(c)) return "P";
   if (OPEN.includes(c)) return "O";
-  if (CLOSE.includes(c)) return "E";
+  if (CLOSE.includes(c) || c === "”") return "E";                             // (“水を注ぐ” in an English sentence; ’ is mostly an apostrophe)
   const u = c.codePointAt(0);
   if (u >= 0x3041 && u <= 0x309f) return "H";                                   // hiragana
   if (u === 0x3005 || u === 0x3006 || u === 0x30f6 || (u >= 0x3400 && u <= 0x4dbf) || (u >= 0x4e00 && u <= 0x9fff) || (u >= 0xf900 && u <= 0xfaff)) return "C";   // kanji, 々, 〆, ヶ

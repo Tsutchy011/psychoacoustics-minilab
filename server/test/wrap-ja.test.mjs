@@ -22,6 +22,13 @@ test("no break inside compound words, names of buttons, numbers with units", () 
   assert.equal(marks("前半（ギャップ）を求めます"), "前半|（ギャップ）を|求めます");
 });
 
+test("a quotation in an English sentence, too, keeps its closing mark", () => {
+  assert.equal(marks("Most common: “途切れて聞こえた” (88%), “水を注ぐ” (8%)"), "Most common: “途切れて|聞こえた” (88%), “水を|注ぐ” (8%)");
+  assert.equal(marks("正解は“みかん”です"), "正解は|“みかん”です");
+  assert.equal(marks("Weber’s law, ウェーバーの法則"), "Weber’s law, ウェーバーの|法則");
+  for (const max of [60, 80, 100, 140]) for (const l of linesOf("Most common answers – 雑音なし: “途切れて聞こえた” (88%), 雑音あり: “続いて聞こえた” (92%).", max, 12, 9)) assert.ok(!l.startsWith("”"), `${l} in ${max}`);
+});
+
 test("the marks come out again, and other languages have none", () => {
   const s = "説明を聞いて、お待ちください（1回だけ）。";
   assert.equal(plain(breakJa(s)), s);
