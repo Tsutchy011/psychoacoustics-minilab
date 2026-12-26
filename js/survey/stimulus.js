@@ -289,7 +289,7 @@ function upTo(a, b) {
 const N = "([0-9０-９]{1,3})", TO = "(?:[〜～~–‐－−-]|から|to)";
 const START = new RegExp(`^[\\s・*–-]*[(（]?(?:${N}\\s*[〜～~–]\\s*)?${N}\\s*[)）.．:：、](?![0-9０-９])`);
 const MARK = new RegExp([
-  `(?:\\bQ|[Ｑ問])\\s*${N}(?![0-9０-９]|\\s*番)`,
+  `(?:\\bQ|[Ｑ問])\\s*(?:${N}\\s*${TO}\\s*(?:Q|[Ｑ問])?\\s*)?${N}(?![0-9０-９]|\\s*番)`,
   `(?:${N}\\s*番?\\s*${TO}\\s*)?${N}\\s*番目?`,
   `(?:\\b(No\\.?|Sounds?|Trials?|Items?)|[#＃])\\s*(?:${N}\\s*${TO}\\s*)?${N}(?![0-9０-９]|\\s*番)`,
   "([①-⑳])",
@@ -298,14 +298,14 @@ const MARK = new RegExp([
 const ENDS = /(?:。\s*|\.\s+(?=[A-Z]))(\S.*)$/;
 /**
  * What a line says of its numbers: [{ from, kind: "q" (Q4, 問4) | "no" (4番, Sound 4, or 4. at its start) | "ring" (④),
- * ns: which ones (「5〜8番」, 「1番と2番」: several), with: the word beside the number, hyphen: 「5-8番」, rest: what follows }]
+ * ns: which ones (「5〜8番」, 「Q8 to Q11」, 「1番と2番」: several), with: the word beside the number, hyphen: 「5-8番」, rest: what follows }]
  */
 function saidIn(line) {
   const first = line.match(START), marks = first ? [{ from: 0, to: first[0].length, kind: "no", ns: upTo(first[1], first[2]), with: "" }] : [], out = [];
   for (const m of line.matchAll(MARK)) {
     if (first && m.index < first[0].length) continue;
-    const [all, q, a, b, word, c, d, ring] = m;
-    marks.push({ from: m.index, to: m.index + all.length, kind: q ? "q" : ring ? "ring" : "no", ns: ring ? [ringIn(ring)] : upTo(a || c, q || b || d), with: b ? "番" : wordIn(word), hyphen: /[‐－−-]/.test(all) });
+    const [all, q0, q, a, b, word, c, d, ring] = m;
+    marks.push({ from: m.index, to: m.index + all.length, kind: q ? "q" : ring ? "ring" : "no", ns: ring ? [ringIn(ring)] : upTo(q0 || a || c, q || b || d), with: b ? "番" : wordIn(word), hyphen: /[‐－−-]/.test(all) });
   }
   let also = null;                                          // 「1番と」: what follows the next number is said of this one, too
   marks.forEach((m, i) => {
@@ -324,6 +324,21 @@ function bare(s) {
   if (n("（") + n("(") < n("）") + n(")")) x = x.replace(/[）)]$/, "");
   return x.trim();
 }
+/**
+ * As many things one after the other as there are numbers (「5〜8番：鐘、足音、ニワトリ、時計」): { list: [what of each], lead: what is
+ * said of all of them before it (「雑音駆動音声：…」, 「雑音駆動音声で、…」) }; null: no such list. Each of them has to name a choice
+ * (named); without choices three at least, and no part of a sentence or a measure (「純音、1000 Hz、60 dB」 is one thing).
+ */
+function listIn(s, n, named) {
+  if (n < 2) return null;
+  const over = s.match(/^([^：:]{2,40})[：:]\s*(.+)$/), text = (over ? over[2] : s).replace(/の順(?:番|に|です)?$/, "");
+  for (const mark of [/\s*[、，,]\s*/, /\s*[・／/→]\s*/]) for (const t of [text, text.replace(/,?\s+and\s+(?=[^,]*$)/i, ", ")]) {
+    const parts = t.split(mark).map(bare), first = !over && parts.length === n + 1 && /.で$/.test(parts[0]) ? parts.shift().slice(0, -1) : "";
+    if (parts.length !== n || parts.some(p => !p || p.length > 30)) continue;
+    if (parts.every(named) || (n > 2 && !parts.some(p => /[0-9０-９]|[をにがはでへもて]$/.test(p)))) return { list: parts, lead: over ? bare(over[1]) : first };
+  }
+  return null;
+}
 /** The number in its name: 「① 1番」 → { no: 1, with: "番", ring: 1 }. group: the ring of its name or of the heading above it */
 function numberOf(x) {
   const name = x.row || x.title, one = re => only([...name.matchAll(re)]), first = name.match(/^\s*[(（]?([0-9０-９]{1,3})\s*[)）.．:：]/);
@@ -339,14 +354,14 @@ function groupOf(all, x) {
 /** What notes may call a page or a heading: its title, and the title without what stands in brackets or says which class it was
  *  (「環境音クイズ（第11回）」). */
 const calledIn = s => [s, s.replace(/[（(][^（()）]*[)）]/g, " ").replace(/第\s*[0-9０-９]+\s*回/g, " ")].map(norm).filter(k => k.length > 1 && !/^[\d.]+$/.test(k));
-const withRemark = (s, more) => (/[\u3040-\u9fff]/.test(s + more) ? `${s}（${more.replace(/[（(]([^（()）]*)[)）]$/, "、$1")}）` : `${s} (${more})`);
+const withRemark = (s, more) => (/[\u3040-\u9fff]/.test(s + more) ? `${s}（${more.replace(/[（(]([^（()）]*)[)）]$/, "、$1")}）` : `${s} (${more.replace(/\s*[（(]([^（()）]*)[)）]$/, ", $1")})`);
 
 /**
  * Notes whose lines or parts are numbered like the questions (「① 1番 水を注ぐ、2番 缶を開ける」):
  *   { all: the questions, said: [{ kind, n, text, several, at, … }], remarks: ring → what is said of all under it }
  *   at: the question that it belongs to, if this is clear. With the same number in two places it is the one whose section,
  *   heading or choices the notes name, whose number is written in the same way, or beside which the other numbers of that
- *   list stand. several: said of more than one (「5〜8番は雑音駆動音声」).
+ *   list stand. several: said of more than one (「5〜8番は雑音駆動音声」); lead: said of all in a list (listIn), this one too.
  */
 function numbered(form, memo) {
   const all = targetsOf(form).map(x => ({ ...x, by: numberOf(x) })), places = new Map(), beside = new Map(), said = [];
@@ -356,7 +371,7 @@ function numbered(form, memo) {
     if (x.head) places.set(`${x.sec.id}|${x.head}`, { sec: x.sec.id, head: x.head, names: calledIn(x.head) });
     beside.set(setOf(x), (beside.get(setOf(x)) || new Set()).add(x.by.no));
   }
-  const isChoice = s => all.some(x => x.opts.some(o => norm(o.label) === norm(s)));
+  const isChoice = s => all.some(x => x.opts.some(o => norm(o.label) === norm(s))), named = s => all.some(x => choiceIn(x.opts, s));
   const remarks = new Map();
   let sec = null, head = null, group = 0, nos = new Set(), last = null;                 // where we are in the questionnaire; nos: the numbers of this list
   /** The part of it that these words name (whole: and nothing else), by the longest of its names; with the same name, the one we are in. */
@@ -380,13 +395,17 @@ function numbered(form, memo) {
     if (m.kind === "ring") {
       group = m.ns[0];
       if (!all.some(x => x.by.ring === group && !x.by.no)) {                            // the name of a group: 「① 1番 …」, or a remark on it
-        if (text && of && all.some(x => x.by.group === group)) remarks.set(group, text);
+        const under = all.filter(x => x.by.group === group && (sec == null || x.sec.id === sec)), sets = [...new Set(under.map(setOf))].map(k => under.filter(x => setOf(x) === k));
+        const hit = only(sets.map(xs => ({ xs, ...listIn(text, xs.length, named) })).filter(h => h.list));      // 「②：鐘、足音、ニワトリ、時計」
+        if (hit) hit.xs.forEach((at, i) => said.push({ kind: "ring", n: group, text: hit.list[i], lead: hit.lead, at }));
+        else if (text && of && under.length) remarks.set(group, text);
         return;
       }
     }
-    if (!text || (several && m.hyphen && !of)) return;                                  // (「1-2番」: the second one of the first set?)
+    const set = several ? listIn(text, m.ns.length, named) : null;
+    if (!text || (several && m.hyphen && !of && !set)) return;                          // (「1-2番」: the second one of the first set?)
     if (m.kind === "no" && !several) nos = nos.has(m.ns[0]) ? new Set(m.ns) : nos.add(m.ns[0]);        // the same number again: another list
-    for (const n of m.ns) said.push({ kind: m.kind, n, with: m.with, text, several, sec, head, group, nos: several ? new Set(m.ns) : nos });
+    m.ns.forEach((n, i) => said.push({ kind: m.kind, n, with: m.with, text: set ? set.list[i] : text, lead: set ? set.lead : "", several: several && !set, sec, head, group, nos: several ? new Set(m.ns) : nos }));
   }
   const lines = cleanMemo(typeof memo === "string" ? memo.replace(/^([ \u3000]*[0-9０-９]{1,3})\t/gm, "$1. ") : "").split("\n");       // (from a table)
   for (const line of lines) {
@@ -403,7 +422,7 @@ function numbered(form, memo) {
     }
     if (over && end.kind !== "ring" && /^(?:すべて|全て|全部|どれも|いずれも|all\b)/i.test(over[1])) hear({ ...end, ns: [...new Set(parts.filter(m => m.kind === end.kind).flatMap(m => m.ns))], hyphen: false, rest: over[1] });
   }
-  for (const m of said) {
+  for (const m of said.filter(x => !x.at)) {
     const fits = x => !!choiceIn(x.opts, m.text) || x.names.some(n => norm(n) === norm(m.text));
     let some = all.filter(x => (m.kind === "q" ? x.no === m.n && !x.row : m.kind === "ring" ? x.by.ring === m.n && !x.by.no : x.by.no === m.n));
     const first = m.kind === "no" && m.group ? all.find(x => x.by.group === m.group && (m.sec == null || x.sec.id === m.sec)) : null, group = first ? groupOf(all, first) : [];
@@ -417,12 +436,15 @@ function numbered(form, memo) {
   }
   return { all, said, remarks };
 }
-/** Proposals from such notes, without an AI. Only what can belong to one question alone; what is said of several goes to each. */
+/** Proposals from such notes, without an AI. Only what can belong to one question alone; what is said of several goes to each,
+ *  unless it names more than one of the choices (「1〜4番は、水を注ぐ音や缶を開ける音」). */
 export function draftFrom(form, memo) {
   const { all, said, remarks } = numbered(form, memo), own = new Map(), shared = new Map();
-  for (const { at, text, several } of said) {
-    if (at && several) shared.set(at.id, [...(shared.get(at.id) || []), text]);
-    else if (at && !own.has(at.id)) own.set(at.id, text);
+  const share = (x, s) => shared.set(x.id, [...(shared.get(x.id) || []), s]);
+  for (const { at, text, several, lead } of said) {
+    if (!at || (several && !at.many && insideOf(at.opts, text).length > 1)) continue;
+    if (several) share(at, text);
+    else if (!own.has(at.id)) { own.set(at.id, text); if (lead) share(at, lead); }
   }
   return all.map(x => {
     const both = shared.get(x.id) || [], text = own.get(x.id) || both[0] || "", more = [...new Set([...both, remarks.get(x.by.group)])].filter(s => s && !norm(text).includes(norm(s)));

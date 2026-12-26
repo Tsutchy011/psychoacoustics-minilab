@@ -379,6 +379,22 @@ test("what is said of several numbers at once goes to each of them, beside its o
   assert.deepEqual(draft("Sounds 5-8 are noise-vocoded.\nSound 5: a church bell"), { e5: "a church bell (noise-vocoded)", ...all(late.slice(1), "noise-vocoded") });
 });
 
+test("one thing for each of several numbers: a list in their order, after 5〜8番, Q8 to Q11 or a ring", () => {
+  const draft = memo => Object.fromEntries(draftFrom(sound.COMBINED, memo).map(i => [i.id, [i.stimulus, ...i.answer]])), late = (list, more = "") => Object.fromEntries(list.map((s, i) => ["e" + (i + 5), [s + more, ["o2", "o0", "o6", "o4"][i]]]));
+  const names = ["鐘", "足音", "ニワトリ", "時計"];
+  for (const memo of ["5〜8番：鐘、足音、ニワトリ、時計", "5番から8番は、鐘・足音・ニワトリ・時計の順です。", "5-8番 鐘、足音、ニワトリ、時計", "Q8〜Q11：鐘、足音、ニワトリ、時計", "問8〜11 鐘／足音／ニワトリ／時計", "② 鐘、足音、ニワトリ、時計", "環境音クイズ\n②：鐘、足音、ニワトリ、時計"]) assert.deepEqual(draft(memo), late(names), memo);
+  for (const memo of ["5〜8番は雑音駆動音声（8チャンネル）：鐘、足音、ニワトリ、時計", "②は雑音駆動音声（8チャンネル）で、鐘、足音、ニワトリ、時計"]) assert.deepEqual(draft(memo), late(names, "（雑音駆動音声、8チャンネル）"), memo);
+  assert.deepEqual(draft("3番と4番 ガラス、鳥のさえずり"), { e3: ["ガラス", "o1"], e4: ["鳥のさえずり", "o5"] });
+  assert.deepEqual(draft("Q8 to Q11 were noise-vocoded (8 channels): church bell, footsteps, rooster and clock."), Object.fromEntries(["church bell", "footsteps", "rooster", "clock"].map((s, i) => ["e" + (i + 5), [`${s} (noise-vocoded, 8 channels)`]])));
+  // Without choices: three at least, and neither measures nor parts of a sentence. As many as there are numbers, or none
+  const rows = memo => Object.values(draft("まず聴いてみる\n" + memo)).map(([s]) => s);
+  assert.deepEqual(rows("1〜4番は、短い純音、長い純音、上昇音、下降音の順です"), ["短い純音", "長い純音", "上昇音", "下降音"]);
+  assert.deepEqual(rows("1〜3番は、純音、1000 Hz、60 dB"), Array(3).fill("純音、1000 Hz、60 dB"));
+  assert.deepEqual(rows("1〜3番は、音を鳴らし、止めて、また鳴らした音"), Array(3).fill("音を鳴らし、止めて、また鳴らした音"));
+  assert.deepEqual(rows("1番と2番は、純音、雑音"), Array(2).fill("純音、雑音"));
+  for (const memo of ["5〜8番：鐘、足音、ニワトリ", "1〜4番は、水を注ぐ音や缶を開ける音です。"]) assert.deepEqual(draft(memo), {}, memo + ": not clear");
+});
+
 test("a list copied from a table, and one whose words are not those of the choices", () => {
   const draft = memo => Object.fromEntries(draftFrom(sound.COMBINED, memo).map(i => [i.id, [i.stimulus, ...i.answer]]));
   assert.deepEqual(draft("環境音クイズ\n1\t水を注ぐ\n2\t缶を開ける"), { e1: ["水を注ぐ", "o7"], e2: ["缶を開ける", "o3"] });
