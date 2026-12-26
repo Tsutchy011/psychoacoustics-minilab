@@ -514,6 +514,7 @@ h1, h2, h3, h4, h5, h6 { margin: 0; line-height: 1.45; font-size: 1rem; }
 table { border-collapse: collapse; margin: .5rem 0; font-size: 14px; }
 th, td { border: 1px solid var(--line); padding: .25rem .6rem; text-align: center; }
 .grid tbody th { text-align: left; font-weight: 400; }
+@media screen and (max-width: 40rem) { .grid { display: block; overflow-x: auto; } .grid th { overflow-wrap: break-word; } }   /* no word is broken: a wide table moves sideways */
 .tones td, .tones th { text-align: right; } .tones td:last-child, .tones th:last-child { text-align: left; }
 .media { margin: .4rem 0; overflow-wrap: anywhere; }
 .mlabel { font-weight: 700; font-size: 13px; color: var(--muted); }
