@@ -357,7 +357,43 @@
 .sv-style-list .sv-sheet-row > span { display: flex; gap: 0.6rem; }
 .sv-style-list b { flex: none; font-weight: 500; }
 .sv-style-list .ugc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 音の説明をまとめて入れる: the notes and the AI above, the proposals for each question in a table below */
+.dlg.sheet.sv-tell > form { display: flex; flex-direction: column; align-items: stretch; gap: 0.9rem; }
+.sv-tell-in { display: flex; flex-direction: column; gap: 0.7rem; }
+.sv-tell-in > * { margin: 0; }
+.sv-tell-in [hidden], .sv-tell > form [hidden] { display: none; }
+.sv-tell textarea { width: 100%; min-height: 0; font-family: var(--font-body); font-size: var(--step-0); line-height: 1.6; field-sizing: content; }
+.sv-tell .sv-tell-memo { min-height: 6.6rem; max-height: 16rem; padding: 0.6rem 0.8rem; }
+.sv-tell .sv-tell-reply { min-height: 5rem; max-height: 9rem; padding: 0.5rem 0.7rem; background: var(--paper); font-family: var(--font-mono); font-size: var(--step--1); field-sizing: fixed; }
+.sv-tell-way { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.8rem 1rem; border-radius: var(--radius); background: var(--navy-soft); font-size: var(--step-0); line-height: 1.7; }
+.sv-tell-way > * { margin: 0; }
+.sv-tell-way p b { margin-right: 0.4rem; }
+.sv-tell-way .btn.pill { background: var(--paper); }
+.sv-tell-say { font-size: var(--step-0); font-weight: 700; line-height: 1.7; }
+.sv-tell-say:empty { display: none; }
+.sv-tell-table { --cols: minmax(6rem, 13rem) minmax(0, 1fr) minmax(7rem, 11.5rem); }
+.sv-tell-top, .sv-tell-row { display: grid; grid-template-columns: var(--cols); align-items: start; gap: 0.3rem 0.9rem; padding: 0.45rem 0.3rem; border-bottom: 1px solid var(--hair); }
+.sv-tell-top { border-bottom-color: var(--line); color: var(--muted); font-size: var(--step--1); font-weight: 700; }
+.sv-tell-head { margin: 0; padding: 0.7rem 0.3rem 0.25rem; border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--step--1); font-weight: 700; }
+.sv-tell-q { display: flex; gap: 0.55rem; min-width: 0; padding-top: 0.35rem; font-size: var(--step-0); line-height: 1.55; }
+.sv-tell-q b { flex: none; color: var(--navy); font-variant-numeric: tabular-nums; }
+.sv-tell-q .ugc { min-width: 0; }
+.sv-tell-row.in .sv-tell-q { padding-left: 1.4rem; }
+.sv-tell-row > textarea { min-height: 2.4rem; padding: 0.35rem 0.7rem; resize: none; overflow: hidden; }
+.sv-tell-right select { width: 100%; min-height: 2.4rem; padding-block: 0.3rem; font-size: var(--step-0); }
+.sv-tell-known { display: block; padding-top: 0.4rem; color: var(--muted); font-size: var(--step-0); }
+.sv-tell-row.many .sv-tell-right { grid-column: 2 / -1; }
+.sv-tell-more { grid-column: 2 / -1; font-size: var(--step--1); line-height: 1.6; }
+.sv-tell-more:empty { display: none; }
+.sv-tell-more p { margin: 0; color: var(--muted); }
+.sv-tell-more .sv-tell-fresh { color: var(--accent); font-weight: 700; }
+.sv-tell-more .sv-tell-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.7rem; }
+.sv-tell-more .sv-tell-offer .ugc { color: var(--ink); }
+.sv-tell-row.off > :not(.sv-tell-q) { opacity: 0.5; }
+
 .sv-style-acts { position: sticky; bottom: 0; z-index: 2; grid-column: 1 / -1; margin-inline: -0.3rem; padding: 0.8rem 0.3rem 1rem; border-top: 1px solid var(--hair); background: var(--paper); }
+.sv-style-acts > .row.end { margin-left: auto; }
 @media (max-width: 47rem) {
   .dlg.sheet.wide > form { display: flex; flex-direction: column; align-items: stretch; }
   .sv-sheet-side, .sv-style-side { display: contents; }
@@ -365,6 +401,18 @@
   .sv-sheet-pre { position: static; max-height: 60vh; }
   .sv-style-side > .field { order: 1; } .sv-style-set { order: 2; } .sv-style-side > .sv-style-figs { order: 3; } .sv-style-acts { order: 4; }
 }
+@media (max-width: 38rem) {
+  .sv-tell-top { display: none; }
+  .sv-tell-row { grid-template-columns: minmax(0, 1fr); gap: 0.35rem; padding-block: 0.6rem 0.75rem; }
+  .sv-tell-row.in > * { margin-left: 1.4rem; }
+  .sv-tell-row.in .sv-tell-q { padding-left: 0; }
+  .sv-tell-row.many .sv-tell-right, .sv-tell-more { grid-column: auto; }
+  .sv-tell-q { padding-top: 0; }
+  .sv-tell-right:empty { display: none; }
+  .sv-tell .sv-style-acts > .row.end { flex: 1 1 auto; }
+  .sv-tell .sv-style-acts .btn.primary { flex: 1 1 auto; }
+}
+@media (pointer: coarse) { .sv-tell textarea, .sv-tell-right select { font-size: 1rem; } }   /* iPhones zoom in on smaller text */
 @media (max-width: 24rem) { .sv-style-list { grid-template-columns: minmax(0, 1fr); } }
 
 /* the settings: one part under the other */

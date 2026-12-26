@@ -40,6 +40,7 @@ import { createAnalyses } from "./analysis-card.js";
 import { earlierDefs } from "./analysis.js";
 import { createFigures } from "./figure-card.js";
 import { earlierFigs, figForKeeping } from "./figure.js";
+import { offerResults } from "./results-agent.js";
 import { keptAn, keepAn, keptFigs, keepFigs } from "../kept.js";
 import { waitMark } from "../wait.js";
 import ja from "./i18n/panel.ja.js";
@@ -545,6 +546,11 @@ export function createPanel(root, ctx) {
       ...shared, ui: P.figUi, anyone: () => P.all.length > 0, earlier: () => earlierFigs(P.form, sid, keptFigs()), others: analyses, counted: drawTabs,
       cats: id => { const c = P.cards.get(id); return c && c.tools ? c.tools.sorted() : null; }, hide: id => qs(id).hide, sample: () => sampleValue(P.form, studentLang()),
       offers: () => questions(P.form).map(q => P.an.button(q, "an-offer-")).filter(Boolean),
+      ai: {
+        lang: studentLang, left: aiLeft,
+        ask: async memo => { const r = await api.stimuli(sid, key, memo, studentLang()); keepLeft(r); return r; },
+        error: e => ({ text: e && e.code === "no_ai" ? t("svf.c.tell.noAi") : aiError(e), off: !!e && e.code === "no_ai" }),
+      },
     });
     P.figBox = P.figs.node;
     for (const it of P.form.items) {
@@ -1363,8 +1369,7 @@ export function createPanel(root, ctx) {
         catsUi.aiBtn.disabled = !!v.busy || P.aiOff;
         catsUi.aiBtn.textContent = v.busy === "groups" ? t("svp.ai.busyShort") : s().cats.length ? t("svp.ai.regroup") : t("svp.ai.groups");
       }
-      const ai = P.st.ai;
-      const left = isObj(ai) && ai.day === utcDay() && Number.isFinite(ai.left) ? ai.left : null;
+      const left = aiLeft();
       const sendable = memo.ai ||= aiTexts().length;
       aiNote.textContent = [
         t("svp.ai.note"),
@@ -1390,7 +1395,7 @@ export function createPanel(root, ctx) {
       try {
         const r = await api.summarize(sid, key, q.id, task, sent.map(x => x.sent), studentLang());
         if (P.dead) return;
-        if (Number.isFinite(r.left)) { P.st.ai = { day: utcDay(), left: r.left }; saveSoon(); }
+        keepLeft(r);
         const st = s();
         if (task === "summary") {
           st.summary = String(r.summary || "").slice(0, 2000);
@@ -1508,6 +1513,9 @@ export function createPanel(root, ctx) {
     return { node, other, update, redraw, drawShow, drawAi, shown, sorted };
   }
 
+  /** Requests to the AI that are left today for this survey, as the server said last; null: not known. */
+  function aiLeft() { const ai = P.st.ai; return isObj(ai) && ai.day === utcDay() && Number.isFinite(ai.left) ? ai.left : null; }
+  function keepLeft(r) { if (Number.isFinite(r.left)) { P.st.ai = { day: utcDay(), left: r.left }; saveSoon(); } }
   function drawAllAi() {
     for (const c of P.cards.values()) if (c.tools) c.tools.drawAi();
   }
@@ -1730,6 +1738,7 @@ export function createPanel(root, ctx) {
   function destroy() {
     if (P.dead) return;
     P.dead = true;
+    takeAway();
     clearTimeout(pub.timer);
     if (saveTimer) saveNow();
     if (P.an) P.an.destroy();
@@ -1740,6 +1749,10 @@ export function createPanel(root, ctx) {
   }
 
   build();
+  const takeAway = offerResults({
+    form: () => P.form, title: () => P.form.title || "", words: (k, v) => plain(t(k, v)),
+    notes: () => P.figs.notes(), drawn: id => P.figs.drawn(id), tellAll: (list, o) => P.figs.tellAll(list, o),
+  });
   return {
     server,
     refresh,

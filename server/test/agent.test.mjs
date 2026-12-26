@@ -1,5 +1,6 @@
 // Tests for what AI agents can do with the survey editor (survey/agent.js): the #import= link format, the page
-// calls (window.psychoacousticsSurvey) with a stand-in for the editor, and the WebMCP tools.
+// calls (window.psychoacousticsSurvey) with a stand-in for the editor, and the WebMCP tools; and with the results of a
+// survey (js/survey/results-agent.js).
 // Run from the repository root:  npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -7,6 +8,12 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import {
   encodeImport, decodeImport, importPayload, importHints, hintsPrefix, initAgent, formRev, API_NAME, API_VERSION, LINK_MAX, SAME_MS,
 } from "../../survey/agent.js";
+import { readFileSync } from "node:fs";
+import { offerResults } from "../../js/survey/results-agent.js";
+import { readReply } from "../../js/survey/stimulus.js";
+import { cleanFig, drawnIn, notesNow, withNotes } from "../../js/survey/figure.js";
+import { cleanForm } from "../../js/survey/form.js";
+import * as SOUND from "./fixtures/sound-class.mjs";
 import { AI_EXAMPLES } from "../../survey/ai-prompt.js";
 import { GUIDE_URL } from "../../survey/lenient.js";
 
@@ -345,4 +352,95 @@ test("WebMCP: make_import_link changes nothing; distribute_survey asks for confi
   assert.equal(log.filter(x => x[0] === "publish").length, 1);
   const loaded = JSON.parse(await byName.load_survey.execute({ survey: SET, combine: "section", select: [0, 1] }));
   assert.deepEqual(loaded.combined, { mode: "section", picked: [0, 1] });
+});
+
+// ---------------------------------------------------------------- the results of a survey
+
+/** A stand-in for the page of the results (js/survey/panel.js and figure-card.js give the real one): its figures and what is done with them. */
+function fakeResults({ form = SOUND.FORM, figs = [], room = 30 } = {}) {
+  const defs = figs.map(f => cleanFig(form, f));
+  return {
+    defs, form: () => form, title: () => form.title, words: k => k,
+    notes: () => notesNow(form, defs), drawn: id => defs.some(d => drawnIn(d, id)),
+    tellAll(list, { make }) {
+      const none = make ? [...new Set(list.filter(x => !defs.some(d => drawnIn(d, x.id))).map(x => x.id.split(".")[0]))] : [], made = none.slice(0, Math.max(0, room - defs.length));
+      defs.push(...made.map((id, i) => cleanFig(form, { id: "n" + i, of: [id] })));
+      let told = 0;
+      defs.forEach((d, i) => { const next = withNotes(form, d, list); if (next !== d) { defs[i] = next; told++; } });
+      return { told, made: made.length, left: none.length - made.length };
+    },
+  };
+}
+
+test("results: the questions with what was played and the right answers, and nothing that a student wrote", async () => {
+  const host = fakeResults({ figs: [{ id: "g1", of: ["e1"], stimulus: { e1: "水を注ぐ音" }, mark: ["e1=o7"], right: true }, { id: "g2", of: ["g1"], stimulus: { "g1.r1": "雑音に重ねた純音" } }] });
+  const off = offerResults(host), api = globalThis[API_NAME];
+  assert.deepEqual([api.page, Object.isFrozen(api), Object.keys(api).filter(k => typeof api[k] === "function")], ["results", true, ["help", "getQuestions", "setStimuli"]]);
+  const got = await api.getQuestions(), by = Object.fromEntries(got.questions.map(q => [q.q, q]));
+  assert.deepEqual([got.ok, got.title, got.questions.length], [true, SOUND.FORM.title, 11]);
+  assert.deepEqual(by.Q4, { q: "Q4", id: "e1", section: "環境音クイズ", heading: "①（そのままの音）", title: "① 1番", type: "dropdown", options: SOUND.NAMES, answer: "水を注ぐ", stimulus: "水を注ぐ音", inFigure: true });
+  assert.deepEqual([by.Q1.rows[1], by.Q1.inFigure, by.Q1.options], [{ row: "2番", inResults: "雑音あり・途切れあり", stimulus: "雑音に重ねた純音" }, true, undefined]);
+  assert.deepEqual([by.Q5.answer, by.Q5.stimulus, by.Q5.inFigure, by.Q3.type], ["", "", false, "short"]);
+  const all = JSON.stringify([got, await api.help()]);
+  for (const word of ["天気がよい", "散歩", "24", "\"n\"", "device"]) assert.ok(!all.includes(word), word);
+  off();
+  assert.equal(globalThis[API_NAME], undefined, "taken away when the results are closed");
+  assert.equal((await api.getQuestions()).code, "no_results");
+  assert.equal((await api.setStimuli([{ q: "Q4", stimulus: "x" }])).code, "no_results");
+});
+
+test("results: what was played goes into the figures at once; what the teacher has written stays unless replace is said", async () => {
+  const host = fakeResults({ figs: [{ id: "g1", of: ["e1"], stimulus: { e1: "水を注ぐ音" } }], room: 3 }), off = offerResults(host), api = globalThis[API_NAME], text = id => host.notes().get(id);
+  const first = await api.setStimuli([{ q: "Q4", stimulus: "蛇口の水", answer: "水を注ぐ" }, { q: "Q5", stimulus: "缶を開ける音", answer: "缶を開ける" }, { q: "Q77", stimulus: "犬" }]);
+  assert.deepEqual(first, { ok: true, set: 2, figuresMade: 1, kept: ["Q4"], keptNote: "svf.agent.kept", unknown: ["Q77"] });
+  assert.deepEqual([text("e1"), text("e2")], [{ text: "水を注ぐ音", right: ["o7"] }, { text: "缶を開ける音", right: ["o3"] }], "its text stays, the right answer was not there yet");
+  assert.deepEqual([(await api.setStimuli([{ q: "Q4", stimulus: "蛇口の水", answer: "足音" }], { replace: true })).set, text("e1")], [1, { text: "蛇口の水", right: ["o0"] }]);
+  // The same once more is nothing new, and nothing to be kept
+  assert.deepEqual(await api.setStimuli([{ q: "Q4", stimulus: "蛇口の水", answer: "足音" }]), { ok: true, set: 0, figuresMade: 0 });
+  // Without a figure: only told, or no room for more
+  assert.deepEqual(await api.setStimuli([{ q: "Q6", stimulus: "ガラスが割れる音" }], { make: false }), { ok: true, set: 0, figuresMade: 0, withoutFigure: ["Q6"], withoutFigureNote: "svf.agent.noFigure" });
+  const last = await api.setStimuli({ stimuli: [{ q: "Q1", row: "2番", stimulus: "雑音に重ねた純音" }, { q: "Q6", stimulus: "ガラスが割れる音" }] });
+  assert.deepEqual([last.set, last.figuresMade, last.withoutFigure, last.withoutFigureNote], [1, 1, ["Q6"], "svf.agent.noRoom"]);
+  // As text, in a block of code; and what is no list
+  assert.equal((await api.setStimuli("こちらです。\n```json\n" + JSON.stringify({ stimuli: [{ q: "Q1", row: "3番", stimulus: "短い途切れ" }] }) + "\n```")).set, 1);
+  for (const bad of ["なにか", null, undefined, 5, { a: 1 }, ""]) assert.equal((await api.setStimuli(bad)).code, "bad_stimuli", String(bad));
+  off();
+});
+
+test("results: WebMCP tools are registered once, and work on the results that are open", async () => {
+  const { offerTools } = await import("../../js/agent-calls.js");
+  assert.equal(offerTools([]), false, "no tools in this browser");
+  const tools = [];
+  globalThis.document = { modelContext: { registerTool: t => { tools.push(t); return Promise.reject(new Error("no")); } } };
+  let one, two;
+  try {
+    one = offerResults(fakeResults());
+    one();
+    two = offerResults(fakeResults({ form: cleanForm({ title: "別のアンケート", quiz: { on: false }, items: [{ id: "q1", type: "short", title: "何の音？" }] }) }));
+  } finally { delete globalThis.document; }
+  assert.deepEqual(tools.map(t => t.name), ["get_questions", "set_stimuli"]);
+  const [get, set] = tools;
+  assert.deepEqual([get.annotations.readOnlyHint, set.annotations.readOnlyHint, set.inputSchema.required], [true, false, ["stimuli"]]);
+  assert.equal(JSON.parse(await get.execute({})).title, "別のアンケート");
+  assert.deepEqual(JSON.parse(await set.execute({ stimuli: [{ q: "Q1", stimulus: "雨の音" }] })), { ok: true, set: 1, figuresMade: 1 });
+  assert.equal(JSON.parse(await set.execute()).code, "bad_stimuli");
+  two();
+  assert.equal(JSON.parse(await get.execute({})).code, "no_results");
+});
+
+test("ai-guide: what was played, in both languages: the calls, the fields, and an example that can be read", () => {
+  const GUIDE = readFileSync(new URL("../../survey/ai-guide.md", import.meta.url), "utf8");
+  const parts = { ja: GUIDE.slice(GUIDE.indexOf("## 音の説明の入力"), GUIDE.indexOf("## 条件別の集計の設定")), en: GUIDE.slice(GUIDE.indexOf("### What was played"), GUIDE.indexOf("### Analyses by condition")) };
+  const LABELS = { ja: ["水を注ぐ", "1番", "2番"], en: ["Pouring water", "No. 1", "No. 2"] };
+  for (const [lang, part] of Object.entries(parts)) {
+    assert.ok(part.length > 1200, lang);
+    for (const n of ["help()", "getQuestions()", "setStimuli(", "make", "replace", "inFigure", "figuresMade", "kept", "unknown", "get_questions", "set_stimuli", API_NAME, "\"results\"", "300"]) assert.ok(part.includes(n), `${lang}: ${n}`);
+    for (const f of ["q", "row", "stimulus", "answer"]) assert.match(part, new RegExp(`^\\| \`${f}\` \\|`, "m"), `${lang}: ${f}`);
+    const [right, a, b] = LABELS[lang], form = cleanForm({ title: "", quiz: { on: false }, items: [
+      { id: "q1", type: "grid", title: "", rows: [a, b].map((label, i) => ({ id: "r" + i, label })), cols: [{ id: "x", label: "1" }, { id: "y", label: "2" }] },
+      { id: "q2", type: "radio", title: "", options: [{ id: "o0", label: "x" }, { id: "o1", label: right }] },
+    ] });
+    const r = readReply(form, JSON.parse(part.match(/```text\n([\s\S]*?)\n```/)[1]));
+    assert.deepEqual([r.items.map(i => i.id), r.items[2].answer, r.unknown], [["q1.r0", "q1.r1", "q2"], ["o1"], []], lang);
+  }
 });

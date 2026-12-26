@@ -7,9 +7,10 @@
 // made-up answers and say so, so that they can be prepared before class. Nothing leaves this browser.
 // Above the figures stand the ways to deal with many at once: 結果を画像にして配る, one picture for each section of the survey
 // (js/survey/section-card.js), and for questions with the same choices a line that makes all of their figures, or gives
-// them one style (js/survey/style-card.js). Under each figure: what was played, as the teacher writes it for the class.
+// them one style (js/survey/style-card.js). Under each figure: what was played, as the teacher writes it for the class, or
+// as it is taken from the notes of the class for all questions at once (js/survey/stimulus-card.js).
 //   createFigures({ form, state, save, rows, anyone, ui, about, saveCsv, earlier, cats, hide, sample, open, counted })
-//     → { node, button(id), count(), show(on), update(), destroy() }
+//     → { node, button(id), count(), show(on), update(), destroy(), notes(), drawn(id), tellAll(list, { make }) }
 //     state.figs: the definitions (js/survey/figure.js), kept by the panel; state.figFrom: the day of the handout they
 //     come from, until the teacher has read the line that says so. ui: a Map with what is open, which lives as long as
 //     the panel. rows(): [{ answers, dev, at, no }], the answers that count; anyone(): is there any answer at all?
@@ -17,7 +18,7 @@
 //     cats(question), hide(question): the teacher's categories and hidden words of written answers; sample(): one
 //     made-up set of answers, as stored; open(): bring this tab to the front; counted(): the number of figures changed;
 //     others: a node that stands between the figures and おすすめの図 (the cards of 条件別の集計); offers(): the buttons
-//     that make one of those. state.sheet: the choices of the pictures to hand out
+//     that make one of those. state.sheet: the choices of the pictures to hand out. ai: what js/survey/stimulus-card.js needs
 // Styles: .sv-fig-* in css/survey-panel.css.
 
 import { t, lang, plain } from "../i18n.js";
@@ -32,7 +33,8 @@ import { growFrom, icon, menuButton, OUT_MS } from "../ui.js";
 import { FIGS_READ } from "../kept.js";
 import { LIMITS, parseValue, questions } from "./form.js";
 import {
-  FIG_LIMITS, FAMILY, SERIES, sourcesOf, groupings, pick, figureOf, cleanFig, firstFig, newFigId, itemsOf, moved, playedIn, playedOf, swapped, rightOf, seriesOf, styleOf, suggestions, withStyle,
+  FIG_LIMITS, FAMILY, SERIES, sourcesOf, groupings, pick, figureOf, cleanFig, drawnIn, firstFig, newFigId, itemsOf, moved, notesNow, playedIn, playedOf, swapped, rightOf, seriesOf, styleOf, suggestions,
+  withNotes, withStyle,
 } from "./figure.js";
 import { figSvg, footHeight } from "./figure-chart.js";
 import {
@@ -41,6 +43,7 @@ import {
 import { cleanSheet } from "./section-report.js";
 import { openSheets } from "./section-card.js";
 import { alikeOf, figsOf, openStyle } from "./style-card.js";
+import { openPlayed } from "./stimulus-card.js";
 import { w, p, copyOf, between, without, same, fill, field, seg, menu, flag, number, thumb, styleParts } from "./figure-set.js";
 
 const WIDTH = { min: 480, max: 860, phone: 640, report: 760, png: 1920 };        // of the sheet; of a saved picture in px
@@ -74,7 +77,7 @@ if (typeof document !== "undefined") {
 
 export function createFigures({
   form, state, save, rows, anyone = () => rows().length > 0, ui, about, saveCsv, earlier = () => null, cats = () => null, hide = () => [], sample = () => null,
-  open = () => {}, counted = () => {}, others = null, offers = () => [],
+  open = () => {}, counted = () => {}, others = null, offers = () => [], ai = null,
 }) {
   if (!Array.isArray(state.figs)) {
     const last = earlier();
@@ -152,7 +155,8 @@ export function createFigures({
   const parted = form.items.some(it => it.type === "section");
   const give = el("section", { class: "card sv-fig-give", "aria-labelledby": "figGive", "data-testid": "fig-give" },
     el("h3", { class: "h-sm", id: "figGive" }, w("c.give")), el("p", { class: "hint" }, w(parted ? "c.give.lead" : "c.give.leadOne")),
-    el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", "data-testid": "fig-sheets", onclick: () => dialog(openSheets(src, { closed: () => { tab.dlg = null; } })) }, w(parted ? "c.give.sheets" : "c.give.sheet"))));
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", "data-testid": "fig-sheets", onclick: () => dialog(openSheets(src, { closed: () => { tab.dlg = null; } })) }, w(parted ? "c.give.sheets" : "c.give.sheet")),
+      ai ? el("button", { type: "button", class: "btn", "data-testid": "fig-tell", onclick: () => dialog(openPlayed(src, { kept: tab.tell || (tab.tell = {}), closed: () => { tab.dlg = null; } })) }, w("c.tell")) : null));
   give.hidden = !questions(form).length;
   const bars = el("div", { class: "sv-fig-bars", "data-testid": "fig-bars" });
   const newBtn = el("button", { type: "button", class: "btn", "data-testid": "fig-new", onclick: () => make({ of: [] }) }, w("c.new"));
@@ -184,23 +188,68 @@ export function createFigures({
   }
   /** What was played in these questions, as the teacher has written it under another figure. */
   const heard = of => Object.assign({}, ...defs.map(d => Object.fromEntries(Object.entries(d.stimulus).filter(([k]) => of.some(x => x.split(/[.#]/)[0] === k.split(".")[0])))));
-  /** The figures of several questions, one for each that has none yet, all in the same style; each stands where its question does. */
-  function makeAll(ids) {
-    const some = ids.filter(id => !own(id)).slice(0, Math.max(0, FIG_LIMITS.figs - defs.length)), left = ids.filter(id => !own(id)).length - some.length;
-    if (!some.length) { toast(w("c.max", { max: FIG_LIMITS.figs })); return; }
-    for (const c of cards.values()) c.fold();
-    const made = some.map(id => {
-      const all = seriesOf(form).find(s => s.ids.includes(id)).ids, before = all.slice(0, all.indexOf(id)).map(own).filter(Boolean).pop(), after = all.slice(all.indexOf(id)).map(own).find(Boolean);
-      const def = clean({ ...firstFig(form, id, defs, D.ctx), stimulus: heard([id]), id: freshId() });
+  /** Where the figure of a question belongs among the others: beside those of the questions with the same choices, else beside
+   *  that of the question before it, or after it. */
+  function placeOf(id) {
+    const like = alike.find(s => s.ids.includes(id));
+    for (const ids of [like ? like.ids : [], questions(form).map(q => q.id)]) {
+      const i = ids.indexOf(id), before = ids.slice(0, Math.max(0, i)).map(own).filter(Boolean).pop(), after = ids.slice(i + 1).map(own).find(Boolean);
+      if (before || after) return before ? defs.indexOf(before) + 1 : defs.indexOf(after);
+    }
+    return defs.length;
+  }
+  /** A figure for each of these questions, as many as there is room for; `more` may add something to each. */
+  function makeEach(ids, more = d => d) {
+    return ids.slice(0, Math.max(0, FIG_LIMITS.figs - defs.length)).map(id => {
+      const def = more(clean({ ...firstFig(form, id, defs, D.ctx), stimulus: heard([id]), id: freshId() }));
       ui.delete(def.id);
-      defs.splice(before ? defs.indexOf(before) + 1 : after ? defs.indexOf(after) : defs.length, 0, def);
+      defs.splice(placeOf(id), 0, def);
       return def;
     });
-    keep();
+  }
+  /** Bring new figures into sight, one after the other as they stand. */
+  function showNew(made) {
+    for (const c of cards.values()) c.fold();
     open();
     drawList();
-    cards.get(made[0].id).show();
-    toast([w("c.madeN", { n: made.length }), left ? w("c.madeLeft", { n: left, max: FIG_LIMITS.figs }) : ""].filter(Boolean).join(plain(t("svf.sp"))), 0, { label: w("c.undo"), testid: "fig-unmake", run: () => takeOut(made) });
+    cards.get(defs.find(d => made.includes(d)).id).show();
+  }
+  const say = (text, testid, run) => toast(text.filter(Boolean).join(plain(t("svf.sp"))), 0, { label: w("c.undo"), testid, run });
+  const noRoom = left => (left ? w("c.madeLeft", { n: left, max: FIG_LIMITS.figs }) : "");
+  /** The figures of several questions, one for each that has none yet, all in the same style. */
+  function makeAll(ids) {
+    const none = ids.filter(id => !own(id)), made = makeEach(none);
+    if (!made.length) { toast(w("c.max", { max: FIG_LIMITS.figs })); return; }
+    keep();
+    showNew(made);
+    say([w("c.madeN", { n: made.length }), noRoom(none.length - made.length)], "fig-unmake", () => takeOut(made));
+  }
+  /**
+   * What was played, and the right answers, for many questions at once, list: [{ id ("e1" | "g1.r0"), stimulus, answer: [option
+   * id, …] }] (either may be left out): into the figures that show them and, with `make`, into a new one for each question that
+   * is in none. → { told: questions that got something, made: new figures, left: questions without room for one }
+   */
+  function tellAll(list, { make: some = true } = {}) {
+    const was = [], qOf = x => x.id.split(".")[0], has = id => defs.some(d => drawnIn(d, id)), told = new Set();
+    const none = !some ? [] : [...new Set(list.filter(x => (x.stimulus || (x.answer && x.answer.length)) && !has(x.id)).map(qOf))];
+    for (const d of defs) {
+      const next = withNotes(form, d, list, D.ctx);
+      if (next === d) continue;
+      was.push(copyOf(d));
+      Object.assign(d, next);
+      for (const x of list) if (drawnIn(d, x.id)) told.add(qOf(x));
+    }
+    const made = makeEach(none, def => withNotes(form, def, list, D.ctx)), left = none.length - made.length;
+    for (const d of made) told.add(d.of[0].split(/[.#]/)[0]);
+    if (!told.size) { if (left) toast(w("c.max", { max: FIG_LIMITS.figs })); return { told: 0, made: 0, left }; }
+    redrawn();
+    if (made.length) showNew(made); else open();
+    say([w("c.tell.done", { n: told.size }), made.length ? w("c.tell.made", { n: made.length }) : "", noRoom(left)], "fig-untell", () => {
+      for (const x of was) { const d = defs.find(y => y.id === x.id); if (d) Object.assign(d, clean(x)); }
+      if (made.length) takeOut(made);
+      redrawn();
+    });
+    return { told: told.size, made: made.length, left };
   }
   function takeOut(some) {
     for (const def of some) {
@@ -754,13 +803,15 @@ export function createFigures({
   // What the dialogs know of this page. It lives as long as the panel does, so that an open dialog goes on with the figures
   // of now when they are built anew (something came from another tab or another device)
   const src = tab.src || (tab.src = {});
-  Object.assign(src, { owner: node, form, data: () => D, defs: () => defs, about, get: () => state.sheet, set: x => { state.sheet = cleanSheet(x); save(); }, work, words: wordsFor, clean, restyle, hold });
+  Object.assign(src, { owner: node, form, data: () => D, defs: () => defs, about, get: () => state.sheet, set: x => { state.sheet = cleanSheet(x); save(); }, work, words: wordsFor, clean, restyle, hold, tellAll, ai });
   if (tab.dlg) setTimeout(() => { if (src.owner === node && tab.dlg) tab.dlg.update(); }, 0);
   return {
     node, button,
     count: () => defs.length,
     /** The tab is open, or not: nothing is drawn while it is closed. */
     show(yes) { on = yes; if (on && stale) refresh(); },
+    /** What was played and the right answers as they are now, and new ones for them (js/survey/results-agent.js). */
+    notes: () => notesNow(form, defs), drawn: id => defs.some(d => drawnIn(d, id)), tellAll,
     /** The answers, the categories or the hidden words changed. */
     update() { stale = true; if (on) refresh(); },
     destroy() {

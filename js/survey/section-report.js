@@ -15,7 +15,7 @@ import { chartRoom, reportSvg } from "../report.js";
 import { widthOf } from "../svg-text.js";
 import { plain } from "../wrap-ja.js";
 import { questions, sectionsOf } from "./form.js";
-import { FAMILY, figureOf, firstFig, seriesOf, sourcesOf } from "./figure.js";
+import { FAMILY, drawsItself, figureOf, firstFig, seriesOf } from "./figure.js";
 import { figSvg, roomFor } from "./figure-chart.js";
 import { aboutText, figWords, howText, playedText, shortText, tableOf } from "./figure-text.js";
 
@@ -42,7 +42,6 @@ const questionOf = id => id.replace(/[.#].*$/, "");
 
 export function sheetsOf(form, defs, ctx, { split = false } = {}) {
   const secs = sectionsOf(form), secOf = new Map(secs.flatMap((s, i) => s.items.map(it => [it.id, i]))), nos = new Map(questions(form).map((q, i) => [q.id, i + 1]));
-  const sources = ctx.sources ? ctx.sources("") : sourcesOf(form, ctx), usual = new Set(sources.filter(s => s.no && !s.what).map(s => s.id));
   // Where a figure of the page belongs: with the last of its questions (before and after: where both have been asked); the
   // points of a quiz come at the end
   const own = secs.map(() => []);
@@ -57,7 +56,7 @@ export function sheetsOf(form, defs, ctx, { split = false } = {}) {
     for (const it of sec.items) {
       if (it.type === "text" && plain(it.title || "").trim()) parts.push({ head: plain(it.title).trim(), id: it.id, figs: [] });
       for (const o of own[i]) if (!placed.has(o) && o.qs.includes(it.id)) { placed.add(o); add("f:" + o.d.id, o.d, nos.get(it.id), true); }
-      if (usual.has(it.id) && !covered.has(it.id)) add("q:" + it.id, firstFig(form, it.id, defs, ctx), nos.get(it.id), false);
+      if (nos.has(it.id) && !covered.has(it.id) && drawsItself(form, it.id)) add("q:" + it.id, firstFig(form, it.id, defs, ctx), nos.get(it.id), false);
     }
     for (const o of own[i]) if (!placed.has(o)) add("f:" + o.d.id, o.d, 0, true);
     const section = { id: sec.id, title: plain(sec.title || "").trim() }, some = parts.filter(p => p.figs.length);

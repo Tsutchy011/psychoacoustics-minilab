@@ -344,6 +344,36 @@ export function playedOf(form, def, vars, { all = false } = {}) {
   return out;
 }
 
+/** What is known now of every question and row: Map of its id → { text, right }. text: what was played, as the first figure with
+ *  words of its own says it, else the questionnaire; right: the answers that the teacher has marked as the right ones in the
+ *  figure of this question (a quiz has its own: rightOf). */
+export function notesNow(form, defs) {
+  const out = new Map([...playedIn(form)].map(([id, text]) => [id, { text, right: [] }]));
+  for (const d of [...defs].reverse()) {
+    for (const [id, text] of Object.entries(d.stimulus)) if (out.has(id)) out.get(id).text = text;
+    const [id] = d.of;
+    if (d.right && d.of.length === 1 && out.has(id) && !rightOf(form, id).length) out.get(id).right = d.mark.filter(k => k.startsWith(id + "=")).map(k => k.slice(id.length + 1));
+  }
+  return out;
+}
+/** Is this question, or this row of a grid, drawn in the figure? */
+export const drawnIn = (def, id) => def.of.some(o => o === id || o.split(/[.#]/)[0] === id || id.startsWith(o + "."));
+/** A figure with notes for its questions, list: [{ id, stimulus, answer: [option id, …] }] (either may be left out): what was
+ *  played, and in the figure of one question the right answer, [] for none. Where nothing changes, the figure itself. */
+export function withNotes(form, def, list, ctx = {}) {
+  const said = playedIn(form), stimulus = { ...def.stimulus };
+  let { mark, right } = def;
+  for (const { id, stimulus: text, answer } of list) {
+    if (!drawnIn(def, id)) continue;
+    if (text != null) { if (text === said.get(id)) delete stimulus[id]; else stimulus[id] = text; }
+    if (!answer || def.of.length !== 1 || def.of[0] !== id || rightOf(form, id).length) continue;
+    const others = mark.filter(k => !k.startsWith(id + "="));
+    if (answer.length) { mark = [...others, ...answer.map(o => `${id}=${o}`)]; right = true; } else if (right) { mark = others; right = false; }
+  }
+  const next = cleanFig(form, { ...def, stimulus, mark, right }, ctx), is = d => JSON.stringify([Object.entries(d.stimulus).sort(), d.mark, d.right]);
+  return is(next) === is(def) ? def : next;
+}
+
 /** The figures of the last handout that asked the same: without what the teacher wrote about those answers, and without
  *  names given to words that students wrote. */
 export const figForKeeping = (form, def) => {
@@ -664,6 +694,9 @@ export function suggestions(form, ctx = {}, most = 10) {
     .sort((a, b) => a.n - b.n || a.i - b.i).map(e => e.x).slice(0, most);
 }
 
+/** Does a question get a figure without the teacher's asking? Not one that students answer in their own words: these get
+ *  into a picture only where the teacher has made a figure of them. */
+export const drawsItself = (form, id) => questions(form).some(q => q.id === id && !isTextual(q));
 /** The figure that a question without one starts with. Where another question with the same choices has a figure (of its own
  *  answers alone), it is one in the same style; else the usual kind. In a quiz the right answer is picked out. */
 export function firstFig(form, id, defs, ctx = {}) {

@@ -22,9 +22,10 @@
 // since it was read, in this tab or another (survey/edit.js takes in a draft changed in another tab of the site).
 // The link format (encodeImport / decodeImport / importHints) has no DOM code (the tests run it in Node).
 
+import { API_NAME, offerCalls, offerTools } from "../js/agent-calls.js";
 import { b64url, unb64url, through } from "../js/bytes.js";
 
-export const API_NAME = "psychoacousticsSurvey";
+export { API_NAME };
 export const API_VERSION = 3;
 export const LINK_MAX = 400_000;        // characters after #import=
 export const TEXT_MAX = 2_000_000;      // bytes of a survey once unpacked (a form is at most 64 KB; sets are larger)
@@ -361,10 +362,8 @@ export function initAgent(host) {
     },
   };
 
-  try {
-    Object.defineProperty(globalThis, API_NAME, { value: Object.freeze({ ...calls, version: API_VERSION, guide: host.guideUrl }), configurable: true });
-  } catch { /* the page works without it */ }
-  registerTools(calls);
+  offerCalls({ ...calls, version: API_VERSION, guide: host.guideUrl });
+  offerTools(toolsFor(calls));
 
   /** A survey from the address (#import=…): into the AI dialog, where the teacher checks it. hints: importHints(). */
   async function fromLink(payload, hints = {}) {
@@ -392,11 +391,9 @@ const SET_ARGS = {
 const combineArg = (list, what) => ({ type: "string", enum: list, description: what });
 const surveyOf = a => (a && a.survey != null ? a.survey : a && typeof a.text === "string" ? a.text : null);
 
-/** Register the calls as WebMCP tools where the browser offers them (nothing happens elsewhere). */
-function registerTools(calls) {
-  const mc = (typeof document !== "undefined" && document.modelContext) || (typeof navigator !== "undefined" && navigator.modelContext) || null;
-  if (!mc || typeof mc.registerTool !== "function") return false;
-  const tools = [
+/** The calls as WebMCP tools (js/agent-calls.js registers them where the browser offers them). */
+function toolsFor(calls) {
+  return [
     {
       name: "get_survey_format",
       description: "How to write a survey, quiz or template set for this editor (the same text as the prompt the teacher copies). Read it before writing one.",
@@ -508,11 +505,4 @@ function registerTools(calls) {
       execute: async a => json(await calls.showTab(a && a.tab)),
     },
   ];
-  for (const tool of tools) {
-    try {
-      const r = mc.registerTool(tool);
-      if (r && typeof r.catch === "function") r.catch(() => {});
-    } catch { /* a browser with another shape of the API: the page works without the tools */ }
-  }
-  return true;
 }

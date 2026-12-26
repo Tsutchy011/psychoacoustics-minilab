@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { cleanForm } from "../../js/survey/form.js";
 import {
   FIG_LIMITS, KINDS, FAMILY, scaleOf, sourcesOf, groupings, pick, kindsFor, cleanFig, newFigId, figForKeeping, usedBy, figureOf, cutsFor, itemsOf, moved, swapped,
-  suggestions, rightOf, earlierFigs, classesOf, playedIn, playedOf, seriesOf, styleOf, withStyle,
+  suggestions, rightOf, earlierFigs, classesOf, playedIn, playedOf, seriesOf, styleOf, withStyle, drawnIn, drawsItself, notesNow, withNotes,
 } from "../../js/survey/figure.js";
 import { FORM, ROWS, QUIZ, QUIZ_ROWS, opt } from "./fixtures/figure-class.mjs";
 import * as SOUND from "./fixtures/sound-class.mjs";
@@ -299,6 +299,50 @@ test("what was played and which answer is right come along to the next year; a t
   assert.deepEqual(earlierFigs(form, "thisyear", [last], c).figs[0].stimulus, { e2: "缶を開ける音" }, "the questions asked are still the same");
   // … but what the teacher had put in its place on the page last year still stands
   assert.deepEqual(earlierFigs(form, "thisyear", [{ ...last, form }], c).figs[0].stimulus, { e1: "水を注ぐ音", e2: "缶を開ける音" });
+});
+
+test("notes for many questions at once: each figure takes what belongs to it, and is the same figure where nothing changes", () => {
+  const c = ctx(SOUND.ROWS), form = noted(SOUND.FORM, { e2: "缶を開ける音" }), fig = raw => cleanFig(form, raw, c), put = (raw, list) => withNotes(form, fig(raw), list, c);
+  const LIST = [{ id: "e1", stimulus: "水を注ぐ音", answer: ["o7"] }, { id: "e2", stimulus: "缶を開ける音", answer: ["o3"] }, { id: "g1.r1", stimulus: "雑音に重ねた純音" }];
+  const one = put({ of: ["e1"], title: "見出し", note: "補足", kind: "donut", color: "3", parts: { values: false } }, LIST);
+  assert.deepEqual([one.stimulus, one.mark, one.right], [{ e1: "水を注ぐ音" }, ["e1=o7"], true]);
+  assert.deepEqual([one.title, one.note, one.kind, one.color, one.parts.values], ["見出し", "補足", "donut", "3", false], "the rest of it stays");
+  // A text that the questionnaire has already is not written a second time, and one written here in its place goes
+  assert.deepEqual(put({ of: ["e2"], stimulus: { e2: "缶" } }, LIST).stimulus, {});
+  assert.deepEqual(put({ of: ["g1"] }, LIST).stimulus, { "g1.r1": "雑音に重ねた純音" });
+  assert.deepEqual(put({ of: ["g1.r1"] }, LIST).stimulus, { "g1.r1": "雑音に重ねた純音" });
+  // Several questions in one figure: what was played, but no right answer, as there would be one for each of them
+  const two = put({ of: ["e1", "e3"], mark: ["e1=o2"] }, LIST);
+  assert.deepEqual([two.stimulus, two.mark, two.right], [{ e1: "水を注ぐ音" }, ["e1=o2"], false]);
+  // Nothing for this figure, or nothing new: the figure itself
+  const other = fig({ of: ["e4"] }), done = fig(one);
+  assert.equal(withNotes(form, other, LIST, c), other);
+  assert.equal(withNotes(form, done, LIST, c), done);
+  // Only one of the two; another right answer in place of the first; and none at all
+  assert.deepEqual([put(one, [{ id: "e1", answer: ["o2", "o7"] }]).mark, put(one, [{ id: "e1", answer: ["o2", "o7"] }]).stimulus], [["e1=o2", "e1=o7"], { e1: "水を注ぐ音" }]);
+  assert.deepEqual([put(one, [{ id: "e1", answer: [] }]).mark, put(one, [{ id: "e1", answer: [] }]).right], [[], false]);
+  assert.deepEqual(put({ of: ["e1"], mark: ["e1=o2"] }, [{ id: "e1", answer: [] }]).mark, ["e1=o2"], "a colour that says nothing about the right answer stays");
+  assert.deepEqual(put(one, [{ id: "e1", stimulus: "" }]).stimulus, {});
+  // A quiz knows its right answers
+  const quiz = withNotes(QUIZ, cleanFig(QUIZ, { of: ["k1"] }, ctx(QUIZ_ROWS)), [{ id: "k1", stimulus: "純音", answer: ["o1"] }], ctx(QUIZ_ROWS));
+  assert.deepEqual([quiz.stimulus, quiz.mark, quiz.right], [{ k1: "純音" }, [], false]);
+});
+
+test("what is known now of every question: the words under the first figure that has its own, else those of the questionnaire", () => {
+  const c = ctx(SOUND.ROWS), form = noted(SOUND.FORM, { e1: "水を注ぐ音", e2: "缶を開ける音" }), fig = raw => cleanFig(form, raw, c);
+  const now = notesNow(form, [fig({ of: ["e1", "e2"], stimulus: { e1: "コップに注ぐ水の音" } }), fig({ of: ["e1"], stimulus: { e1: "水" }, mark: ["e1=o7"], right: true }), fig({ of: ["e3"], mark: ["e3=o1"] }), fig({ of: ["g1"], stimulus: { "g1.r2": "短い途切れ" } })]);
+  assert.deepEqual(now.get("e1"), { text: "コップに注ぐ水の音", right: ["o7"] });
+  assert.deepEqual(now.get("e2"), { text: "缶を開ける音", right: [] });
+  assert.deepEqual(now.get("e3"), { text: "", right: [] }, "a colour alone does not say that the answer is right");
+  assert.deepEqual([now.get("g1").text, now.get("g1.r2").text, now.size], ["", "短い途切れ", 11 + 4]);
+  assert.deepEqual(notesNow(QUIZ, [cleanFig(QUIZ, { of: ["k1"], mark: ["k1=o1"], right: true }, ctx(QUIZ_ROWS))]).get("k1").right, []);
+});
+
+test("which figure shows a question or a row, and which questions get a figure without being asked for", () => {
+  const is = (of, id) => drawnIn({ of }, id);
+  assert.deepEqual([is(["e1"], "e1"), is(["e1"], "e2"), is(["g1"], "g1"), is(["g1"], "g1.r2"), is(["g1.r2"], "g1"), is(["g1.r2"], "g1.r1"), is(["e1", "e2"], "e2"), is(["e1#"], "e1"), is([], "e1")],
+    [true, false, true, true, true, false, true, true, false]);
+  assert.deepEqual(SOUND.FORM.items.map(it => it.id).filter(id => drawsItself(SOUND.FORM, id)), ["g1", "a1", "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"], "not the one that is answered in words of one's own, and no headings");
 });
 
 // ---------------------------------------------------------------- questions with the same choices, figures in one style

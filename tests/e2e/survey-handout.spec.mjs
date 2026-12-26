@@ -1,6 +1,7 @@
 // 結果を画像にして配る on the teacher's results page of a survey, in real browsers: one picture for each section
 // (js/survey/section-card.js), the questions with the same choices made and set at one press (js/survey/style-card.js),
-// and what was played, under each figure and in the pictures. Above all: what was played never reaches the students.
+// and what was played, under each figure and in the pictures, also from the notes of the class for all questions at once
+// (js/survey/stimulus-card.js; the AI is a stand-in here). Above all: what was played never reaches the students.
 // The class is that of the unit tests (server/test/fixtures/sound-class.mjs): three sections, the last one with eight
 // questions that have the same choices, under two headings; 24 people.
 //   npm run test:e2e
@@ -304,6 +305,160 @@ test("before class the pictures show made-up numbers, say so, and cannot be save
   await expect(byId(page, "sheet-status")).toBeEmpty();
 });
 
+// ---------------------------------------------------------------- 音の説明をAIでまとめて入れる
+
+const MEMO = "① 1番 水を注ぐ、2番 缶を開ける、3番 ガラスが割れる、4番 鳥のさえずり\n② 5番 教会の鐘、6番 足音、7番 ニワトリ、8番 時計（②は8チャンネルの雑音駆動音声）";
+const textOf = (page, id) => byId(page, "tell-text-" + id), rightOf = (page, id) => byId(page, "tell-right-" + id), tellRows = page => page.locator('[data-testid^="tell-row-"]');
+const settled = page => expect(byId(page, "tell-dialog")).toHaveCount(0);
+
+test("notes with the numbers of the questions go under all figures at one press, without an AI; back at a press", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL), asked = [];
+  page.on("request", r => { if (r.url().includes("/stimuli")) asked.push(r.url()); });
+  await openFigures(page, sv);
+  await byId(page, "fig-tell").click();
+  const apply = byId(page, "tell-apply");
+  await expect(byId(page, "tell-dialog")).toBeVisible();
+  await expect(apply).toBeDisabled();
+  await expect(byId(page, "tell-table")).toBeHidden();
+  await byId(page, "tell-memo").fill(MEMO);
+  await expect(textOf(page, "e1")).toHaveValue("水を注ぐ");
+  await expect(textOf(page, "e5")).toHaveValue("教会の鐘（8チャンネルの雑音駆動音声）");
+  for (const id of IDS) await expect(rightOf(page, id)).toHaveValue(RIGHT[id]);
+  await expect(tellRows(page)).toHaveCount(8);                                          // only the questions that the notes speak of
+  await reads(apply, "すべて反映（8問）");
+  expect(await plainText(byId(page, "tell-status"))).toContain("8問に割り当てました");
+
+  // Words of one's own stay when the notes change; a right answer can be taken away
+  await textOf(page, "e1").fill("水をコップに注ぐ音");
+  await rightOf(page, "e2").selectOption("");
+  await byId(page, "tell-memo").fill(MEMO.replace("缶を開ける", "缶ジュースを開ける"));
+  await expect(textOf(page, "e2")).toHaveValue("缶ジュースを開ける");
+  await expect(textOf(page, "e1")).toHaveValue("水をコップに注ぐ音");
+  await expect(rightOf(page, "e2")).toHaveValue("");
+  expect(await figsOf(page, sv)).toEqual([]);                                           // so far it is only a proposal
+  await apply.click();
+  await settled(page);
+  await expect(cards(page)).toHaveCount(8);
+  await expect.poll(() => figsOf(page, sv).then(l => l.map(d => [d.of[0], d.stimulus[d.of[0]], d.mark.join(), d.right]).slice(0, 3))).toEqual([
+    ["e1", "水をコップに注ぐ音", "e1=o7", true], ["e2", "缶ジュースを開ける", "", false], ["e3", "ガラスが割れる", "e3=o1", true]]);
+  expect(await plainText(page.locator(".toast"))).toContain("8問に音の説明を入れました。図を8個作りました。");
+  expect(await plainText(cards(page).first().locator(".sv-fig-played"))).toContain("水をコップに注ぐ音");
+  await byId(page, "fig-untell").click();
+  await expect(cards(page)).toHaveCount(0);
+
+  // The notes are still there. Figures only where there are any: nothing is made of a question without one
+  await byId(page, "fig-tell").click();
+  await expect(byId(page, "tell-memo")).toHaveValue(/缶ジュース/);
+  await expect(textOf(page, "e1")).toHaveValue("水を注ぐ");
+  await byId(page, "fig-tell-make").uncheck();
+  await expect(apply).toBeDisabled();
+  await byId(page, "tell-cancel").click();
+  await settled(page);
+  await byId(page, "fig-bar-heads").click();
+  await page.locator('.menu.open [data-testid="fig-bar-head"]').first().click();       // ① only
+  await byId(page, "fig-tell").click();
+  await reads(apply, "すべて反映（4問）");
+  await apply.click();
+  await expect(cards(page)).toHaveCount(4);
+  await expect.poll(() => figsOf(page, sv).then(l => l.map(d => Object.values(d.stimulus)[0]))).toEqual(["水を注ぐ", "缶ジュースを開ける", "ガラスが割れる", "鳥のさえずり"]);
+  await byId(page, "fig-untell").click();                                               // the figures were there before
+  await expect.poll(() => figsOf(page, sv).then(l => l.map(d => Object.keys(d.stimulus).length))).toEqual([0, 0, 0, 0]);
+  expect(asked).toEqual([]);
+});
+
+test("the AI of the server: it gets the notes and nothing of the students, and what the teacher wrote stays", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL), sent = [];
+  let reply = { status: 200, json: { items: [
+    { id: "g1.r1", stimulus: "純音の途切れに雑音を重ねた音", answer: [], fresh: [] }, { id: "e1", stimulus: "水を注ぐ音", answer: ["o7"], fresh: [] },
+    { id: "e3", stimulus: "ガラスが割れる音", answer: ["o1"], fresh: [] }, { id: "e6", stimulus: "廊下の足音", answer: ["o0"], fresh: ["廊下"] }], unknown: ["Q40"], model: "x", left: 7 } };
+  await page.route("**/v1/sessions/*/stimuli", route => { sent.push(JSON.parse(route.request().postData())); return route.fulfill(reply); });
+  await openFigures(page, sv);
+  await byId(page, "fig-tell").click();
+  await byId(page, "tell-ai").click();
+  await reads(byId(page, "tell-status"), "先に、メモを書くか貼り付けてください。");
+  expect(sent).toEqual([]);
+  await byId(page, "tell-memo").fill(MEMO);
+  await expect(textOf(page, "e3")).toHaveValue("ガラスが割れる");
+  await textOf(page, "e3").fill("コップが割れる音");
+  await byId(page, "tell-ai").click();
+  await expect(textOf(page, "e1")).toHaveValue("水を注ぐ音");
+  expect(sent).toEqual([{ key: sv.key, memo: MEMO, lang: "ja" }]);                      // no answers of students, and no word of the questions either
+  const said = await plainText(byId(page, "tell-status"));
+  for (const s of ["AI の案を3問に入れました", "すでに説明や正解がある1問は、そのままにしました", "次の設問は、このアンケートにありません：Q40"]) expect(said).toContain(s);
+  expect(await plainText(byId(page, "tell-note"))).toContain("本日あと7回");
+  await expect(textOf(page, "e2")).toHaveValue("缶を開ける");                               // left out by the AI: as its number says
+  expect(await plainText(byId(page, "tell-row-e6"))).toContain("メモにない言葉があります（廊下）。確かめてください。");
+  await expect(textOf(page, "g1.r1")).toHaveValue("純音の途切れに雑音を重ねた音");
+  await expect(textOf(page, "e3")).toHaveValue("コップが割れる音");
+  await reads(byId(page, "tell-row-e3").locator(".sv-tell-offer .ugc"), "案：ガラスが割れる音");
+  await byId(page, "tell-use-e3").click();
+  await expect(textOf(page, "e3")).toHaveValue("ガラスが割れる音");
+  await reads(byId(page, "tell-apply"), "すべて反映（9問）");
+  await byId(page, "tell-apply").click();
+  await expect(cards(page)).toHaveCount(9);
+  await expect.poll(() => figsOf(page, sv).then(l => l.map(d => d.of[0]))).toEqual(["g1", ...IDS]);
+  await expect.poll(() => figsOf(page, sv).then(l => l[0].stimulus)).toEqual({ "g1.r1": "純音の途切れに雑音を重ねた音" });
+
+  // What stands under a figure already is not replaced; no AI on this server leads to the other way
+  reply = { status: 200, json: { items: [{ id: "e1", stimulus: "蛇口の水", answer: ["o0"], fresh: [] }], unknown: [], model: "x", left: 6 } };
+  await byId(page, "fig-tell").click();
+  await expect(textOf(page, "e1")).toHaveValue("水を注ぐ音");
+  await byId(page, "tell-ai").click();
+  await reads(byId(page, "tell-row-e1").locator(".sv-tell-offer .ugc"), "案：蛇口の水 正解の案：足音");
+  await expect(textOf(page, "e1")).toHaveValue("水を注ぐ音");
+  await expect(byId(page, "tell-way")).toBeHidden();
+  reply = { status: 501, json: { error: "no_ai" } };
+  await byId(page, "tell-ai").click();
+  await reads(byId(page, "tell-status"), "このサーバーでは AI を利用できません。下の方法で、ほかの AI に頼めます。");
+  await expect(byId(page, "tell-way")).toBeVisible();
+});
+
+test("another AI: the request is copied, and its reply, pasted back, fills the table", async ({ page, baseURL }) => {
+  await page.addInitScript(() => { navigator.clipboard.writeText = async s => { window.copied = s; }; });
+  const sv = await handOut(page, baseURL);
+  await openFigures(page, sv);
+  await byId(page, "fig-tell").click();
+  await byId(page, "tell-memo").fill("音の説明はスライドのとおり");
+  await byId(page, "tell-other").click();
+  await expect.poll(() => page.evaluate(() => window.copied || "")).toContain("音の説明はスライドのとおり");
+  const copied = await page.evaluate(() => window.copied);
+  for (const s of ["【環境音クイズ】", "Q4：① 1番", "Q11：② 8番", "ガラスが割れる", "雑音なし・途切れあり", '"stimuli"']) expect(copied).toContain(s);
+  for (const s of ["天気がよい", "散歩", "さっぽろ", sv.key, sv.sid]) expect(copied).not.toContain(s);
+  await expect(byId(page, "tell-way")).toBeVisible();
+  expect(await plainText(byId(page, "tell-copied"))).toContain("依頼文をコピーしました。");
+  const reply = byId(page, "tell-reply"), status = byId(page, "tell-status");
+  await reply.fill(copied);
+  await expect.poll(() => plainText(status)).toContain("これは、コピーした依頼文です。");
+  await reply.fill("すみません、設問を教えてください。");
+  await expect.poll(() => plainText(status)).toContain("返事を読み取れませんでした。");
+  await reply.fill('はい。\n```json\n{ "stimuli": [{ "q": "Q4", "row": "", "stimulus": "<img src=x onerror=alert(1)>水", "answer": "水を注ぐ" }, { "q": "Q1", "row": "3番", "stimulus": "短い途切れ", "answer": "" }] }\n```');
+  await expect.poll(() => plainText(status)).toContain("返事から2問分を読み取りました。");
+  await expect(textOf(page, "e1")).toHaveValue("<img src=x onerror=alert(1)>水");
+  await expect(textOf(page, "g1.r2")).toHaveValue("短い途切れ");
+  await byId(page, "tell-apply").click();
+  await expect(cards(page)).toHaveCount(2);
+  expect(await plainText(cards(page).last().locator(".sv-fig-played p"))).toBe("<img src=x onerror=alert(1)>水");      // only ever text
+  expect(await page.locator(".sv-figs img").count()).toBe(0);
+});
+
+test("an agent on the page puts what was played under the figures, and gets no answer of a student", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL);
+  await openFigures(page, sv);
+  await byId(page, "tab-each").click();
+  const got = await page.evaluate(() => window.psychoacousticsSurvey.getQuestions());
+  expect([got.ok, got.questions.length, got.questions[3].title]).toEqual([true, 11, "① 1番"]);
+  expect(JSON.stringify(got)).not.toMatch(/天気がよい|"n"|24/);
+  const r = await page.evaluate(() => window.psychoacousticsSurvey.setStimuli([{ q: "Q4", stimulus: "水を注ぐ音", answer: "水を注ぐ" }, { q: "Q5", stimulus: "缶を開ける音" }]));
+  expect(r).toEqual({ ok: true, set: 2, figuresMade: 2 });
+  await expect(cards(page)).toHaveCount(2);                                             // the tab of the figures comes to the front
+  await expect.poll(() => figsOf(page, sv).then(l => l.map(d => [d.stimulus[d.of[0]], d.mark.join()]))).toEqual([["水を注ぐ音", "e1=o7"], ["缶を開ける音", ""]]);
+  const kept = await page.evaluate(() => window.psychoacousticsSurvey.setStimuli([{ q: "Q4", stimulus: "蛇口の水" }]));
+  expect([kept.set, kept.kept]).toEqual([0, ["Q4"]]);
+  expect(kept.keptNote).toMatch(/^これらの設問には、すでに/);                                // without the marks for line breaks
+  await byId(page, "fig-untell").click();
+  await expect(cards(page)).toHaveCount(0);
+});
+
 test("on a phone, in English: the dialogs fit the screen, and the button to save stays in sight", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 375, height: 740 });
   const sv = await handOut(page, baseURL);
@@ -326,4 +481,15 @@ test("on a phone, in English: the dialogs fit the screen, and the button to save
   await noOverflow(page, '[data-testid="style-dialog"]');
   await expect(byId(page, "style-apply")).toBeInViewport({ ratio: 1 });
   expect(await plainText(byId(page, "style-apply"))).toBe("Change 8 figures");
+  await page.keyboard.press("Escape");
+  await expect(byId(page, "style-dialog")).toHaveCount(0);
+  await byId(page, "fig-tell").click();
+  await byId(page, "tell-memo").fill(MEMO);
+  await expect(textOf(page, "e8")).toHaveValue(/時計/);
+  await noOverflow(page, '[data-testid="tell-dialog"]');
+  await byId(page, "tell-dialog").evaluate(n => n.scrollTo(0, 0));
+  await expect(byId(page, "tell-apply")).toBeInViewport({ ratio: 1 });
+  expect(await plainText(byId(page, "tell-apply"))).toBe("Apply all (8)");
+  await byId(page, "tell-every").click();
+  await noOverflow(page, '[data-testid="tell-dialog"]');
 });
