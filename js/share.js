@@ -975,7 +975,7 @@ addEventListener("pc:synced", ({ detail: { keys, moved } }) => {
     if (o.plan) {
       o.plan = idNow(moved, "a", o.plan);
       const p = findPlan(readAll().ws, o.plan), is = p ? JSON.stringify(p.set) : "";
-      if (!p) { o.plan = ""; message(w("planGone")); }
+      if (!p) { o.plan = ""; message(w("planGone"), "warn"); }
       else if (is !== o.was) { fillOptions(p.set); refreshTexts(); }          // changed there, and not here
       o.was = is;
     }

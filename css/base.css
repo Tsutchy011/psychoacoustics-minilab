@@ -158,7 +158,7 @@ details.more .summary-note { font-weight: 400; color: var(--muted); font-size: v
 /* Messages */
 .banner { border-radius: var(--radius); padding: 0.7rem 1rem; background: var(--soft); border: 1px solid var(--line); font-size: var(--step-0); display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: center; }
 .banner.class { background: var(--accent-soft); border-color: var(--accent); }
-.banner.demo { background: var(--warn-soft); border-color: var(--warn); }
+.banner.demo, .banner.warn { background: var(--warn-soft); border-color: var(--warn); }
 .note-warn { border-left: 4px solid var(--err); background: var(--err-soft); padding: 0.55rem 0.9rem; border-radius: 6px; font-size: var(--step-0); }
 .toast {
   position: fixed; left: 50%; transform: translateX(-50%);
