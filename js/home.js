@@ -285,9 +285,16 @@ async function isTeacherCode() {
   const typed = $("#joinCode").value, { readCode } = await import("./teacher-code.js"), r = readCode(typed);
   if (DEMO || !(r.code || r.error === "typo" || (r.error === "length" && Math.abs(r.n - 20) <= 2))) return false;
   setJoinMsg(t("home.teacherCode"), true);
-  $("#joinMsg").append(" ", el("a", { href: "teacher.html#have", "data-testid": "join-teacher", onclick: () => { try { sessionStorage.setItem("pc.teacher.typed", typed); } catch { /* typed again there */ } } }, t("home.teacherCodeGo")));
+  $("#joinMsg").append(" ", el("a", { href: "teacher.html#have", "data-testid": "join-teacher", onclick: () => { try { sessionStorage.setItem("pc.teacher.typed", typed); } catch { /* typed again there */ } dropCode(); } }, t("home.teacherCodeGo")));
   return true;
 }
+/** What is too long for a class code does not stay in the box for the browser's Back button, whoever presses it. */
+function dropCode() {
+  if (normalizeCode($("#joinCode").value).length <= 14) return;
+  $("#joinCode").value = "";
+  closeJoin();
+}
+addEventListener("pagehide", dropCode);
 for (const id of ["#joinBtn", "#joinBtn2"]) $(id).addEventListener("click", () => openJoin());
 $("#joinCancel").addEventListener("click", closeJoin);
 dlg.addEventListener("click", e => { if (e.target === dlg) closeJoin(); });   // a click on the dimmed background

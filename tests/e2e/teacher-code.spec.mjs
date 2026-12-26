@@ -41,12 +41,16 @@ test("a code is made and kept, the phone opens it from the QR code, and what cha
   const phone = await device(IPHONE);
   await phone.goto("teacher.html#code=" + code.replace(/-/g, ""));
   await expect(id(phone, "tc-in")).toHaveValue(code);
-  await expect(id(phone, "tc-in")).toHaveAttribute("type", "password");
+  await expect(id(phone, "tc-in")).toHaveClass(/\bdots\b/);                     // hidden, but no password yet: this may be a shared PC
+  await expect(id(phone, "tc-in")).toHaveAttribute("type", "text");
+  await expect(id(phone, "tc-in")).toHaveAttribute("autocomplete", "off");
   expect(phone.url()).not.toContain("code");
   await id(phone, "tc-open").click();
   await says(id(phone, "tc-msg"), "この端末の使い方を選んでください");
   expect(phone.sent.filter(r => r.url.includes("/v1/"))).toEqual([]);
   await id(phone, "tc-own").check();
+  await expect(id(phone, "tc-in")).toHaveAttribute("type", "password");         // now a password manager may help
+  await expect(id(phone, "tc-in")).toHaveAttribute("autocomplete", "current-password");
   await id(phone, "tc-open").click();
   await lists(phone, "第3回 質問", "第4回 ふりかえり");
   expect(await wide(phone)).toBeLessThanOrEqual(0);
@@ -144,7 +148,16 @@ test("what is not a teacher code is said for what it is; one that is typed into 
   await id(other, "join-teacher").click();
   await expect(id(other, "tc-in")).toHaveValue(code);
   expect(other.sent.filter(r => r.url.includes("/v1/") || r.url.includes(bare))).toEqual([]);
+
+  // The browser's Back, whoever presses it: the code is in none of the two boxes any more
+  await other.goBack();
+  await expect(id(other, "tab-catalog")).toBeVisible();
+  await expect(other.locator("#joinDlg")).toBeHidden();
+  await expect(other.locator("#joinCode")).toHaveValue("");
+  await other.goForward();
+  await expect(id(other, "tc-in")).toHaveValue("");
   await id(other, "tc-own").check();
+  await id(other, "tc-in").fill(code);
   await id(other, "tc-open").click();
   await expect(rows(other)).toHaveCount(1);
 });
@@ -231,6 +244,7 @@ test("ended on one device, with its list or without it; deleted from the server:
   const code = await issue(mac);
   await useCode(phone, code);
   await phone.goto("teacher.html");
+  await phone.evaluate(form => { localStorage.setItem("pc.survey.preview", form); localStorage.setItem("pc.survey.ans.preview", "{}"); }, JSON.stringify({ title: "第3回 小テスト" }));       // the last preview of the editor
   await id(phone, "tc-leave").click();
   await id(phone, "tc-leave-clear").check();
   await id(phone, "tc-leave-yes").click();

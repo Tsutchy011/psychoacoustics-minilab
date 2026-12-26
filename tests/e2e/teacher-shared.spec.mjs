@@ -252,7 +252,12 @@ test("a code that is not right leaves nothing behind, and the PC can still be ta
   await has(mac, { "pc.survey.library": library("第3回 質問") });
   const code = await issue(mac);
   await pc.goto("teacher.html");
+  // At no time is it a password field, which a browser would offer to save
+  const plainField = async () => { await expect(id(pc, "tc-in")).toHaveAttribute("type", "text"); await expect(id(pc, "tc-in")).toHaveAttribute("autocomplete", "off"); await expect(id(pc, "tc-in")).toHaveClass(/\bdots\b/); };
+  await plainField();
   await id(pc, "tc-shared").check();
+  await plainField();
+  await expect(pc.locator('input[type="password"], input[autocomplete="username"]')).toHaveCount(0);
   await id(pc, "tc-in").fill(await pc.evaluate(() => import("/js/teacher-code.js").then(m => m.newCode())));
   await press(pc, "tc-open");
   await says(id(pc, "tc-msg"), "見つかりません");

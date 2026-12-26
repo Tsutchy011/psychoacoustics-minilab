@@ -22,6 +22,7 @@ import { qrSvg } from "./qr.js";
 import { SITE_ROOT } from "../config.js";
 
 const TYPED = "pc.teacher.typed";       // sessionStorage: typed elsewhere (js/home.js)
+const PREVIEW = ["pc.survey.preview", "pc.survey.ans.preview"];      // the survey last previewed, for the students' page (survey/edit.js)
 const LIST = "./#my";
 const pageUrl = () => new URL("teacher.html", SITE_ROOT).href;
 const main = $("#main");
@@ -64,35 +65,39 @@ const some = n => KINDS.some(k => n[k] > 0);
 
 // ---------------------------------------------------------------- no code here
 
-const field = el("input", { type: "password", class: "tc-code typed", id: "tcCode", autocomplete: "current-password", autocapitalize: "off", autocorrect: "off", spellcheck: "false", maxlength: "200", "data-testid": "tc-in" });
+const field = el("input", { type: "text", class: "tc-code typed", id: "tcCode", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", maxlength: "200", "data-testid": "tc-in" });
 field.addEventListener("input", () => { F.typed = field.value; if (F.note) say(""); });
 /** The name that a password manager keeps the code under. It is only for those. */
 const userField = () => el("input", { type: "text", class: "tc-user", autocomplete: "username", value: plain(w("user")), readonly: true, tabindex: "-1", "aria-hidden": "true" });
 const msg = el("p", { class: "tc-msg err-text", role: "alert", id: "tcMsg", "data-testid": "tc-msg" });
 function say(text) { F.note = text; msg.textContent = text; field.setAttribute("aria-invalid", String(!!text)); }
 
+/** For a password manager it is a password on the teacher's own device only. Until that is known, and on a shared PC, it is
+ *  plain text shown as dots, so that no browser offers to keep it there. */
 function dressField() {
-  const shared = F.device === "shared";
-  field.type = shared || F.see ? "text" : "password";
-  field.classList.toggle("dots", shared && !F.see);
-  field.autocomplete = shared ? "off" : "current-password";
+  const own = F.device === "own";
+  field.type = own && !F.see ? "password" : "text";
+  field.classList.toggle("dots", !own && !F.see);
+  field.autocomplete = own ? "current-password" : "off";
   if (field.value !== F.typed) field.value = F.typed;
 }
+// … and there it is not in the field either when somebody comes back with the browser's Back
+addEventListener("pagehide", () => { if (F.device !== "own") F.typed = field.value = ""; });
 
 function haveCard() {
   const pick = (value, title, note) => el("label", { class: "choice" },
-    el("input", { type: "radio", name: "device", value, checked: F.device === value, "data-testid": `tc-${value}`, onchange: () => { F.device = value; dressField(); say(""); } }),
+    el("input", { type: "radio", name: "device", value, checked: F.device === value, "data-testid": `tc-${value}`, onchange: () => { F.device = value; say(""); draw(); } }),
     el("span", {}, el("b", {}, title), el("span", { class: "hint" }, note)));
   dressField();
   const go = el("button", { class: "btn primary wide", type: "submit", disabled: !!F.busy, "data-testid": "tc-open" }, w(F.busy === "open" ? "have.busy" : "have.go"));
   return el("form", { class: "card", novalidate: true, id: "have", "data-testid": "tc-have", onsubmit: e => { e.preventDefault(); open(); } },
     el("h2", {}, w("have.title")),
     F.came && F.typed ? el("p", { class: "hint-band", role: "status" }, w("have.came")) : null,
-    el("div", { class: "field" },
-      el("label", { for: "tcCode" }, el("b", {}, w("have.code"))), userField(), field,
-      el("label", { class: "tc-see" }, el("input", { type: "checkbox", checked: F.see, "data-testid": "tc-see", onchange: e => { F.see = e.target.checked; dressField(); field.focus(); } }), w("have.see"))),
     el("fieldset", { class: "tc-pick" }, el("legend", {}, w("have.device")),
       pick("own", w("have.own"), w("have.ownNote")), pick("shared", w("have.shared"), w("have.sharedNote"))),
+    el("div", { class: "field" },
+      el("label", { for: "tcCode" }, el("b", {}, w("have.code"))), F.device === "own" ? userField() : null, field,
+      el("label", { class: "tc-see" }, el("input", { type: "checkbox", checked: F.see, "data-testid": "tc-see", onchange: e => { F.see = e.target.checked; dressField(); field.focus(); } }), w("have.see"))),
     msg, go);
 }
 
@@ -290,7 +295,7 @@ function askLeave() {
       const all = await syncNow();                                       // the others get what is new here, if they can
       if (how === "clear" && !all) throw { say: w("leave.unsent") };
       await act(x => x.leave());
-      if (how === "clear") for (const st = localStorage, keys = keysOf(st).filter(isTeacherKey); keys.length;) st.removeItem(keys.pop());
+      if (how === "clear") for (const st = localStorage, keys = keysOf(st).filter(k => isTeacherKey(k) || PREVIEW.includes(k)); keys.length;) st.removeItem(keys.pop());
       U.see = false;
       afterwards(s, w("leave.done"));
     }) }],
@@ -343,7 +348,6 @@ initLangButtons();
 fixHomeLinks();
 $("#demoBanner").hidden = !DEMO;
 draw();
-if (haveFirst && !sync.mine() && !F.came) field.focus();
 addEventListener("langchange", () => { F.note = ""; msg.textContent = ""; draw(); });
 if (!DEMO) {
   start();
