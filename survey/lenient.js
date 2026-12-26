@@ -42,7 +42,7 @@ export const TONE = Object.freeze({
 export const AI_FORMAT = Object.freeze({
   top: ["schemaVersion", "title", "description", "quiz", "send", "questions"],
   quiz: ["show"],
-  question: ["type", "title", "description", "required", "visibility", "options", "other", "shuffle", "min", "max",
+  question: ["type", "title", "description", "required", "visibility", "stimulus", "options", "other", "shuffle", "min", "max",
     "answer", "points", "explain", "minLabel", "maxLabel", "levels", "icon", "rows", "columns", "oncePerColumn",
     "resultOrder", "resultLabels", "wait", "waitNote",
     "includeYear", "includeTime", "duration", "validation", "tones", "gap", "image", "alt", "video", "audio"],
@@ -421,6 +421,33 @@ function resultRowsOf(q, rows, at) {
   return out;
 }
 
+/**
+ * What was played in a question, for the results (js/survey/form.js: stimulus; students never get it): a text. A grid can have
+ * one for each row instead: { "row": "text" }, a list as long as rows, or in the rows themselves ({ "label", "stimulus" }).
+ */
+function readStimulus(q, it, at, cx) {
+  const put = (o, v, field) => { const s = block(v, LIMITS.stimulus, at, field, cx); if (s) o.stimulus = s; };
+  const v = q.stimulus;
+  if (GRID_TYPES.includes(it.type)) {
+    const given = (typeof q.rows === "string" ? q.rows.split(/\r?\n/) : q.rows).map(r => ({ o: r, row: byLabel(it.rows, str(labelOf(r))) }));      // (it.rows has no blank or double ones)
+    for (const { o, row } of given) if (row && isObj(o)) put(row, o.stimulus, "rows");
+    if (Array.isArray(v)) {
+      if (v.length !== given.length) fail("bad_stimulus", at, "stimulus", { value: showValue(v), n: given.length });
+      given.forEach(({ row }, i) => { if (row) put(row, v[i], `stimulus[${i}]`); });
+      return;
+    }
+    if (isObj(v)) {
+      for (const [k, x] of Object.entries(v)) {
+        const row = byLabel(it.rows, k);
+        if (!row) fail("stimulus_not_row", at, "stimulus", { value: showValue(k), allowed: shortList(it.rows.map(o => o.label)) });
+        put(row, x, "stimulus");
+      }
+      return;
+    }
+  }
+  put(it, Array.isArray(v) && v.every(isLabel) ? v.join("\n") : v, "stimulus");
+}
+
 /** Text on one line, at most `max` characters (a note when it was cut). Numbers become text. */
 function line(v, max, at, field, cx) {
   if (v == null) return "";
@@ -471,6 +498,8 @@ function aliased(o, map, at, cx) {
   return out;
 }
 
+/** What an entry of such a list says: a string, or { label }. */
+const labelOf = x => (isObj(x) ? (x.label ?? x.text ?? x.title) : x);
 /** Choices, rows or columns: strings (or { label }) → [{ id, label }], without empty or repeated ones. */
 function labels(list, max, field, at, cx) {
   if (list === undefined || list === null) fail("no_options", at, field);
@@ -478,7 +507,7 @@ function labels(list, max, field, at, cx) {
   if (!Array.isArray(arr)) fail("bad_value", at, field, { value: showValue(list), allowed: '["…", "…"]' });
   const out = [], seen = new Set(), ids = new Set();
   arr.forEach((x, k) => {
-    const raw = isObj(x) ? (x.label ?? x.text ?? x.title) : x;
+    const raw = labelOf(x);
     if (raw != null && typeof raw !== "string" && !(typeof raw === "number" && Number.isFinite(raw))) {
       fail("bad_value", at, `${field}[${k}]`, { value: showValue(x), allowed: "string" });
     }
@@ -704,8 +733,9 @@ const Q_ALIAS = {
   desc: "description", vis: "visibility", explanation: "explain", choices: "options", cols: "columns",
   lo: "min", hi: "max", loLabel: "minLabel", hiLabel: "maxLabel", perCol: "oncePerColumn",
   year: "includeYear", time: "includeTime", question: "title", correct: "answer", correctAnswer: "answer", score: "points",
+  stimuli: "stimulus", played: "stimulus", stimulusNote: "stimulus",
 };
-const BASE_F = ["type", "title", "description", "required", "visibility"];
+const BASE_F = ["type", "title", "description", "required", "visibility", "stimulus"];        // (the first three: other items too)
 const MEDIA_F = ["tones", "gap", "image", "alt", "audio", "video"];
 const QUIZ_F = ["answer", "points", "explain"];
 const TYPE_F = {
@@ -827,6 +857,7 @@ function convertEntry(q0, i, cx) {
   } else if (type === "time") {
     if (bool(q.duration, at, "duration", false)) it.duration = true;
   }
+  readStimulus(q, it, at, cx);
 
   if (q.answer !== undefined || q.points !== undefined || q.explain !== undefined) {
     if (!cx.quizOn) cx.notes.add("quiz_off", "", topAt(cx));
@@ -1087,6 +1118,8 @@ const MSG = {
     bad_scale: e => `${e.field} の値 ${e.value} は使えません（${e.allowed}）。`,
     bad_result_order: e => `resultOrder は、1〜${e.n} を1回ずつ、rows と同じ ${e.n} 個並べてください（いまは ${e.value}）。`,
     bad_result_labels: e => `resultLabels は、rows と同じ ${e.n} 個の文字列にしてください（いまは ${e.value}）。`,
+    bad_stimulus: e => `行ごとの stimulus は、{"行の文字列": "説明", …} とするか、rows と同じ ${e.n} 個の文字列にしてください（いまは ${e.value}）。`,
+    stimulus_not_row: e => `stimulus の行 ${e.value} が rows にありません。`,
     bad_tone: e => (e.value === "undefined" ? `純音の ${e.field} がありません（${e.allowed}）。` : `純音の ${e.field} の値 ${e.value} は使えません（${e.allowed}）。`),
     not_https: e => `${e.field} には https:// で始まる URL を指定してください。`,
     not_youtube: e => `${e.field} には YouTube 動画の URL を指定してください。`,
@@ -1113,6 +1146,8 @@ const MSG = {
     bad_scale: e => `"${e.field}" cannot be ${e.value} (allowed: ${e.allowed}).`,
     bad_result_order: e => `"resultOrder" must list 1–${e.n}, each once, as many as "rows" (${e.n}); it is ${e.value}.`,
     bad_result_labels: e => `"resultLabels" must be ${e.n} strings, as many as "rows"; it is ${e.value}.`,
+    bad_stimulus: e => `"stimulus" for each row must be {"row text": "…", …} or ${e.n} strings, as many as "rows"; it is ${e.value}.`,
+    stimulus_not_row: e => `"stimulus" names the row ${e.value}, which is not in "rows".`,
     bad_tone: e => (e.value === "undefined" ? `The tone's "${e.field}" is missing (allowed: ${e.allowed}).` : `The tone's "${e.field}" cannot be ${e.value} (allowed: ${e.allowed}).`),
     not_https: e => `"${e.field}" needs an address that starts with https://.`,
     not_youtube: e => `"${e.field}" needs the address of a YouTube video.`,
@@ -1143,6 +1178,7 @@ const ALLOWED = {
     no_options: () => '文字列の配列（例：["はい", "いいえ"]）',
     answer_not_option: e => `${e.list} にある文字列のいずれか：${e.allowed}`,
     answer_not_row: e => `rows にある文字列のいずれか：${e.allowed}`,
+    stimulus_not_row: e => `rows にある文字列のいずれか：${e.allowed}`,
     bad_result_order: e => `1〜${e.n} を1回ずつ並べた配列（例：[3, 1, 2]。rows の各行が、集計の何番めに来るか）`,
     bad_result_labels: e => `${e.n} 個の文字列の配列（集計で、1番めから順に付ける行の名前）`,
     bad_answer: e => ANSWER_SHAPE.ja[e.detail] || "",
@@ -1156,6 +1192,7 @@ const ALLOWED = {
     no_options: () => 'an array of strings (e.g. ["Yes", "No"])',
     answer_not_option: e => `one of the strings in "${e.list}": ${e.allowed}`,
     answer_not_row: e => `one of the strings in "rows": ${e.allowed}`,
+    stimulus_not_row: e => `one of the strings in "rows": ${e.allowed}`,
     bad_result_order: e => `an array of 1–${e.n}, each once (e.g. [3, 1, 2]: where each row of "rows" goes in the results)`,
     bad_result_labels: e => `an array of ${e.n} strings (the names of the rows in the results, from the first place on)`,
     bad_answer: e => ANSWER_SHAPE.en[e.detail] || "",

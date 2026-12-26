@@ -33,7 +33,7 @@ const QUIZ_JA = {
     { type: "radio", title: "2つの音を続けて再生します。高く聞こえたのはどちらですか。",
       description: "音量を下げてから再生してください。",
       tones: [{ freq: 1000, ms: 500, db: -20, label: "A" }, { freq: 1050, ms: 500, db: -20, label: "B" }], gap: 500,
-      options: ["A", "B", "同じ"], answer: "B", visibility: "after",
+      options: ["A", "B", "同じ"], answer: "B", visibility: "after", stimulus: "純音 A（1000 Hz）と B（1050 Hz）",
       explain: "B は 1050 Hz で、A（1000 Hz）より周波数の高い音です。" },
   ],
 };
@@ -89,7 +89,7 @@ const QUIZ_EN = {
     { type: "radio", title: "Two tones play one after the other. Which one sounded higher?",
       description: "Turn the volume down before you play them.",
       tones: [{ freq: 1000, ms: 500, db: -20, label: "A" }, { freq: 1050, ms: 500, db: -20, label: "B" }], gap: 500,
-      options: ["A", "B", "Same"], answer: "B", visibility: "after",
+      options: ["A", "B", "Same"], answer: "B", visibility: "after", stimulus: "pure tones: A (1000 Hz), then B (1050 Hz)",
       explain: "B is 1050 Hz, a higher frequency than A (1000 Hz)." },
   ],
 };
@@ -198,6 +198,7 @@ function promptJa(kind) {
     `- title：質問文（${L.title}字まで）。description：補足（任意、${L.desc}字まで、改行可）。`,
     "- required：回答を必須にする場合は true（既定 false）。",
     `- visibility：クラスの集計結果を誰が見るか。"teacher"＝教員のみ、"live"＝学生も回答の送信後すぐに見られる、"after"＝教員が集計画面で公開したときに学生も見られる。既定は short・paragraph が "teacher"、ほかは "live"。予想を尋ねる質問には "after" が適しています。記述式の回答そのものは学生に表示されません。`,
+    `- stimulus：どんな音だったか（任意、${L.stimulus}字まで、1〜2行）。その質問で学生に聴かせる音の説明です。授業後に学生へ配る結果の図と画像に入ります。回答中の学生には表示されないので、正答にあたる内容を書いてかまいません。依頼に音の内容が書かれているときだけ書き、推測で補わないでください。例："水を注ぐ音（雑音駆動音声）"。行ごとに違う音を流すグリッドでは、{"行の文字列": "説明", …} とします。`,
     "",
     "## 質問の形式（type）と、形式ごとの項目",
     `- "radio"（ラジオボタン：1つ選ぶ）・"dropdown"（プルダウン）：options（選択肢の文字列の配列。${L.options}個まで、各${L.label}字まで）。shuffle: true で選択肢の順序をシャッフルします。radio は other: true で「その他（記述）」を追加できます。`,
@@ -295,6 +296,7 @@ function promptEn(kind) {
     `- title: the question (at most ${L.title} characters). description: optional, at most ${L.desc} characters, line breaks allowed.`,
     "- required: true when an answer is required (default false).",
     `- visibility: who sees the class results. "teacher" = the teacher only; "live" = students too, right after they send; "after" = students too, once the teacher releases them on the results screen. Default: "teacher" for short and paragraph, "live" for the others. "after" suits questions that ask for a prediction. Written answers themselves are never shown to students.`,
+    `- stimulus: what students hear in this question (optional, at most ${L.stimulus} characters, one or two short lines). It goes into the figures and pictures of the results that students get after class. They do not see it while they answer, so it may give the right answer away. Write it only when the request says what they hear; never guess. Example: "water being poured (noise-vocoded)". In a grid with another sound for each row: {"row text": "…", …}.`,
     "",
     "## Question types (type) and their fields",
     `- "radio" (choose one) and "dropdown": options (an array of strings; at most ${L.options}, each at most ${L.label} characters). shuffle: true shows the options in random order. radio: other: true adds "Other" with a text box.`,

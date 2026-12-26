@@ -48,6 +48,7 @@
 | `description` | 文字列 | "" | 補足（1500字まで、改行可）。 |
 | `required` | `true` / `false` | `false` | 回答を必須にする。 |
 | `visibility` | `"teacher"` / `"live"` / `"after"` | short・paragraph は `"teacher"`、ほかは `"live"` | クラスの集計結果を誰が見るか（下の「結果の公開」）。 |
+| `stimulus` | 文字列（グリッドは `{"行の文字列": "説明", …}` も可） | なし | どんな音だったか（300字まで、1〜2行）。下の「音の説明」。 |
 | `tones`・`gap` | 下の「純音」 | なし | ページ上で合成する純音。 |
 | `image`・`alt` | https の URL・文字列 | なし | 質問に添える画像と、その代替テキスト（200字まで）。 |
 | `audio` | https の URL | なし | 質問に添える音声ファイル（mp3・m4a・wav など）。 |
@@ -55,6 +56,16 @@
 | `answer`・`points`・`explain` | 下の「採点」 | なし | 正答・配点・解説（`quiz` が `true` のとき）。 |
 
 1つの質問に添えられるのは、`tones`・`image`・`audio`・`video` のうち1つです。
+
+### 音の説明（stimulus）
+
+その質問で学生に聴かせる音（教員が教室で流す音や、`tones`・`audio` の音）を、1〜2行で説明します。授業後に、結果の図と、学生に配る画像の中に「どんな音だったか」として入ります。
+
+- **回答中の学生には表示されません。** 正答にあたる内容（「水を注ぐ音」など）を書いてかまいません。
+- 教員の依頼やメモに、音の内容が書かれているときだけ書いてください。推測で補わないでください。
+- 行ごとに違う音を流すグリッドでは、`"stimulus": {"1番": "純音（1000 Hz）", "2番": "純音の途中に雑音を重ねたもの"}` のように、行の文字列ごとに書きます。
+- 質問の `description` は学生が回答中に読む文です。流す音の中身は、`description` ではなく `stimulus` に書いてください。
+- 配布した後は、結果の画面でも入力・修正できます（後の「音の説明の入力（結果の画面）」）。
 
 ## 質問の形式（type）
 
@@ -223,6 +234,7 @@
       "options": ["A", "B", "同じ"],
       "answer": "B",
       "visibility": "after",
+      "stimulus": "純音 A（1000 Hz）と B（1050 Hz）",
       "explain": "B は 1050 Hz で、A（1000 Hz）より周波数の高い音です。"
     }
   ]
@@ -506,7 +518,7 @@ console.log("教員用（教員にだけ伝える）：", SITE + "share.html#s="
 
 ## 音の説明の入力（結果の画面）
 
-結果の図には、「どんな音だったか」を設問ごとに1〜2行で添えられます。配布用の画像を見た学生が、どの音についての設問だったかを思い出せるようにするための説明です。図と配布用の画像にだけ出て、学生の回答画面には出ません。教員のスライドやメモをもとに、AI がまとめて入れられます。
+アンケートを作るときに `stimulus` を書いていない場合や、書き直したい場合の手順です。結果の図には、「どんな音だったか」を設問ごとに1〜2行で添えられます。配布用の画像を見た学生が、どの音についての設問だったかを思い出せるようにするための説明です。図と配布用の画像にだけ出て、学生の回答画面には出ません。教員のスライドやメモをもとに、AI がまとめて入れられます。
 
 1. 教員が結果の画面の［統計の図］で、［音の説明をAIでまとめて入れる］を押します。
 2. メモを貼り付け、［ほかのAIに頼む（依頼文をコピー）］を押します。設問の一覧・メモ・下の形式が入った依頼文がコピーされるので、AI に渡します（学生の回答は入りません）。
@@ -663,6 +675,7 @@ The JSON format for surveys, quizzes and template sets that the survey editor of
 | `description` | all | string | "" | More text (at most 1500 characters). |
 | `required` | questions | `true` / `false` | `false` | An answer is required. |
 | `visibility` | questions | `"teacher"` / `"live"` / `"after"` | `"teacher"` for short and paragraph, else `"live"` | Who sees the class results: the teacher only; students too, right after they send; students too, once the teacher releases them. Written answers themselves are never shown to students. |
+| `stimulus` | questions | string; for a grid also `{"row text": "…", …}` | none | What was played, in one or two short lines (at most 300 characters); see below. |
 | `options` | radio, dropdown, checkbox | array of strings | (required) | At most 40, each at most 200 characters. |
 | `other` | radio, checkbox | `true` / `false` | `false` | Adds "Other" with a text box. |
 | `shuffle` | radio, dropdown, checkbox, grid, checkgrid | `true` / `false` | `false` | Options (rows of a grid) in random order. |
@@ -689,6 +702,16 @@ The JSON format for surveys, quizzes and template sets that the survey editor of
 A question carries at most one of `tones`, `image`, `audio` and `video`. `min` and `max` mean the number of choices for checkbox, and the ends for scale.
 
 Types: `"radio"` (choose one), `"dropdown"`, `"checkbox"` (choose any), `"short"` (short answer, at most 300 characters), `"paragraph"` (at most 2000 characters), `"scale"` (linear scale), `"rating"`, `"grid"` (one choice per row), `"checkgrid"` (check boxes per row), `"date"`, `"time"`, and the items that are not questions: `"section"` (a page break; also `wait`, `waitNote`), `"text"` (a title and description), `"image"` (field `image`) and `"video"` (field `video`).
+
+### What was played (stimulus)
+
+What students hear in this question (played by the teacher in class, or by the page with `tones` or `audio`), in one or two short lines. After class it stands in the figures of the results and in the pictures handed out to students, as "What was played".
+
+- **Students do not see it while they answer.** It may give the right answer away ("water being poured").
+- Write it only when the teacher's request or notes say what is played. Never guess.
+- In a grid with another sound for each row, write it for each row by its text: `"stimulus": {"No. 1": "a pure tone (1000 Hz)", "No. 2": "a pure tone with a noise burst in the middle"}`.
+- `description` is read by students while they answer: say what is played in `stimulus`, never there.
+- Once the survey is handed out, it can still be filled in or changed on the results page ("What was played (the results page)" below).
 
 ### Answer checks (validation)
 
@@ -779,6 +802,7 @@ Example 1: a quiz with explanations and a question with tones
       "options": ["A", "B", "Same"],
       "answer": "B",
       "visibility": "after",
+      "stimulus": "pure tones: A (1000 Hz), then B (1050 Hz)",
       "explain": "B is 1050 Hz, a higher frequency than A (1000 Hz)."
     }
   ]
@@ -1047,7 +1071,7 @@ console.log("For the teacher only:", SITE + "share.html#s=" + r.sid + "&k=" + r.
 
 ### What was played (the results page)
 
-Under each figure of the results stands what was played in that question, in one or two short lines, so that students who get the picture remember which sound it was about. It appears in the figures and in the pictures to hand out only, never on the students' answer page. An AI can fill it in for all questions at once from the teacher's slides or notes.
+This is for surveys made without `stimulus`, and for changing it later. Under each figure of the results stands what was played in that question, in one or two short lines, so that students who get the picture remember which sound it was about. It appears in the figures and in the pictures to hand out only, never on the students' answer page. An AI can fill it in for all questions at once from the teacher's slides or notes.
 
 1. On the results page, tab "Figures", the teacher presses "Fill in what was played with AI".
 2. The teacher pastes the notes and presses "Ask another AI (copy the request)". The copied request has the questions, the notes and the form below (no answers of students); it goes to the AI.

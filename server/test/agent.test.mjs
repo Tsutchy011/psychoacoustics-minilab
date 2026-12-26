@@ -430,7 +430,7 @@ test("results: WebMCP tools are registered once, and work on the results that ar
 
 test("ai-guide: what was played, in both languages: the calls, the fields, and an example that can be read", () => {
   const GUIDE = readFileSync(new URL("../../survey/ai-guide.md", import.meta.url), "utf8");
-  const parts = { ja: GUIDE.slice(GUIDE.indexOf("## 音の説明の入力"), GUIDE.indexOf("## 条件別の集計の設定")), en: GUIDE.slice(GUIDE.indexOf("### What was played"), GUIDE.indexOf("### Analyses by condition")) };
+  const parts = { ja: GUIDE.slice(GUIDE.indexOf("## 音の説明の入力（結果の画面）\n"), GUIDE.indexOf("## 条件別の集計の設定")), en: GUIDE.slice(GUIDE.indexOf("### What was played (the results page)\n"), GUIDE.indexOf("### Analyses by condition")) };
   const LABELS = { ja: ["水を注ぐ", "1番", "2番"], en: ["Pouring water", "No. 1", "No. 2"] };
   for (const [lang, part] of Object.entries(parts)) {
     assert.ok(part.length > 1200, lang);

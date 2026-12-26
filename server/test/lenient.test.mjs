@@ -503,6 +503,48 @@ test("ai-guide: its examples are the prompt's and import without errors or notes
   assert.equal(SET_NAME_MAX, NAME_MAX);
 });
 
+test("normalizeImport: what was played (stimulus), on questions of every type and on the rows of a grid", () => {
+  const rows = q => q.rows.map(r => r.stimulus);
+  for (const type of ["radio", "dropdown", "checkbox", "short", "paragraph", "scale", "rating", "date", "time"]) {
+    const r = imp(one({ type, title: "1番", options: ["a", "b"], stimulus: " 水を注ぐ音\n\n\n（8チャンネル） " }));
+    assert.equal(r.form.items[0].stimulus, "水を注ぐ音\n（8チャンネル）", type);
+  }
+  // A grid: for all of it, or for each row by its text (width and spaces do not matter), as a list, or in the rows themselves
+  const grid = more => imp(one({ type: "grid", title: "G", rows: ["1番", "2番"], columns: ["a", "b"], ...more }));
+  const whole = grid({ stimulus: "純音の列" }).form.items[0];
+  assert.deepEqual([whole.stimulus, rows(whole)], ["純音の列", [undefined, undefined]]);
+  assert.deepEqual(rows(grid({ stimulus: { "２番 ": "純音と雑音" } }).form.items[0]), [undefined, "純音と雑音"]);
+  assert.deepEqual(rows(grid({ stimulus: ["純音", ""] }).form.items[0]), ["純音", undefined]);
+  assert.deepEqual(rows(grid({ rows: "1番\n2番", stimulus: ["純音", "雑音"] }).form.items[0]), ["純音", "雑音"]);
+  const both = grid({ rows: [{ label: "1番", stimulus: "純音" }, { label: "2番" }], stimulus: "全体" }).form.items[0];
+  assert.deepEqual([both.stimulus, rows(both)], ["全体", ["純音", undefined]]);
+  // A blank or double row is left out: each text stays with its own row
+  assert.deepEqual(rows(grid({ rows: ["1番", "", "1番", "2番"], stimulus: ["純音", "x", "", "雑音"] }).form.items[0]), ["純音", "雑音"]);
+  assert.deepEqual(rows(imp(one({ type: "checkgrid", title: "C", rows: ["1番"], columns: ["a"], stimulus: { "1番": "純音" } })).form.items[0]), ["純音"]);
+  // Written another way, too long, or where it has no place: said in the notes
+  assert.deepEqual(imp(one({ type: "radio", title: "R", options: ["a"], played: "雨の音" })).notes, ["played を stimulus として読みました（1問目）。"]);
+  assert.equal(imp(one({ type: "radio", title: "R", options: ["a"], stimulus: ["A：1000 Hz", "B：1050 Hz"] })).form.items[0].stimulus, "A：1000 Hz\nB：1050 Hz");
+  const long = imp(one({ type: "radio", title: "R", options: ["a"], stimulus: "あ".repeat(LIMITS.stimulus + 1) }));
+  assert.equal([...long.form.items[0].stimulus].length, LIMITS.stimulus);
+  assert.match(long.notes.join(), /stimulus/);
+  const sec = imp({ title: "t", questions: [{ type: "section", title: "S", stimulus: "x" }, { type: "short", title: "Q" }] });
+  assert.equal(sec.form.items[0].stimulus, undefined);
+  assert.match(sec.notes.join(), /stimulus/);
+  // The site's own format keeps it too
+  assert.equal(imp(cleanForm({ title: "t", items: [{ id: "a1", type: "short", title: "Q", stimulus: "雨の音" }] })).form.items[0].stimulus, "雨の音");
+  // Problems name the field, in both languages
+  for (const [code, more, value] of [["bad_stimulus", { stimulus: ["純音"] }, '["純音"]'], ["stimulus_not_row", { stimulus: { "3番": "純音" } }, '"3番"'], ["bad_value", { stimulus: { "1番": { a: 1 } } }, '{"a":1}']]) {
+    const e = why(one({ type: "grid", title: "x", rows: ["1番", "2番"], columns: ["c"], ...more }));
+    assert.deepEqual([e.code, e.value], [code, value]);
+    for (const lang of ["ja", "en"]) {
+      assert.match(errorMessage(e, lang), /stimulus/);
+      assert.match(errorReport(e, lang), /stimulus/);
+      assert.doesNotMatch(errorReport(e, lang), /undefined|\[object/);
+    }
+  }
+  assert.match(errorReport(why(one({ type: "grid", rows: ["1番"], columns: ["c"], stimulus: { "3番": "x" } })), "ja"), /使える値：rows にある文字列のいずれか：.*1番/);
+});
+
 test("normalizeImport: resultOrder and resultLabels sort a grid's results (2026-12-18)", () => {
   // Numbers 1–4 read out in order; behind them, steps 3, 1, 4, 2. The results come out by step.
   const f = imp(one({
