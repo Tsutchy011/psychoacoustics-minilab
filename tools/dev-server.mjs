@@ -9,7 +9,7 @@
 // Test controls, for seeing how the pages cope with a bad connection:
 //   /__dev/fail?n=3       the next 3 API requests answer 503
 //   /__dev/delay?ms=3000  every API reply waits 3 seconds (ms=0 turns it off)
-//   /__dev/reset          deletes every class and result in the local database
+//   /__dev/reset          deletes every class, result and list of a teacher code in the local database
 //   /__dev/status         shows the current settings
 
 import http from "node:http";
@@ -25,7 +25,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOST = "127.0.0.1";
 const PORT = Number(process.argv.slice(2).find(a => /^\d+$/.test(a)) || process.env.PORT || 8790);
 const DB_DIR = path.join(ROOT, "tools", ".dev");
-const MAX_API_BODY = 131072;  // the Worker has its own limits (2 KB to 64 KB); this only protects the dev server
+const MAX_API_BODY = 4_000_000;  // the Worker has its own limits (2 KB to 3 MB); this only protects the dev server
 
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
@@ -44,7 +44,7 @@ const DB = await openD1(path.join(DB_DIR, "minilab.sqlite"));
 await DB.exec(await readFile(path.join(ROOT, "server", "schema.sql"), "utf8"));
 const env = { DB, ALLOW_LOCALHOST: "1", ALLOWED_ORIGINS: "" };
 // New handouts a minute (the Worker's default is 60): the browser tests make many (playwright.config.mjs).
-if (/^\d+$/.test(process.env.CREATE_PER_MIN || "")) env.CREATE_PER_MIN = process.env.CREATE_PER_MIN;
+if (/^\d+$/.test(process.env.CREATE_PER_MIN || "")) env.BOX_PER_MIN = env.CREATE_PER_MIN = process.env.CREATE_PER_MIN;
 // --fake-ai (or FAKE_AI=1): a stand-in for Workers AI, so the survey's AI buttons can be tried offline.
 if (process.argv.includes("--fake-ai") || process.env.FAKE_AI === "1") env.AI = fakeAi();
 
@@ -128,11 +128,12 @@ async function serveApi(req, res, url) {
 async function serveDev(res, url) {
   if (url.pathname === "/__dev/fail") failNext = intParam(url.searchParams.get("n"), 0, 1000, 1);
   else if (url.pathname === "/__dev/delay") delayMs = intParam(url.searchParams.get("ms"), 0, 60_000, 0);
-  else if (url.pathname === "/__dev/reset") await DB.exec("DELETE FROM submissions; DELETE FROM sessions;");
+  else if (url.pathname === "/__dev/reset") await DB.exec("DELETE FROM submissions; DELETE FROM surveys; DELETE FROM sessions; DELETE FROM box_parts; DELETE FROM boxes;");
   else if (url.pathname !== "/__dev/status") return sendText(res, 404, "Not found");
   const sessions = await DB.prepare("SELECT COUNT(*) AS c FROM sessions").first("c");
   const results = await DB.prepare("SELECT COUNT(*) AS c FROM submissions").first("c");
-  sendJson(res, 200, { ok: true, failNext, delayMs, sessions, results });
+  const boxes = await DB.prepare("SELECT COUNT(*) AS c FROM boxes").first("c");
+  sendJson(res, 200, { ok: true, failNext, delayMs, sessions, results, boxes });
 }
 
 async function serveStatic(req, res, url) {

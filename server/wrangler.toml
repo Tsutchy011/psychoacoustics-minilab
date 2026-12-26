@@ -24,7 +24,7 @@ database_id = "6d650dd0-2733-4b1c-8e33-5a8fe05c97a9"
 [ai]
 binding = "AI"
 
-# Once a day (03:17 UTC), delete classes whose time is up, with their results.
+# Once a day (03:17 UTC), delete classes whose time is up, with their results, and lists that nobody has used for two years.
 [triggers]
 crons = ["17 3 * * *"]
 
@@ -38,6 +38,10 @@ ALLOW_LOCALHOST = "1"
 # MAX_DEVICES = "500"       # devices per class
 # CREATE_PER_MIN = "60"     # new classes per minute, all teachers together (used when CREATE_LIMITER is off)
 # MAX_SESSIONS = "20000"    # classes that exist at the same time
+# BOX_MAX = "3000000"       # teacher codes (教員コード): characters of one teacher's encrypted list
+# BOX_ALL_MAX = "200000000" # … of all lists together (a D1 database takes 500 MB on the free plan)
+# BOX_PER_MIN = "20"        # … new codes per minute, all teachers together
+# BOX_DAYS = "730"          # … days without use before a list is deleted
 # AI_PER_SURVEY = "20"      # AI summaries per survey per day (UTC)
 # AI_PER_DAY = "100"        # AI summaries per day for the whole server
 # AI_MODEL = ""             # a Workers AI model to try first (default: @cf/mistralai/mistral-small-3.1-24b-instruct, then others)

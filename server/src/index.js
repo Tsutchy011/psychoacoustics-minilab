@@ -7,6 +7,7 @@
 //                                                 survey also while they are given: js/survey/form.js receive)
 //   teacher  POST /v1/sessions/{sid}/results    → results changed since a time (polled every few seconds)
 //   teacher  POST /v1/sessions/{sid}/update | exclude | delete
+//   teacher  POST /v1/sessions/{sid}/rekey      → another key for the teacher; the old one stops working
 // Surveys (exp = "survey", js/survey/form.js):
 //   teacher  POST /v1/sessions/{sid}/publish    → the class results students may see (made on the teacher's page)
 //   student  GET  /v1/sessions/{sid}/view       → those results, if newer than ?since=, and what the teacher opened
@@ -18,6 +19,7 @@
 // link, the places where students wait for the teacher, and the settings of the class's reaction paper. It takes no
 // results (each step keeps its own); creating or changing one checks that its steps exist. The teacher lets students
 // go on with POST /v1/sessions/{sid}/update { wait: { before, open } }.
+// 教員コード: POST /v1/box/create | read | write | delete, a teacher's list for several devices, encrypted (server/src/box.js).
 // POST bodies are JSON sent as text/plain (a "simple" CORS request: no preflight).
 // Nothing here logs bodies, keys, values or IP addresses. Uses Web APIs only.
 
@@ -27,11 +29,12 @@ import {
 } from "../../js/survey/form.js";
 import { PUB_MAX } from "../../js/survey/aggregate.js";
 import { PACK, PackError, cleanPack, packConfig, setWait } from "../../js/lesson-pack.js";
+import { BAD, DAY_MS, HttpError, KEY_RE, fail, limitOf, ok, readBody, sameText, sha256hex } from "./http.js";
+import { box, cleanBoxes } from "./box.js";
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
 
-const MAX_BODY = 2048;                                  // bytes (most requests)
-const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character)
+const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character); the others: readBody
   create: 80_000,                                       // a survey's questions (≤ 64,000 bytes as JSON) and settings
   form: 80_000,                                         // the same questions with their wording corrected
   submit: LIMITS.submitBytes,                           // a survey's answers (≤ 8,000 characters)
@@ -43,10 +46,8 @@ const SID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"; // 31 characters, no 0/1
 const SID_LEN = 7;                                      // 31^7 ≈ 2.75e10
 const SID_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{7}$/;
 const DEVICE_RE = /^[A-Za-z0-9_-]{8,40}$/;
-const KEY_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const GFORM_RE = /^[A-Za-z0-9_-]{10,120}$/;
 const ENTRY_RE = /^\d{4,12}$/;
-const DAY_MS = 86_400_000;
 const RESEND_GAP_MS = 6_000;                            // a changed value at most every 6 s per device (not answers being given)
 const DEFAULT_DAYS = 30;
 const MAX_DAYS = 90;
@@ -68,23 +69,6 @@ const AI_TEXT_CHARS = 500;                              // characters per answer
 const AI_TOTAL_CHARS = 12_000;                          // characters per request
 const AI_PER_SURVEY = 20;                               // requests per survey per day (UTC)
 const AI_PER_DAY = 100;                                 // requests per day for the whole server (about the free 10,000 Neurons)
-
-class HttpError extends Error {
-  constructor(status, code, extra = null) {
-    super(code);
-    this.status = status;
-    this.code = code;
-    this.extra = extra;
-  }
-}
-const fail = (status, code, extra = null) => { throw new HttpError(status, code, extra); };
-const BAD = () => fail(400, "bad_request");
-const ok = (extra = {}, status = 200) => ({ status, body: { ok: true, ...extra } });
-
-const limitOf = (env, name, dflt) => {
-  const v = Number(env[name]);
-  return Number.isFinite(v) && v > 0 ? v : dflt;
-};
 
 // ---------------------------------------------------------------- entry points
 
@@ -118,7 +102,10 @@ export async function cleanup(env, now) {
     env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now),
     env.DB.prepare("DELETE FROM ai_uses WHERE day < ?").bind(weekAgo),
   ]);
-  return { submissions: subs.meta.changes, surveys: surv.meta.changes, sessions: sess.meta.changes };
+  const out = { submissions: subs.meta.changes, surveys: surv.meta.changes, sessions: sess.meta.changes, boxes: 0 };
+  // (apart from the rest: students' answers go on time also where schema.sql was not run again after an update)
+  try { out.boxes = await cleanBoxes(env, now); } catch { /* no such tables */ }
+  return out;
 }
 
 function reply(body, status, cors) {
@@ -157,7 +144,7 @@ function corsHeaders(request, env) {
 
 // ---------------------------------------------------------------- routing
 
-const ACTIONS = { submit, results, update, exclude, delete: remove, publish, summarize, form: fixWording };
+const ACTIONS = { submit, results, update, exclude, delete: remove, rekey, publish, summarize, form: fixWording };
 
 async function route(request, env) {
   const url = new URL(request.url);
@@ -165,6 +152,7 @@ async function route(request, env) {
   const method = request.method;
   if (path === "/v1/health" && method === "GET") return ok({ version: VERSION });
   if (path === "/v1/sessions" && method === "POST") return create(request, env);
+  if (path.startsWith("/v1/box/") && method === "POST") return box(path.slice(8), request, env);
   const m = path.match(/^\/v1\/sessions\/([^/]+)(?:\/([a-z]+))?$/);
   if (m) {
     const [, raw, action] = m;
@@ -172,43 +160,11 @@ async function route(request, env) {
     if (!action && method === "GET") return show(sid, env);
     if (action === "view" && method === "GET") return pubView(sid, url.searchParams.get("since"), env);
     if (action && method === "POST" && Object.hasOwn(ACTIONS, action)) {
-      const body = await readBody(request, BODY_LIMIT[action] || MAX_BODY, action === "update" ? PACK_BODY : 0);
+      const body = await readBody(request, BODY_LIMIT[action], action === "update" ? PACK_BODY : 0);
       return ACTIONS[action](sid, body, env);
     }
   }
   fail(404, "not_found");
-}
-
-/** The body as an object. packLimit: how large it may be when it carries a pack; anything else keeps to `limit`. */
-async function readBody(request, limit = MAX_BODY, packLimit = 0) {
-  const most = Math.max(limit, packLimit);
-  const declared = Number(request.headers.get("Content-Length") || 0);
-  if (declared > most) fail(413, "too_large");
-  let text = "", size = 0;
-  if (request.body) {
-    // Content-Length may be missing (chunked) or wrong, so count the bytes as they arrive.
-    const reader = request.body.getReader();
-    const chunks = [];
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > most) {
-        try { await reader.cancel(); } catch { /* ignore */ }
-        fail(413, "too_large");
-      }
-      chunks.push(value);
-    }
-    const all = new Uint8Array(size);
-    let at = 0;
-    for (const c of chunks) { all.set(c, at); at += c.byteLength; }
-    text = new TextDecoder().decode(all);
-  }
-  let data = null;
-  try { data = JSON.parse(text); } catch { /* not JSON: refused below */ }
-  if (size > limit && !(data && data.pack)) fail(413, "too_large");
-  if (!data || typeof data !== "object" || Array.isArray(data)) BAD();
-  return data;
 }
 
 // ---------------------------------------------------------------- helpers
@@ -228,19 +184,6 @@ function randomKey() {
   let s = "";
   for (const b of crypto.getRandomValues(new Uint8Array(16))) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");   // 22 characters
-}
-
-async function sha256hex(text) {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
-}
-
-// Compares two strings without stopping at the first difference.
-function sameText(a, b) {
-  let diff = a.length ^ b.length;
-  const n = Math.max(a.length, b.length);
-  for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i) | 0) ^ (b.charCodeAt(i) | 0);
-  return diff === 0;
 }
 
 // Plain one-line text: control characters become spaces, runs of spaces shrink to one,
@@ -549,6 +492,18 @@ async function remove(sid, body, env) {
   }
   const [subs] = await env.DB.batch(stmts);
   return ok({ deleted: subs.meta.changes });   // number of results deleted
+}
+
+/** Another key for the teacher (the page makes it and has it stored before it asks, so that a lost reply loses nothing). */
+async function rekey(sid, body, env) {
+  const s = await loadSession(env, sid, Date.now());
+  if (![body.key, body.next].every(k => typeof k === "string" && KEY_RE.test(k))) BAD();
+  const [was, next] = [await sha256hex(body.key), await sha256hex(body.next)];
+  if (sameText(next, s.admin_hash)) return ok();                                     // done already: asked again after a lost reply
+  if (!sameText(was, s.admin_hash)) fail(403, "bad_key");
+  const r = await env.DB.prepare("UPDATE sessions SET admin_hash = ? WHERE sid = ? AND admin_hash = ?").bind(next, sid, was).run();
+  if (r.meta.changes !== 1) fail(403, "bad_key");                                    // another device was faster
+  return ok();
 }
 
 // ---------------------------------------------------------------- surveys: wording corrected after handing out

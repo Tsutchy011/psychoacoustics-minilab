@@ -5,6 +5,8 @@
 This small program only passes anonymous result strings (such as `8,12,16,20,14,10,8,22,15,11`)
 from students' phones to the teacher's page. It runs on Cloudflare Workers with a D1 (SQLite)
 database. The site itself (GitHub Pages) works without it; only the live class results need it.
+For teachers who use a teacher code (教員コード), it also keeps their list, encrypted, so that their other computers
+and phones show the same.
 
 ## What it keeps, and what it does not
 
@@ -13,9 +15,12 @@ database. The site itself (GitHub Pages) works without it; only the live class r
 | For each class handout: the experiment, the title and language the teacher typed, an optional link to the class form, open or closed, when it expires | Names, student numbers, email addresses |
 | The SHA-256 hash of the teacher's key (never the key itself) | IP addresses, browser details, locations |
 | For each device: a random ID the browser made for that class only, the result string, when it arrived | Sound or recordings (the reverberation-time page never sends audio) |
+| For each teacher code in use: the teacher's list (handouts with their keys, saved surveys, copies, settings), encrypted in the browser; the hash of a key for writing; the day of last use | The code, and the key the list is encrypted with: nobody can read the list here. Whose it is |
 
 - Everything is deleted 30 days after the class handout is made (the teacher can choose 1–90 days),
   or at once when the teacher deletes it. A daily job removes expired data.
+- The list of a teacher code is deleted when the teacher deletes it, or after 2 years without use. (D1's Time Travel can bring a
+  deleted state back for 7 days on the free plan, 30 days on the paid one; the lists are encrypted there too.)
 - Request logs are switched off in `wrangler.toml`, and the code never logs bodies, keys, values or addresses.
 
 ## Cost
@@ -29,6 +34,9 @@ daily limits reset (00:00 UTC).
 Survey answers arrive question by question: 40 students with 10 questions make about 600 requests and
 1,200 rows written, so roughly 80 such classes a day fit (a survey that is set to send everything at
 the end writes about 120 rows).
+
+A teacher code costs one request and about 5 rows read each time one of the teacher's pages is opened, and one request and
+2–4 rows written after changes.
 
 ## Try it on your computer first (no account needed)
 
@@ -71,10 +79,15 @@ Run every command below in a terminal, inside this `server` folder.
 
 After changing `wrangler.toml` or the code, run `npx wrangler deploy` again.
 
+**Updating a server that runs already:** first `npx wrangler d1 execute minilab --remote --file schema.sql` (it only adds
+tables that are missing: `boxes` and `box_parts` since version 0.7.0), then `npx wrangler deploy`, then the pages.
+
 ### Limits you can change
 
 In `wrangler.toml` under `[vars]`: `MAX_DEVICES` (devices per class, 500), `CREATE_PER_MIN`
 (new classes per minute for everyone together, 60) and `MAX_SESSIONS` (classes at the same time, 20,000).
+For teacher codes: `BOX_MAX` (characters of one teacher's encrypted list, 3,000,000), `BOX_ALL_MAX` (of all lists
+together, 200,000,000), `BOX_PER_MIN` (new codes per minute, 20) and `BOX_DAYS` (days without use before deletion, 730).
 The commented `[[ratelimits]]` block switches to Cloudflare's rate limiting binding
 (10 new classes per minute per address). It is optional; whether it is offered on your plan
 is shown in the Cloudflare dashboard.
@@ -118,6 +131,11 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 | `GET /v1/sessions/{sid}/view?since=` | student (surveys) | – | `{same: true, pub_at, open, opened}` or `{pub_at, open, opened, pub}` |
 | `POST /v1/sessions/{sid}/form` | teacher (surveys) | `{key, form}` | `{form}`: the same questions with corrected wording only (else 400 `bad_form`, `why: "shape"`, `at`: the item) |
 | `POST /v1/sessions/{sid}/summarize` | teacher (surveys) | `{key, qid, task: "summary" \| "groups", texts:[…], lang?}` | `{summary}` or `{groups:[{name, items}]}`, with `model`, `count`, `left` |
+| `POST /v1/sessions/{sid}/rekey` | teacher | `{key, next}` | `{}`: `next` is the teacher's key from now on, `key` stops working |
+| `POST /v1/box/create` | teacher code | `{id, key, by, parts}` | 201 `{rev: 1, size}` |
+| `POST /v1/box/read` | teacher code | `{id, key, since}` | `{rev, by:[…], from, size, parts}` |
+| `POST /v1/box/write` | teacher code | `{id, key, seen, by, parts}` | `{rev, size}` |
+| `POST /v1/box/delete` | teacher code | `{id, key, why: "deleted" \| "renewed"}` | `{}` |
 | `GET /v1/health` | anyone | – | `{version}` |
 
 - `exp` is one of the ids in `js/formats.js`; `value` must match that experiment's pattern (at most 600 characters).
@@ -139,6 +157,25 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
   100 device ids.
 - Errors: 400 `bad_request`, 403 `bad_key`, 404 `not_found` (also expired), 409 `closed`,
   413 `too_large`, 429 `too_fast`, 507 `full`.
+
+### Teacher codes
+
+A teacher code (20 characters, `js/teacher-code.js`) stays in the teacher's browsers. Three things are made from it with
+HKDF: `id` (22 characters, the name of the place), `key` (43 characters, stored as its SHA-256 hash) and the key for
+AES-GCM 256, which is never sent. What the parts hold and how two devices are brought together is up to the pages
+(`js/sync-store.js`, `js/sync-merge.js`, `js/sync.js`).
+
+- `parts`: `{<name>: "<encrypted text>"}`, names of 1–12 lower-case letters, at most 8 parts, base64url text of at most
+  1,900,000 characters each and 3,000,000 together (else 413 `box_full`).
+- `rev` goes up by one with every write. `write` says with `seen` which one the page has seen; when another device has
+  written meanwhile, nothing is stored and 409 `changed` carries what `read` would give for `since: seen`. All parts of
+  a write are stored or none.
+- `by` is a random name (8–40 characters) for the write. `read` gives the names of the last ten, the newest first, so that
+  a page whose reply got lost can tell that its write had arrived. `from` is 0 when `since` was beyond `rev` (the
+  database was put back to an earlier state): then all parts come.
+- Errors: 404 `no_box`, 403 `bad_key`, 409 `exists` (`create`), 410 `gone` with `why` (deleted by the teacher; the row stays
+  for two years so that the teacher's other devices are told), 429 `too_fast`, 507 `full`.
+- `rekey` may be sent again with the same `key` and `next` when its reply was lost.
 
 ### Surveys
 
@@ -176,4 +213,5 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
   Models are tried in order: `AI_MODEL` (if set), `@cf/mistralai/mistral-small-3.1-24b-instruct`, `@cf/openai/gpt-oss-20b`,
   `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `@cf/meta/llama-3.1-8b-instruct-fast` (a model the account cannot use,
   or a retired one, is skipped). Workers AI retires models from time to time; check the catalog if summaries stop.
-- Body limits (bytes): `create` 80,000, `submit` 32,000, `publish` 160,000, `summarize` 64,000, others 2,048.
+- Body limits (bytes): `create` 80,000, `form` 80,000, `submit` 32,000, `publish` 160,000, `summarize` 64,000, others 2,048
+  (teacher codes: `create` and `write` 3,060,000).

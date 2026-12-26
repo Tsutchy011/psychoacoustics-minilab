@@ -45,3 +45,28 @@ CREATE TABLE IF NOT EXISTS ai_uses (
   n           INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, sid)
 ) WITHOUT ROWID;
+
+-- 教員コード (server/src/box.js): the lists of teachers who use one on several devices. The browser encrypts them with a key that
+-- never comes here, so nobody can read them here, and nothing says whose they are. No students' answers are in them.
+CREATE TABLE IF NOT EXISTS boxes (
+  id          TEXT PRIMARY KEY,            -- 22 characters, made from the code (the code itself never comes here)
+  write_hash  TEXT NOT NULL,               -- SHA-256 (hex) of the key for writing, also made from the code
+  rev         INTEGER NOT NULL,            -- goes up by one with every write
+  last        TEXT NOT NULL DEFAULT '[]',  -- random names of the last writes (JSON), the newest first
+  room        INTEGER NOT NULL DEFAULT 0,  -- characters set aside for it, in steps of 32,768
+  created_at  INTEGER NOT NULL,
+  used_at     INTEGER NOT NULL,            -- last use, to within a day; after 2 years without use a daily job deletes it
+  gone_at     INTEGER NOT NULL DEFAULT 0,  -- deleted by the teacher: the content is gone, this row tells the other devices
+  why         TEXT NOT NULL DEFAULT ''     -- then "deleted", or "renewed" (there is a new code)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS boxes_by_use ON boxes (used_at);
+CREATE INDEX IF NOT EXISTS boxes_by_created ON boxes (created_at);
+
+CREATE TABLE IF NOT EXISTS box_parts (
+  id          TEXT NOT NULL,               -- boxes.id
+  part        TEXT NOT NULL,               -- "lists", "surveys", … (js/sync-store.js)
+  rev         INTEGER NOT NULL,            -- the write that it comes from
+  size        INTEGER NOT NULL,            -- characters of data
+  data        TEXT NOT NULL,               -- encrypted (AES-GCM 256), as base64url
+  PRIMARY KEY (id, part)
+);
