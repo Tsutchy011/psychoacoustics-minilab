@@ -89,6 +89,52 @@ test("what was played is nowhere on the students' pages, nor in anything they lo
   expect(await plainText(byId(page, "fig-played-g5"))).toContain(PLAYED.e5);
 });
 
+test("what will be played, written while the survey is made: by an AI or on the card of a question, and not in the preview", async ({ page, context }) => {
+  await page.goto("survey/edit.html");
+  await page.waitForFunction(() => !!window.psychoacousticsSurvey);
+  const reply = { schemaVersion: 1, title: "環境音クイズ", questions: [
+    { type: "dropdown", title: "1番", options: ["水を注ぐ", "足音"], stimulus: "水を注ぐ音" },
+    { type: "grid", title: "サイン波", rows: ["1番", "2番"], columns: ["途切れて聞こえた", "続いて聞こえた"] },
+    { type: "short", title: "感想" }] };
+  // The reply of an AI, pasted: said before anything is taken over
+  await page.locator("#openBtn").click();
+  await byId(page, "open-ai").click();
+  await byId(page, "ai-paste").fill("```json\n" + JSON.stringify(reply) + "\n```");
+  await byId(page, "ai-read").click();
+  await reads(byId(page, "ai-told"), "音の説明が1問に入っています。結果の図と、配布用の画像に使われます。学生の回答画面には出ません。");
+  await byId(page, "ai-replace").click();
+  const card = n => byId(page, "q-card-" + n), draft = () => page.evaluate(async () => (await window.psychoacousticsSurvey.getDraft()).form.items);
+  await expect(card(1).locator('[data-testid="played"]')).toHaveValue("水を注ぐ音");
+  await expect(card(1).locator('[data-testid="add-played"]')).toHaveCount(0);
+
+  // On the card of a question; a grid has a line for each row, called as the row is called now
+  await card(2).locator('[data-testid="add-played"]').click();
+  await expect(card(2).locator('[data-testid="played"]')).toBeFocused();
+  await card(2).locator('[data-testid="played-2"]').fill("雑音を重ねたもの");
+  await card(2).locator('[data-testid="row-2"]').fill("3番");
+  await reads(card(2).locator("[data-tell] > span").nth(1), "3番");
+  expect((await draft())[1].rows.map(r => [r.label, r.stimulus])).toEqual([["1番", undefined], ["3番", "雑音を重ねたもの"]]);
+
+  // A copy asks about the next sound: its line is open, and empty
+  await card(1).locator('[data-testid="item-copy"]').click();
+  await expect(card(2).locator('[data-testid="item-title"]')).toHaveValue("2番");
+  await expect(card(2).locator('[data-testid="played"]')).toHaveValue("");
+  await card(2).locator('[data-testid="played"]').fill("足音");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(card(2).locator('[data-testid="played"]')).toHaveValue("");
+  expect((await draft()).map(it => it.stimulus)).toEqual(["水を注ぐ音", undefined, undefined, undefined]);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(async () => (await draft())[1].stimulus).toBe("足音");
+  await card(1).locator('[data-testid="played"]').fill("");                               // taken away: nothing of it is kept
+  expect("stimulus" in (await draft())[0]).toBe(false);
+
+  // The preview is what students see
+  const [view] = await Promise.all([context.waitForEvent("page"), byId(page, "preview-top").click()]);
+  await expect(view.locator(".sva-q").first()).toBeVisible();
+  expect(await view.content()).not.toContain("雑音を重ねたもの");
+  expect(await view.evaluate(() => localStorage.getItem("pc.survey.preview"))).not.toMatch(/stimulus|雑音を重ねたもの/);
+});
+
 test("one picture for each section, without a single figure made before: layout, contents, files", async ({ page, baseURL }) => {
   const sv = await handOut(page, baseURL);
   await openFigures(page, sv);

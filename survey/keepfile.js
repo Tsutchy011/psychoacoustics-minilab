@@ -186,6 +186,11 @@ function sheet(f, c, { lv = 1, eyebrow = "", meta = [], id = "" } = {}) {
     }
     if (it.shuffle) out.push(info(W(GRID_TYPES.includes(it.type) ? "sve.grid.shuffle" : "sve.opt.shuffle")));
     if (it.type === "grid" && it.perCol) out.push(info(W("sve.grid.perCol")));
+    // What was played: for the teacher, like the settings (the sheet for students is printed without them)
+    if (str(it.stimulus).trim()) out.push(info(W("sve.kf.tell", { v: str(it.stimulus).trim() })));
+    for (const r of GRID_TYPES.includes(it.type) && Array.isArray(it.rows) ? it.rows.filter(isObj) : []) {
+      if (str(r.stimulus).trim()) out.push(info(W("sve.kf.tellRow", { row: str(r.label), v: str(r.stimulus).trim() })));
+    }
     if ((it.type === "radio" || it.type === "dropdown") && isObj(it.goto) && secs.length) {
       const opts = Array.isArray(it.options) ? it.options : [];
       const bits = Object.entries(it.goto).filter(([, v]) => v && v !== "next").map(([k, v]) => {

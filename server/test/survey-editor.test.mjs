@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { cleanForm, questions } from "../../js/survey/form.js";
 import { PRESETS, PART_KINDS, DEFAULT_PARTS, buildForm, presetForm } from "../../survey/presets.js";
 import { buildKeepFile, buildSetFile, readSurveyFile, KEEP_ID } from "../../survey/keepfile.js";
+import words from "../../survey/i18n/edit.ja.js";
 
 // A stand-in for DOMParser: finds the embedded data block by its id.
 const parseHtml = html => ({
@@ -73,6 +74,19 @@ test("a keep-copy file opens back to the same form; the embedded data is indente
   const back = readSurveyFile(html, parseHtml);
   assert.equal(back.kind, "form");
   assert.deepEqual(cleanForm(back.form), form);
+});
+
+test("a keep-copy says what was played, for the teacher: with the settings, which the sheet for students is printed without", () => {
+  const form = cleanForm({ title: "環境音", items: [
+    { id: "q1", type: "dropdown", title: "1番", options: [{ id: "a", label: "水" }], stimulus: "水を注ぐ音 <b>\n（雑音駆動音声）" },
+    { id: "q2", type: "grid", title: "サイン波", rows: [{ id: "r1", label: "1番", stimulus: "無音を入れたもの" }, { id: "r2", label: "2番" }], cols: [{ id: "c", label: "続いて聞こえた" }] },
+    { id: "q3", type: "short", title: "感想" }] });
+  const say = (k, v = {}) => (words[k.replace(/^sve\./, "")] || k).replace(/\{(\w+)\}/g, (_, n) => v[n]);
+  const html = buildKeepFile({ form, lang: "ja", w: say });
+  const told = [...html.replace(/<\/?(?:span|wbr)[^>]*>|[\u200b\u2060]/g, "").matchAll(/<p class="info">(どんな音だったか[^<]*)<\/p>/g)].map(m => m[1]);
+  assert.deepEqual(told, ["どんな音だったか：水を注ぐ音 &lt;b&gt;\n（雑音駆動音声）", "どんな音だったか（1番）：無音を入れたもの"]);
+  assert.match(html, /body\.hide-key \.key, body\.hide-key \.info \{ display: none !important; \}/);
+  assert.deepEqual(cleanForm(readSurveyFile(html, parseHtml).form), form);
 });
 
 test("a template-set file opens back to the same set", () => {

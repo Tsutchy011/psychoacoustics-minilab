@@ -138,6 +138,7 @@ const S = {
   cur: "",               // the selected item: new items go after it
   folded: new Set(),     // collapsed items
   descOpen: new Set(),   // items whose (empty) description box was opened
+  tellOpen: new Set(),   // questions whose (empty) box for what was played was opened
   problems: [],          // [{ at, code }] from the last check: at is an item id or "form"
   clean: null,           // the form as cleanForm returns it, when it passes
   goNext: 0,             // the problem the status button goes to next
@@ -1326,6 +1327,7 @@ function itemCard(it, nums) {
     q ? mediaBox(it) : null,
     ...settingsFor(it),
     q && S.form.quiz.on ? keyBox(it) : null,
+    q && tellShown(it) ? tellBox(it) : null,
     q ? cardFoot(it) : null));
   return card;
 }
@@ -1436,8 +1438,30 @@ function cardFoot(it) {
   const vis = el("select", { class: "sve-vis-sel", "aria-label": p("sve.visOf", { what }), "data-testid": "item-vis" }, VIS.map(v => el("option", { value: v, selected: it.vis === v }, p("sv.vis." + v))));
   vis.addEventListener("change", () => { it.vis = vis.value; changed(); renderBulk(); renderSummary(); });
   return el("div", { class: "sve-foot" },
+    tellShown(it) ? null : el("button", { type: "button", class: "btn quiet sve-tell-add", "aria-label": p("sve.tell.addOf", { what }), "data-testid": "add-played", onclick: () => { S.tellOpen.add(it.id); refreshCard(it.id, ".sve-tell textarea"); } }, t("sve.tell.add")),
     el("label", { class: "sve-switch" }, req, el("span", {}, t(GRID_TYPES.includes(it.type) ? "sve.requiredRows" : "sve.required"))),
     el("label", { class: "sve-inline sve-vis" }, el("span", {}, t("sve.vis.label")), vis));
+}
+
+// ---- どんな音だったか: what the teacher plays in this question, for the figures of the results and the pictures to hand out.
+// Students never get it (studentForm in js/survey/form.js). It is asked for near 結果の公開, away from what students read.
+
+const rowName = (r, i) => str(r.label).trim() || p("sve.row.n", { n: i + 1 });
+const tellShown = it => !!str(it.stimulus) || (it.rows || []).some(r => str(r.stimulus)) || S.tellOpen.has(it.id);
+function tellBox(it) {
+  const what = nameOf(it), rows = GRID_TYPES.includes(it.type) ? it.rows : [];
+  const area = (o, name, testid, ph) => {
+    const ta = el("textarea", { class: "sve-tell-text sve-grow", rows: 1, maxlength: LIMITS.stimulus, placeholder: ph, "aria-label": name, "data-testid": testid });
+    ta.value = str(o.stimulus);
+    ta.addEventListener("input", () => { if (ta.value.trim()) o.stimulus = ta.value; else delete o.stimulus; grow(ta); changed(); });
+    return ta;
+  };
+  return el("div", { class: "sve-tell", role: "group", "aria-label": p("sve.tell.of", { what }) },
+    el("p", { class: "sve-sub2" }, t("sve.tell.head")),
+    el("p", { class: "hint" }, t("sve.tell.note")),
+    area(it, p("sve.tell.of", { what }), "played", p(rows.length ? "sve.tell.whole" : "sve.tell.ph")),
+    rows.length ? el("ol", { class: "sve-tell-rows" }, rows.map((r, i) => el("li", { dataset: { tell: r.id } },
+      el("span", { class: "ugc" }, rowName(r, i)), area(r, p("sve.tell.of", { what: partName(it, "rows", i) }), "played-" + (i + 1), i ? "" : p("sve.tell.ph"))))) : null);
 }
 
 // ---- options, rows and columns
@@ -1475,7 +1499,14 @@ function choiceBox(it) {
 function optionRow(it, list, o, i, jumps = false) {
   const n = it[list].length, w = LIST_WORD[list], what = partName(it, list, i);
   const input = el("input", { type: "text", class: "sve-opt-label", value: o.label, maxlength: LIMITS.label, placeholder: p(`sve.${w}.n`, { n: i + 1 }), "aria-label": what, "data-testid": `${w}-${i + 1}` });
-  input.addEventListener("input", () => { o.label = input.value; changed(); if (list !== "options") refreshGridKey(it); });
+  input.addEventListener("input", () => {
+    o.label = input.value;
+    changed();
+    if (list === "options") return;
+    refreshGridKey(it);
+    const told = list === "rows" && cardOf(it.id).querySelector(`[data-tell="${o.id}"] > span`);
+    if (told) told.textContent = rowName(o, i);
+  });
   // A default label ("Option 2") is selected, so typing replaces it. A click's mouseup would undo the selection.
   let keep = false;
   input.addEventListener("focus", () => { keep = DEFAULT_LABEL.test(input.value); if (keep) input.select(); });
@@ -2156,7 +2187,7 @@ function removeItem(id) {
   const it = S.form.items[i], name = plain(itemName(it));
   S.form.items.splice(i, 1);
   if (it.type === "section") pruneJumps();
-  for (const set of [S.folded, S.descOpen]) set.delete(id);
+  for (const set of [S.folded, S.descOpen, S.tellOpen]) set.delete(id);
   if (S.cur === id) S.cur = "";
   changed();
   renderStructure();
@@ -2174,6 +2205,7 @@ function duplicateItem(id) {
   if (S.form.items.length >= LIMITS.items) { notify(t("sve.list.full", { n: LIMITS.items })); return; }
   const it = clone(S.form.items[i]);
   it.id = newId(itemIds());
+  if (tellShown(S.form.items[i])) S.tellOpen.add(it.id);
   // 「1番の音は…」 copied asks about 2番の音, unless there is such a question already (survey/series.js)
   const title = copiedTitle(S.form.items.slice(0, i + 1).filter(x => (isQ(it) ? isQ(x) : x.type === it.type)).map(x => x.title));
   if (title && title.length <= LIMITS.title && !titled(title)) {
@@ -2470,7 +2502,7 @@ function setDraft(form, { savedId = "", msg = "", bulk = "", created = 0, prov =
     doc: ++docs, form, savedId, base: JSON.stringify(form), out, place, first: false, bulk: VIS.includes(bulk) ? bulk : "", created: created || Date.now(), cur: "", problems: [],
     prov: new Set((Array.isArray(prov) ? prov : []).filter(x => x === "form" || ids.has(x))),
   });
-  for (const set of [S.folded, S.descOpen, S.fresh, S.titleSeen]) set.clear();
+  for (const set of [S.folded, S.descOpen, S.tellOpen, S.fresh, S.titleSeen]) set.clear();
   commit();
   persist();
   setTab("q");

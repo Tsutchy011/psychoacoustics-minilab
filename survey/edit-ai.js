@@ -185,13 +185,14 @@ export function initAi(ctx, sets) {
     const f = r.form, items = Array.isArray(f.items) ? f.items : [];
     let q = 0;
     const list = items.slice(0, LIST_MAX).map(it => itemLine(it, TYPES.includes(it.type) ? ++q : 0));
-    const secs = items.filter(it => it.type === "section").length;
+    const secs = items.filter(it => it.type === "section").length, told = items.filter(it => [it, ...(it.rows || [])].some(x => x.stimulus)).length;
     return el("section", { class: "sve-aiprev", "aria-labelledby": "aiPrevH", "data-testid": "ai-preview" },
       el("h3", { id: "aiPrevH", class: "sve-dlg-h3", tabindex: "-1" }, t("sve.ai.formHead", { title: String(f.title || "").trim() || p("sve.untitled") })),
       el("p", { class: "hint num" }, t("sve.ai.formMeta", { q: questionsIn(f), items: items.length, pages: secs + 1 }),
         f.quiz && f.quiz.on ? el("span", { class: "sv-tag ok" }, t("sve.ai.quiz")) : null),
       el("ol", { class: "sve-ai-items" }, list),
       items.length > LIST_MAX ? el("p", { class: "hint" }, t("sve.ai.more", { n: items.length - LIST_MAX })) : null,
+      told ? el("p", { class: "hint", "data-testid": "ai-told" }, t("sve.ai.told", { n: told })) : null,
       el("p", { class: "hint" }, t("sve.ai.room", { n: ctx.itemsLeft() })),
       noteBox);
   }
