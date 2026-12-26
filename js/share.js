@@ -346,7 +346,7 @@ async function packTabs() {
   const nav = $("#packTabs"), { sid, pack } = S;
   let on = false;
   if (pack) {
-    try { on = await (await loadPack()).mountTabs(nav, pack, sid, packCtx()); } catch { on = false; }
+    try { on = await (await loadPack()).mountTabs(nav, pack, sid, packCtx(), () => S.sid === sid); } catch { on = false; }
     if (S.sid !== sid) return;
   }
   if (!on) nav.hidden = true;
@@ -373,17 +373,18 @@ async function showLive(sid, at = "results") {
   S.form = null;
   S.formAsked = false;
   S.kept = false;
+  const row = S.pack ? loadPack().catch(() => null) : null;                // a step: the row of steps comes with the page, not after it
   if (S.survey) {
     S.spec = null;
     let P;
-    try { P = await loadPanel(); } catch {
+    try { [P] = await Promise.all([loadPanel(), row]); } catch {
       panelModule = null;   // try again next time
       if (S.sid === sid) { message(t("err.network")); showOnly(""); }
       return;
     }
     if (S.sid !== sid || S.panel) return;   // another session was opened meanwhile
     S.panel = P.createPanel($("#surveyCard"), { sid, key: S.key, config: () => (S.info && S.info.config) || {}, open: () => !S.info || S.info.open !== false, errorText });
-  } else S.spec = await loadSpec(mine.exp);
+  } else [S.spec] = await Promise.all([loadSpec(mine.exp), row]);
   pasteLayout(false);
   surveyLayout(S.survey);
   $("#live").classList.toggle("is-step", !!S.pack);
@@ -466,8 +467,8 @@ function closePanel() {
   surveyLayout(false);
 }
 
-/** The survey's name: its own title, or "Surveys and quizzes". */
-const surveyName = () => (S.form && S.form.title) || t("sv.name");
+/** The survey's name: its own title (until it is read: as in the copy in this browser), or "Surveys and quizzes". */
+const surveyName = () => (S.form || keptForm(S.sid) || {}).title || t("sv.name");
 
 /** The Moodle notice of a survey (no time or equipment lines), in the language of the student page
  *  (survey/publish.js makes it, as for AI agents and the command line). */

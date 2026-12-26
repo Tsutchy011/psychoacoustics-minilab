@@ -103,6 +103,7 @@ const waitName = (pack, w) => { const i = waitPos(pack, w); return i < pack.step
 async function openWait(p, key, pack, w, open, ctx) {
   try {
     const now = packConfig((await api.update(p, key, { wait: { before: w.before, open } })).config);
+    read.set(p, now);
     toast(t(open ? "pack.wait.opened" : "pack.wait.closed", { name: waitName(pack, w) }), open ? 5000 : 2600);
     return now;
   } catch (e) {
@@ -126,19 +127,37 @@ function goNode(p, key, pack, ctx, again) {
 
 // ---------------------------------------------------------------- the tabs above a step's results
 
+// The row stands there at once, with what this page read of the pack before (or, without what waits, with the copy in
+// this browser): coming in later it would push down what is just being pressed, and the press would be lost. The reply
+// draws it again only when it says something else.
+const read = new Map();                          // code → packConfig
+let said = "";                                   // what the row says now
+const keptPack = p => {
+  const e = findKept(p), { waits, ...pack } = e ? packConfig(e.pack) : {};
+  return e ? pack : null;
+};
+
 /** Over a step's results (#open=<step>&pack=<pack>): the pack's steps as tabs, the button that opens the next step
- *  when students wait for it, and what students get. */
-export async function mountTabs(nav, p, sid, ctx) {
-  const mine = findSession(p);
-  nav.hidden = true;
+ *  when students wait for it, and what students get. here(): is it still this step that is looked at? */
+export async function mountTabs(nav, p, sid, ctx, here) {
+  const mine = findSession(p), known = mine && (read.get(p) || keptPack(p));
+  const show = pack => {
+    const says = JSON.stringify([p, sid, lang(), pack, pack.steps.map(nameHere)]);
+    if (!nav.hidden && says === said) return;
+    said = says;
+    drawTabs(nav, p, mine.key, sid, pack, ctx, show);
+    nav.hidden = false;
+  };
+  if (known) show(known); else nav.hidden = true;
   if (!mine) return false;
-  let pack = null;
-  try { pack = packConfig((await api.results(p, mine.key, NO_ITEMS)).config); } catch { return false; }
-  drawTabs(nav, p, mine.key, sid, pack, ctx);
-  nav.hidden = false;
-  return true;
+  try {
+    const pack = packConfig((await api.results(p, mine.key, NO_ITEMS)).config);
+    read.set(p, pack);
+    if (here()) show(pack);
+    return true;
+  } catch (e) { return !!known && e.code !== "not_found" && e.code !== "bad_key"; }
 }
-function drawTabs(nav, p, key, sid, pack, ctx) {
+function drawTabs(nav, p, key, sid, pack, ctx, again) {
   put(nav,
     el("div", { class: "pack-tabs-row", role: "list" },
       el("a", { class: "pack-tab home", role: "listitem", href: "#open=" + p, "data-testid": "pack-tab-home" }, t("pack.tabs.home")),
@@ -146,7 +165,7 @@ function drawTabs(nav, p, key, sid, pack, ctx) {
         class: "pack-tab" + (s.sid === sid ? " here" : ""), role: "listitem", href: `#open=${s.sid}&pack=${p}`,
         "aria-current": s.sid === sid ? "page" : null, "data-testid": `pack-tab-${i + 1}`,
       }, `${markOf(i)} ${nameHere(s, i)}`))),
-    goNode(p, key, pack, ctx, now => drawTabs(nav, p, key, sid, now, ctx)),
+    goNode(p, key, pack, ctx, again),
     el("p", { class: "hint", text: t("pack.tabs.note", { title: pack.title || plain(t("lesson.untitledPack")) }) }));
   nav.setAttribute("aria-label", plain(t("pack.tabs.label")));
 }
@@ -197,6 +216,7 @@ async function drawPack(root, p, ctx, at, end = false) {
   }
   if (shown !== here) return;                    // another page was opened meanwhile
   let pack = packConfig(r.config);
+  read.set(p, pack);
   updateSession(p, { title: pack.title, expires_at: r.expires_at });
   for (const s of pack.steps) if (findSession(s.sid)) updateSession(s.sid, { pack: p });
   const url = lessonUrl(p), title = pack.title || plain(t("lesson.untitledPack"));

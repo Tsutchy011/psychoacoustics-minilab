@@ -249,6 +249,51 @@ test("a teacher makes a pack from what was handed out, gets one link, and moves 
   expect(mine).not.toContain(ex.sid);
 });
 
+test("the row of steps stands over a step's results at once: nothing is pushed down, and no press lost, when the replies come", async ({ page, baseURL }) => {
+  const { sv, ex, pk } = await lesson(page, baseURL, { mode: "none" }), id = name => page.locator(`[data-testid="${name}"]`);
+  const post = (what, body) => page.request.post(new URL(`v1/sessions/${pk.sid}/${what}`, baseURL).href, { headers: { "Content-Type": "text/plain;charset=UTF-8" }, data: JSON.stringify({ key: pk.key, ...body }) });
+  const row = page.locator("#packTabs"), place = () => page.locator("#stepHead").evaluate(n => [n.getBoundingClientRect().top, n.lastElementChild.offsetLeft, n.lastElementChild.offsetTop]);
+  await teacherHas(page, [pk, "pack"], [sv, "survey", { pack: pk.sid }], [ex, "magnitude", { pack: pk.sid }]);
+  await page.goto(`share.html#open=${pk.sid}`);
+  await expect(id("pack-kept")).not.toHaveText("");                                     // read, and copied for another year
+  // From now on what the server says of the pack, and of its survey, comes only when the test lets it through
+  const held = [], late = [];
+  await page.route(`**/v1/sessions/${pk.sid}/results`, route => { held.push(route); });
+  await page.route(`**/v1/sessions/${sv.sid}/results`, route => { late.push(route); });
+  const letGo = async () => { await expect.poll(() => held.length).toBe(1); await held.pop().continue(); };
+
+  await id("pack-open-1").click();
+  await expect(id("pack-tab-1")).toHaveClass(/here/);
+  expect(await plainText(row)).toContain("第11回 聴覚心理学");
+  expect(await plainText(page.locator("#stepTitle"))).toBe("第11回 ふりかえり");        // beside the button: its name, too
+  expect((await post("update", { config: { title: "第12回 聴覚心理学", lang: "ja" } })).ok()).toBe(true);   // changed in another browser meanwhile
+  await id("step-edit").hover();
+  await page.mouse.down();
+  const at = await place();
+  await letGo();
+  await expect.poll(() => late.length).toBe(1);
+  await late.pop().continue();
+  await expect(page.locator(".sv-q").first()).toBeVisible();
+  await expect.poll(() => plainText(row)).toContain("第12回 聴覚心理学");               // the reply is on the page …
+  expect(await place()).toEqual(at);                                                    // … and the button still under the finger
+  await page.mouse.up();
+  await expect(page).toHaveURL(new RegExp(`/survey/edit\\.html#live=${sv.sid}$`));
+  await page.unroute(`**/v1/sessions/${sv.sid}/results`);
+
+  // Opened by its address: with the copy in this browser. From step to step the row stays
+  await page.goto(`share.html#open=${sv.sid}&pack=${pk.sid}`);
+  await expect(id("pack-tab-1")).toHaveClass(/here/);
+  await letGo();
+  await id("pack-tab-2").click();
+  await expect(id("pack-tab-2")).toHaveClass(/here/);
+  await expect(page.locator("#resultsCard")).toBeVisible();
+  // The pack is gone from the server: so is its row
+  expect((await post("delete", { what: "session" })).ok()).toBe(true);
+  await expect(row).toBeVisible();
+  await letGo();
+  await expect(row).toBeHidden();
+});
+
 test("a pack from nothing: a survey made inside it and written in the editor, which leads back; in the list it goes with its pack", async ({ page, baseURL }) => {
   const id = name => page.locator(`[data-testid="${name}"]`), ready = () => page.waitForFunction(() => !!window.psychoacousticsSurvey);
   const kinds = () => page.locator("[data-testid^=pack-add-]").evaluateAll(l => l.map(b => b.dataset.testid.slice(9)));
