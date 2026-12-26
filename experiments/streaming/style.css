@@ -1,6 +1,6 @@
 /* Stream segregation page: the frequency differences, the ladder of five tempo steps, the three answers after each
-   step, and the student's own grid of answers. Colours from css/tokens.css; one, either and two have the same colours
-   on the buttons, in the grid and in the class chart (js/charts.js gridSvg). */
+   step, and the student's own grid of answers. Colours from css/tokens.css: one is blue and two is orange on the buttons,
+   in the grid and in the class chart (js/charts.js gridSvg), and either is grey. */
 .mean { border-left: 6px solid var(--line); padding-left: 0.7rem; }
 .mean.one { border-color: var(--blue); }
 .mean.two { border-color: var(--accent); }
