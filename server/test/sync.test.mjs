@@ -24,12 +24,12 @@ const { api } = await import("../../js/api.js");
 
 test("random histories on two to four devices: they end up with the same, and nothing is lost", async () => {
   const sum = {};
-  for (let i = 0; i < 160; i++) {
-    const seed = 26_1226_000 + i, { bad, stat } = await history(seed);
+  for (let i = 0; i < 200; i++) {
+    const seed = 26_1226_000 + i, { bad, stat } = await history(seed, { often: i < 160 ? [] : ["handout", "correct", "look"] });
     assert.deepEqual(bad, [], `seed ${seed}: node server/test/sync-histories.mjs has the tools to look into it`);
     for (const [k, v] of Object.entries(stat)) sum[k] = (sum[k] || 0) + v;
   }
-  for (const k of ["rounds", "sent", "twice", "lost", "acts", "renewed", "cut"]) assert.ok(sum[k] > 0, k);
+  for (const k of ["rounds", "sent", "twice", "lost", "acts", "renewed", "cut", "corrected"]) assert.ok(sum[k] > 0, k);
 });
 
 // ---------------------------------------------------------------- the real server

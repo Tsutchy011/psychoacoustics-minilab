@@ -310,6 +310,7 @@ function settleSlot(sc, items, have, to) {
   const slot = read(sc, DRAFT_KEY);
   if (!isObj(slot) || !isForm(slot.form)) return;
   const key = "s:" + slot.savedId, next = { ...slot }, same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+  const forms = formsOf(Object.keys(items).filter(k => k[0] === "k").map(k => items[k])), out = isObj(slot.out) && !slot.out.copy && "h:" + slot.out.sid in items ? slot.out : null;
   if (isObj(slot.place)) next.place = { ...slot.place, subject: idOf(to("j:" + (slot.place.subject || ""))), topic: idOf(to("w:" + (slot.place.topic || ""))) };
   if (slot.savedId && !(key in have) && key in items) {
     // Its entry was lost here, and has come back: what was typed since then is another survey now, so that nothing of it goes
@@ -320,18 +321,23 @@ function settleSlot(sc, items, have, to) {
     if (!now && !fixing) { sc.removeItem(DRAFT_KEY); return; }
     next.savedId = now ? idOf(to(key)) : "";
     if (!now) next.base = "";
-    else if (!same(now.form, have[key].form)) { if (!fixing) Object.assign(next, { form: now.form, base: JSON.stringify(now.form), prov: [], at: now.saved_at }); }
+    else if (!same(now.form, have[key].form)) {
+      if (!fixing) Object.assign(next, { form: now.form, base: JSON.stringify(now.form), prov: [], at: now.saved_at });
+      // It is handed out, and its words were corrected there: that is what students have now. (What is being corrected here and is
+      // not applied yet stays as it is: the editor puts both together, survey/edit.js studentsHave)
+      if (!fixing && out && forms.has(out.sid)) next.out = { ...out, mark: markOf(forms.get(out.sid)), form: forms.get(out.sid) };
+    }
     else if (!fixing && next.savedId !== slot.savedId) {
       const e = readLibrary(sc).lib.surveys.find(x => x.id === next.savedId);
       if (e && same(e.form, slot.form)) next.base = JSON.stringify(slot.form);
     }
   }
   // Handed out on another device meanwhile, just as it is here: what is in the editor is out now
-  const mark = !(isObj(slot.out) && !slot.out.copy && "h:" + slot.out.sid in items) && next.savedId && markOf(next.form);
+  const mark = !out && next.savedId && markOf(next.form);
   if (mark) {
-    const forms = formsOf(Object.keys(items).filter(k => k[0] === "k").map(k => items[k])), made = k => k.startsWith("l:s:") && !(k in have) && items[k] === "f:" + next.savedId;
+    const made = k => k.startsWith("l:s:") && !(k in have) && items[k] === "f:" + next.savedId;
     const sid = Object.keys(items).filter(made).map(k => k.slice(4)).find(x => "h:" + x in items && forms.has(x) && markOf(forms.get(x)) === mark);
-    if (sid) next.out = { sid, at: items["h:" + sid].created_at, mark, copy: false };
+    if (sid) next.out = { sid, at: items["h:" + sid].created_at, mark, copy: false, form: forms.get(sid) };
   }
   // (As it is in the editor, it has the date of the editor)
   const e = items["s:" + next.savedId];

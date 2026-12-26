@@ -586,7 +586,7 @@ async function poll(now = false) {
       // Its copy for another year, once each time the page is opened (js/kept.js)
       const m = findSession(S.sid);
       S.kept = true;
-      if (m) keepHandout({ sid: S.sid, exp: S.exp, ...r.config, form: S.form, days: daysOf(m, r.expires_at), at: m.created_at });
+      if (m) keepHandout({ sid: S.sid, exp: S.exp, ...r.config, form: S.form, seen: r.now, days: daysOf(m, r.expires_at), at: m.created_at });
     }
     let changed = false;
     for (const it of r.items) {

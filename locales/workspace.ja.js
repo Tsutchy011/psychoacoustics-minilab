@@ -176,6 +176,7 @@ export default {
   "band.apply": "変更を反映する",
   "band.applying": "反映しています…",
   "band.applied": "学生の画面に反映しました。すでに開いている画面では、読み込み直すと新しい文言になります。",
+  "band.appliedBoth": "学生の画面に反映しました。ほかの端末で修正された文言も残っています。",
   "band.copyGo": "コピーを作る",
   "band.copyNote": "別の回でも使うときは、コピーを作ってください。",
   "band.go": "配布へ進む",

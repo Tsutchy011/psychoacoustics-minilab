@@ -153,11 +153,12 @@ export async function handle(method, path, body = {}) {
         if (e instanceof FormError) fail("bad_form", 400, { why: e.code, at: e.at });
         throw e;
       }
+      if (body.was !== undefined && JSON.stringify(body.was) !== JSON.stringify(s.form)) fail("changed", 409, { now, form: s.form });
       const at = shapeChange(s.form, form);
       if (at) fail("bad_form", 400, { why: "shape", at });
       s.form = form;
       save(db);
-      return { ok: true, form };
+      return { ok: true, now, form };
     }
     if (action === "summarize") {
       if (!isSurvey(s)) fail("bad_request", 400);
@@ -220,7 +221,7 @@ export async function handle(method, path, body = {}) {
     if (e instanceof DemoError) {
       const { ApiError } = await import("./api.js");
       const err = new ApiError(e.code, e.status);
-      if (e.extra) Object.assign(err, e.extra);
+      if (e.extra) Object.assign(err, e.extra, { body: e.extra });
       throw err;
     }
     throw e;

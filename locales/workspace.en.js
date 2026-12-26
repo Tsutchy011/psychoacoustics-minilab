@@ -177,6 +177,7 @@ export default {
   "band.apply": "Apply the changes",
   "band.applying": "Applying…",
   "band.applied": "The students' pages are updated. Pages that are open already show the new words after a reload.",
+  "band.appliedBoth": "The students' pages are updated, with the words corrected on another device too.",
   "band.copyGo": "Make a copy",
   "band.copyNote": "To use it in another class too, make a copy.",
   "band.go": "Go on to hand out",

@@ -102,8 +102,9 @@ export const api = {
   // form: a survey's questions too (otherwise only with since 0)
   results: (sid, key, since = 0, form = false) => request("POST", `/v1/sessions/${sid}/results`, form ? { key, since, form } : { key, since }),
   update: (sid, key, patch) => request("POST", `/v1/sessions/${sid}/update`, { key, ...patch }),
-  // a survey handed out: the same questions with corrected wording (js/survey/form.js shapeChange)
-  fixForm: (sid, key, form) => request("POST", `/v1/sessions/${sid}/form`, { key, form }, { timeout: 20000 }),
+  // a survey handed out: the same questions with corrected wording (js/survey/form.js shapeChange). was: the questions that were
+  // corrected; the error "changed" has them in body.form as they are now, corrected on another device meanwhile
+  fixForm: (sid, key, form, was) => request("POST", `/v1/sessions/${sid}/form`, { key, form, ...(was ? { was } : {}) }, { timeout: 20000 }),
   exclude: (sid, key, devices, omit) => request("POST", `/v1/sessions/${sid}/exclude`, { key, devices, omit }),
   remove: (sid, key, what) => request("POST", `/v1/sessions/${sid}/delete`, { key, what }),
   // 教員コード (js/sync.js): the teacher's list, encrypted, for all of their devices; and a new key for a handout

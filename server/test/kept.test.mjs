@@ -84,6 +84,31 @@ test("wording corrected after handing out reaches the copy, alone or inside a pa
   assert.equal(findKept("pack234", s).pack.steps[0].form.title, "第11回 ふりかえり（訂正）");
 });
 
+test("with the corrected words, the copy keeps when students had them; what is the same is not written again", () => {
+  const s = memoryStorage(), better = cleanForm({ ...FORM, title: "訂正" }), best = cleanForm({ ...FORM, title: "再訂正" });
+  const step = () => findKept("pack234", s).pack.steps[0];
+  keepHandout(SURVEY, s);
+  assert.ok(!("seen" in findKept("k7m3x9p", s)), "as it was handed out");
+  fixKept("k7m3x9p", better, s, AT + 5000);
+  assert.deepEqual(findKept("k7m3x9p", s), { ...SURVEY, form: better, seen: AT + 5000 });
+  // Read from the server again, just as it is here: nothing changes, so nothing has to go to the other devices
+  const was = raw(s);
+  assert.ok(fixKept("k7m3x9p", better, s, AT + 9000) && keepHandout({ ...SURVEY, form: better, seen: AT + 9000 }, s) && keepHandout({ ...SURVEY, form: undefined }, s));
+  assert.equal(raw(s), was);
+  // Corrected on another device meanwhile: the results page brings it, alone or as a step of a pack
+  keepHandout({ ...SURVEY, form: best, seen: AT + 9000 }, s);
+  assert.deepEqual([keptForm("k7m3x9p", s).title, findKept("k7m3x9p", s).seen], ["再訂正", AT + 9000]);
+  keepHandout({ ...PACK, pack: { ...PACK.pack, steps: PACK.pack.steps.map(({ form, ...x }) => x) } }, s);
+  assert.deepEqual([step().form.title, step().seen], ["再訂正", AT + 9000]);
+  keepHandout({ ...SURVEY, form: better, seen: AT + 12_000 }, s);
+  assert.deepEqual([step().form.title, step().seen], ["訂正", AT + 12_000]);
+  // A copy that was not there yet
+  const b = memoryStorage();
+  keepHandout({ ...SURVEY, seen: AT + 700 }, b);
+  assert.equal(findKept("k7m3x9p", b).seen, AT + 700);
+  for (const bad of ["x", -3, 0, null, {}]) { const c = memoryStorage(); keepHandout({ ...SURVEY, seen: bad }, c); assert.ok(!("seen" in findKept("k7m3x9p", c))); }
+});
+
 test("the settings of 条件別の集計 are kept with the questions, alone, inside a pack and in the file", () => {
   const s = memoryStorage(), def = { id: "a1", of: ["q1"], conds: [{ name: "テンポ", levels: ["速い"], at: { q1: 0 } }], right: { q1: "b" }, x: "c0" };
   assert.equal(keepAn("k7m3x9p", [def], s), false, "no copy to put them in");

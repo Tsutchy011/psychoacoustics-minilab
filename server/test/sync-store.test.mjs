@@ -117,7 +117,7 @@ test("the first time: every store is there, a survey that is only in the editor 
 });
 
 test("corrected words of a survey that is handed out wait in the editor, on this device", () => {
-  const { st, id } = teacherBrowser(), out = readLibrary(st).lib.surveys.find(e => e.id === id.two).form, form = json(out);
+  const { st, id } = teacherBrowser(), begun = all(st), out = readLibrary(st).lib.surveys.find(e => e.id === id.two).form, form = json(out);
   form.items[0].title = "よく理解できましたか";
   st.setItem(DRAFT_KEY, JSON.stringify({ v: 1, form, savedId: id.two, base: JSON.stringify(out), out: { sid: "sv22222" }, created: NOW, at: NOW, place: null, prov: [] }));
   prepare(st, { now: NOW });
@@ -130,6 +130,18 @@ test("corrected words of a survey that is handed out wait in the editor, on this
   // …also when the saved survey itself is changed on another device
   const { r: two } = receive(st, { ...items, ["s:" + id.two]: { title: "第12回 ふりかえり", saved_at: NOW, form: surveyForm("第12回 ふりかえり", 5) } }, { base: baseOf({ items, gone: {} }) });
   assert.deepEqual([two.ok, slotOf(st).form, slotOf(st).savedId, readLibrary(st).lib.surveys.find(e => e.id === id.two).form.items.length], [true, form, id.two, 6]);
+  // Its words were corrected and applied on another device. Untouched here, the editor has them, and knows that students do;
+  // with something corrected here, it stays as it is (the editor puts both together when it opens: survey/edit.js)
+  const fixed = json(out), there = { ...items, ["s:" + id.two]: { ...items["s:" + id.two], form: fixed }, "k:sv22222": { ...items["k:sv22222"], form: fixed } };
+  fixed.items[0].title = "理解できましたか？（5段階）";
+  for (const corrected of [false, true]) {
+    const pc = memoryStorage(), was = { sid: "sv22222", at: NOW, mark: markOf(out), copy: false, form: out };
+    for (const [k, v] of Object.entries(begun)) pc.setItem(k, v);
+    pc.setItem(DRAFT_KEY, JSON.stringify({ v: 1, form: corrected ? form : out, savedId: id.two, base: JSON.stringify(out), out: was, created: NOW, at: NOW, place: null, prov: [] }));
+    prepare(pc, { now: NOW });
+    assert.equal(receive(pc, there, { base: baseOf({ items, gone: {} }) }).r.ok, true);
+    assert.deepEqual([slotOf(pc).form, slotOf(pc).out], corrected ? [form, was] : [fixed, { ...was, mark: markOf(fixed), form: fixed }]);
+  }
   // The words of a step of a pack, whose survey is not among the saved ones: not filed as a new survey
   const step = readKept(st).find(e => e.sid === "pack333").pack.steps[0].form, words = json(step);
   words.items[0].title = "よく理解できましたか";
@@ -295,7 +307,7 @@ test("the survey in the editor follows its saved one, but never loses what is ty
       ["p:s:" + sid]: items["p:f:" + key.slice(2)], ["l:s:" + sid]: "f:" + key.slice(2) });
     const { st, key, items, base } = start();
     receive(st, more(items, key, out[0], form), { base });
-    assert.deepEqual(slotOf(st).out, { sid: out[0], at: NOW - 5, mark: markOf(form), copy: false });
+    assert.deepEqual(slotOf(st).out, { sid: out[0], at: NOW - 5, mark: markOf(form), copy: false, form });
     receive(st, more(itemsOf(st), key, out[1], form), { base: baseOf({ items: itemsOf(st), gone: {} }) });
     assert.equal(slotOf(st).out.sid, out[0], "it is out already: a second one changes nothing");
     const two = start();

@@ -28,6 +28,7 @@ import { newId } from "./survey/form.js";
 import { sorted, weave } from "./join.js";
 import { fitKept } from "./kept.js";
 import { weekNo } from "./workspace.js";
+import { markOf } from "../survey/resume.js";
 
 const PARTS = { lists: "hjwovplacefyn", surveys: "s", sets: "tu", kept: "k" };
 export const PART_NAMES = Object.keys(PARTS);
@@ -176,12 +177,30 @@ export function tidy(items) {
 // ---------------------------------------------------------------- two versions in one
 
 const union = (a, b) => [...a, ...b.filter(x => !a.some(y => y.id === x.id))];
-/** Two copies of the same handout: what either of them knows. */
+const later = (a, b) => ((a.seen || 0) > (b.seen || 0) ? a : b);
+/** Two copies of the same handout: what either of them knows. Of its words, the ones that students had later. */
 function keptOf(r, l) {
-  const one = (a, b) => ({ ...a, ...b, ...(a.an && b.an ? { an: union(b.an, a.an) } : {}), ...(a.figs && b.figs ? { figs: union(b.figs, a.figs) } : {}) });
+  const one = (a, b) => {
+    const { form, seen } = !b.form ? a : !a.form ? b : later(a, b);
+    return JSON.parse(JSON.stringify({ ...a, ...b, form, seen, ...(a.an && b.an ? { an: union(b.an, a.an) } : {}), ...(a.figs && b.figs ? { figs: union(b.figs, a.figs) } : {}) }));
+  };
   const e = one(r, l);
   if (r.pack && l.pack) e.pack = { ...l.pack, steps: l.pack.steps.map(s => one(r.pack.steps.find(x => x.sid === s.sid) || {}, s)) };
   return e;
+}
+/** The same for students: only a blank, say, is different. */
+const alike = (a, b) => !!markOf(a.form) && markOf(a.form) === markOf(b.form);
+/** One version is enough of a saved survey that was changed on both sides: they are alike, or both are what students had, as
+ *  the words of a handout were corrected on both devices, one after the other. l and r: the lists. → that version, or null */
+function oneOf(k, l, r) {
+  if (plain(l[k].title) === plain(r[k].title) && alike(l[k], r[k])) return r[k];
+  const words = X => new Map(ofKind(X, "k").flatMap(x => [X[x], ...(X[x].pack ? X[x].pack.steps : [])]).filter(x => x.form).map(x => [x.sid, x]));
+  const there = words(r);
+  for (const [sid, a] of words(l)) {
+    const b = there.get(sid);
+    if (b && JSON.stringify(a.form) !== JSON.stringify(b.form) && alike(a, l[k]) && alike(b, r[k])) return later(b, a) === a ? l[k] : r[k];
+  }
+  return null;
 }
 const nameOf = (r, l) => (plain(l.name) === plain(r.name) ? r.name : l.name);
 
@@ -316,7 +335,11 @@ export function merge({ base, mine, theirs, lost = new Set(), named = s => s, de
       const hl = hash(k, l), hr = hash(k, r);
       if (hl === hr || hl === b) out[k] = latest(k, r, l, hl === hr);
       else if (hr === b) out[k] = latest(k, l, r, false);
-      else if (TWICE.includes(k[0])) { out[k] = r; second.push([k, l]); }
+      else if (TWICE.includes(k[0])) {
+        const one = k[0] === "s" && oneOf(k, L, R);
+        out[k] = one ? latest(k, one, one === l ? r : l, true) : r;
+        if (!one) second.push([k, l]);
+      }
       else out[k] = together(k, r, l, { known: b !== undefined, moved });
     } else if (l !== undefined) {
       const hl = hash(k, l);

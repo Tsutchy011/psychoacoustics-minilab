@@ -109,3 +109,25 @@ test("the server takes corrected wording with the key, keeps the answers, and re
   assert.equal((await call(env, "POST", `/v1/sessions/${ex.json.sid}/form`, { key: ex.json.key, form: words })).status, 400, "only surveys have questions");
   assert.equal(item((await call(env, "GET", `/v1/sessions/${sv.json.sid}`)).json.form, "q1").options[0].label, "1 ms", "a refused change changes nothing");
 });
+
+test("corrected on two devices: the later one is told what the words are now, and nothing of the first one is undone", async () => {
+  const env = await makeEnv(), sv = (await call(env, "POST", "/v1/sessions", { exp: "survey", form: FORM, config: {} })).json;
+  const send = (form, was) => call(env, "POST", `/v1/sessions/${sv.sid}/form`, { key: sv.key, form, ...(was ? { was } : {}) });
+  const now = async () => (await call(env, "POST", `/v1/sessions/${sv.sid}/results`, { key: sv.key })).json.form;
+  const phone = fix(f => { item(f, "q1").title = "1 kHz の純音の周期はいくつですか。"; }), mac = fix(f => { item(f, "q1").options[1].label = "10 ミリ秒"; });
+  assert.equal((await send(phone, sv.form)).status, 200);
+  const late = await send(mac, sv.form);
+  assert.deepEqual([late.status, late.json.error, late.json.form], [409, "changed", phone]);
+  assert.deepEqual(await now(), phone, "nothing was stored");
+  const both = fix(f => { item(f, "q1").title = "1 kHz の純音の周期はいくつですか。"; item(f, "q1").options[1].label = "10 ミリ秒"; });
+  assert.equal((await send(both, late.json.form)).status, 200);
+  assert.deepEqual(await now(), both);
+  // Both at the same moment: one of them, and the other one hears of it
+  const got = await Promise.all([send(phone, both), send(mac, both)]);
+  assert.deepEqual(got.map(r => r.status).sort(), [200, 409]);
+  const [first, second] = got[0].status === 200 ? got : [got[1], got[0]];
+  assert.deepEqual([second.json.form, await now()], [first.json.form, first.json.form]);
+  // Not a form at all; and a page from before, which does not say what it has corrected
+  assert.equal((await send(both, "x")).status, 409);
+  assert.equal((await send(both)).status, 200);
+});

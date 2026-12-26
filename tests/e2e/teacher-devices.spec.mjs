@@ -165,6 +165,57 @@ test("an experiment before it is handed out: its settings from the other device,
   await expect(mac.locator("#qrBox svg")).toBeVisible();
 });
 
+test("a survey that is handed out, its words corrected on both devices: students get the words of both, and nobody is disturbed while writing", async ({ device }) => {
+  const setup = await device();
+  await setup.goto("./");
+  const q = (n, t) => ({ id: n, type: "paragraph", title: t, required: false, vis: "teacher" }), form = { ...FORM("第11回 ふりかえり"), items: [q("q1", "質問があれば書いてくさい。"), q("q2", "感想を書いてくさい。"), q("q3", "その他")] };
+  const sv = await handOut(setup, { exp: "survey", form, config: { title: "第11回", lang: "ja", link: { mode: "none" } } });
+  const lib = library("第11回 ふりかえり");
+  lib.surveys[0].form = form;
+  const [mac, phone] = await pair(device, { "pc.sessions": [mine(sv, "第11回")], "pc.survey.library": lib, "pc.workspace": { ...WEEK, link: { ["s:" + sv.sid]: "f:f0" } },
+    "pc.kept": { v: 1, items: [{ sid: sv.sid, exp: "survey", title: "第11回", lang: "ja", days: 30, at: Date.now(), form }] } });
+  const words = (page, n) => page.locator(".sve-item").nth(n - 1).locator("[data-testid=item-title]"), apply = page => id(page, "out-apply");
+  const students = async () => (await (await setup.request.get(new URL(`/v1/sessions/${sv.sid}`, setup.url()).href)).json()).form.items.map(it => it.title);
+  for (const p of [mac, phone]) {
+    await p.goto("./");
+    await id(p, `mine-edit-${sv.sid}`).click();
+    await ready(p);
+    await expect(words(p, 2)).toHaveValue("感想を書いてくさい。");
+  }
+  // On the computer the second question is being corrected, when the phone sends the first one to the students
+  await words(mac, 2).fill("感想を書いて");
+  await words(phone, 1).fill("質問があれば書いてください。");
+  await expect(apply(phone)).toHaveAttribute("aria-disabled", "false");
+  await apply(phone).click();
+  await says(phone.locator("#dockMsg"), "学生の画面に反映しました");
+  await pass(phone, mac);
+  await expect(words(mac, 1)).toHaveValue("質問があれば書いてください。");
+  await says(mac.locator("#dockMsg"), "ほかの端末で修正された文言を取り入れました");
+  await expect(words(mac, 2)).toBeFocused();
+  await mac.keyboard.type("ください。");
+  await expect(words(mac, 2)).toHaveValue("感想を書いてください。");
+  expect(await students()).toEqual(["質問があれば書いてください。", "感想を書いてくさい。", "その他"]);
+
+  // The phone goes on without having heard of it: what the computer sent meanwhile stays as well
+  await words(phone, 3).fill("その他（自由記述）");
+  await apply(mac).click();
+  await says(mac.locator("#dockMsg"), "学生の画面に反映しました");
+  await expect(words(phone, 2)).toHaveValue("感想を書いてくさい。");
+  await apply(phone).click();
+  await says(phone.locator("#dockMsg"), "ほかの端末で修正された文言も残っています");
+  const all = ["質問があれば書いてください。", "感想を書いてください。", "その他（自由記述）"];
+  expect(await students()).toEqual(all);
+  await expect(words(phone, 2)).toHaveValue("感想を書いてください。");
+  await pass(phone, mac);
+  await expect(words(mac, 3)).toHaveValue("その他（自由記述）");
+  await expect(apply(mac)).toHaveAttribute("aria-disabled", "true");
+  await pass(mac, phone);
+  for (const p of [mac, phone]) {
+    expect((await stored(p, "pc.survey.library")).surveys.map(s => [s.title, s.form.items.map(it => it.title)])).toEqual([["第11回 ふりかえり", all]]);
+    expect((await stored(p, "pc.kept")).items[0].form.items.map(it => it.title)).toEqual(all);
+  }
+});
+
 test("the survey in the editor: changed, handed out and deleted on the other device while it is open here", async ({ device }) => {
   const [mac, phone] = await pair(device, { "pc.survey.library": library("第5回 質問", "第6回 質問"), "pc.workspace": WEEK });
   await mac.goto("./");

@@ -68,3 +68,55 @@ test("a teacher fixes the wording of a survey handed out; answers stay, and stud
   })).json();
   expect(results.items.map(i => i.value)).toEqual([JSON.stringify({ q1: "b" })]);
 });
+
+test("corrected on another computer meanwhile (the management link is open on both): nothing of that is undone", async ({ page, baseURL }) => {
+  const post = async (path, data) => {
+    const res = await page.request.post(new URL(path, baseURL).href, { headers: { "Content-Type": "text/plain;charset=UTF-8" }, data: JSON.stringify(data) });
+    return { status: res.status(), ...await res.json() };
+  };
+  const sv = await post("v1/sessions", { exp: "survey", days: 1, config: { title: "第11回", lang: "ja", link: { mode: "none" } }, form: FORM });
+  /** There: the words as they are now, some of them corrected. */
+  const elsewhere = async fix => {
+    const { form } = await post(`v1/sessions/${sv.sid}/results`, { key: sv.key }), was = structuredClone(form);
+    fix(form.items);
+    expect((await post(`v1/sessions/${sv.sid}/form`, { key: sv.key, form, was })).status).toBe(200);
+  };
+  const students = async () => (await (await page.request.get(new URL(`v1/sessions/${sv.sid}`, baseURL).href)).json()).form.items.map(it => [it.title, ...(it.options || []).map(o => o.label)]);
+  await page.goto("./");
+  await page.evaluate(s => localStorage.setItem("pc.sessions", JSON.stringify([s])), { sid: sv.sid, key: sv.key, exp: "survey", title: "第11回", created_at: Date.now(), expires_at: sv.expires_at, n: 0 });
+  await page.goto(`survey/edit.html#live=${sv.sid}`);
+  const q = n => page.locator(".sve-item").nth(n), title = n => q(n).locator("[data-testid=item-title]"), apply = page.locator("[data-testid=out-apply]"), note = page.locator("#dockMsg");
+  await expect(title(1)).toHaveValue("質問や感想があれば書いてください。");
+  // Something else there, and the same text on both: the one that is sent last counts
+  await title(1).fill("質問や感想を書いてください。");
+  await elsewhere(items => { items[0].options[1].label = "2本"; items[1].title = "感想"; });
+  await apply.click();
+  await expect.poll(() => note.evaluate(n => n.textContent.replace(/[\u200b\u2060]/g, ""))).toContain("ほかの端末で修正された文言も残っています");
+  expect(await students()).toEqual([["速いテンポの音は、いくつの流れに聞こえましたか？", "1本", "2本"], ["質問や感想を書いてください。"]]);
+  await expect(q(0).locator("[data-testid=opt-2]")).toHaveValue("2本");
+  await expect(apply).toHaveAttribute("aria-disabled", "true");
+  // Undo takes the other one's words out of this page only; the students keep them until this is sent as well
+  await page.locator("[data-testid=tb-undo]").first().click();
+  await expect(q(0).locator("[data-testid=opt-2]")).toHaveValue("2ほん");
+  await expect(apply).toHaveAttribute("aria-disabled", "false");
+  await page.locator("[data-testid=tb-redo]").first().click();
+  await expect(apply).toHaveAttribute("aria-disabled", "true");
+
+  // Corrected there while this page was closed, with something that is not sent yet: both are here when it opens again
+  await title(0).fill("速いテンポの音は、いくつの流れに聞こえましたか。");
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("pc.survey.draft")).form.items[0].title)).toBe("速いテンポの音は、いくつの流れに聞こえましたか。");
+  await page.goto("about:blank");
+  await elsewhere(items => { items[0].options[0].label = "1本の流れ"; });
+  await page.goto(`survey/edit.html#live=${sv.sid}`);
+  await expect(q(0).locator("[data-testid=opt-1]")).toHaveValue("1本の流れ");
+  await expect(title(0)).toHaveValue("速いテンポの音は、いくつの流れに聞こえましたか。");
+  await apply.click();
+  await expect.poll(students).toEqual([["速いテンポの音は、いくつの流れに聞こえましたか。", "1本の流れ", "2本"], ["質問や感想を書いてください。"]]);
+  await expect(apply).toHaveAttribute("aria-disabled", "true");
+  // Nothing of its own here: the page simply shows what students have
+  await page.goto("about:blank");
+  await elsewhere(items => { items[1].title = "質問・感想"; });
+  await page.goto("survey/edit.html");
+  await expect(title(1)).toHaveValue("質問・感想");
+  await expect(apply).toHaveAttribute("aria-disabled", "true");
+});

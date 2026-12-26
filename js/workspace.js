@@ -271,7 +271,8 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
   // Corrected words of a survey that is handed out, in the editor and not applied yet: its row says so, there is no second one
   const slot = isObj(draft) && isForm(draft.form) ? draft : null, handed = new Set(Object.values(ws.link));
   const out = slot && isObj(slot.out) && !slot.out.copy && live.get(slot.out.sid), own = out ? rows.find(r => r.sid === out.sid && r.kind !== PACK) : null;
-  const fixing = !!out && onlyWords((copies.get(out.sid) || {}).form || stepForm.get(out.sid), slot.form);
+  // (What students have, as far as the editor knew when it was corrected: another device may have corrected it since then)
+  const fixing = !!out && onlyWords(isForm(slot.out.form) ? slot.out.form : (copies.get(out.sid) || {}).form || stepForm.get(out.sid), slot.form);
   if (fixing && own) own.pending = true;
   const fixStep = fixing && !own ? { ...asStep({ sid: out.sid, pack: out.pack, out: true }), pending: true } : null;      // the words of a step
 

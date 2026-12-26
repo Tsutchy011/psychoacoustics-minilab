@@ -91,6 +91,37 @@ test("the same survey changed on both: both versions stay, the one from here und
     const saved = at => with_(phone, { "s:one222": { ...phone["s:one222"], saved_at: NOW + at } });
     assert.deepEqual(round(L, saved(a), saved(b)).items["s:one222"], { ...phone["s:one222"], saved_at: NOW + 5 }, "with the later date");
   }
+  // …also when only a blank is different, which students never see: the words of a handout that were corrected on one of them
+  // come to the other one from the server as well
+  const blank = with_(L, { "s:one222": { ...phone["s:one222"], saved_at: NOW + 9, form: { ...phone["s:one222"].form, desc: " ", items: phone["s:one222"].form.items.map(it => ({ ...it, title: it.title + " ", desc: "" })) } } });
+  const one = round(L, blank, phone);
+  assert.deepEqual([one.items["s:one222"], one.twice], [{ ...phone["s:one222"], saved_at: NOW + 9 }, []]);
+  const other = round(L, with_(blank, { "s:one222": { ...blank["s:one222"], title: "別の名前" } }), phone);
+  assert.equal(other.twice.length, 1, "with another name it is another version");
+});
+
+test("the words of a handout corrected on both devices, one after the other: what students had later counts, in its copy and in its saved survey", () => {
+  const L = list(), words = (t, seen) => ({ ...L["k:abc2345"], form: form("ふりかえり " + t), ...(seen ? { seen } : {}) });
+  /** What a device has that sent these words to the students: the copy of the handout, and the saved survey it was made from. */
+  const applied = (t, seen, at) => with_(L, { "k:abc2345": words(t, seen), "s:one222": { title: "ふりかえり " + t, saved_at: at, form: form("ふりかえり " + t) } });
+  const first = applied("一度目", NOW - 5000, NOW - 5000), second = applied("二度目", NOW, NOW - 9000);          // (the clock of the second one is wrong)
+  for (const [mine, theirs] of [[first, second], [second, first]]) {
+    const { items, twice } = round(L, mine, theirs);
+    assert.deepEqual([items["k:abc2345"], twice], [second["k:abc2345"], []]);
+    assert.deepEqual(items["s:one222"], { ...second["s:one222"], saved_at: NOW - 5000 });
+  }
+  // The settings of its results page were changed here meanwhile: they stay, with the words from there
+  const an = [{ id: "a9", title: "条件別" }], settings = with_(L, { "k:abc2345": { ...L["k:abc2345"], an } });
+  assert.deepEqual(round(L, settings, second).items["k:abc2345"], { ...second["k:abc2345"], an });
+  assert.deepEqual(round(L, second, settings).items["k:abc2345"], { ...second["k:abc2345"], an });
+  // In a pack the same, step by step
+  const pack = (t, seen) => ({ sid: "pack333", exp: "pack", title: "", lang: "ja", days: 30, at: NOW - DAY, pack: { steps: [{ sid: "abc2345", exp: "survey", title: "", form: form(t), ...(seen ? { seen } : {}) }, { sid: "exp3333", exp: "srm", title: "" }], riape: { mode: "none" } } });
+  const P = with_(L, { "k:pack333": pack("元") }, "k:abc2345"), late = pack("二度目", NOW);
+  for (const [mine, theirs] of [[pack("一度目", NOW - 5000), late], [late, pack("一度目", NOW - 5000)]]) assert.deepEqual(round(P, with_(P, { "k:pack333": mine }), with_(P, { "k:pack333": theirs })).items["k:pack333"], late);
+  // Written further here without being sent to anybody: that is a version of its own
+  const own = with_(first, { "s:one222": survey("ふりかえり 続き", NOW, 4) });
+  assert.equal(round(L, own, second).twice.length, 1);
+  assert.deepEqual(round(L, own, second).items["s:one222"], second["s:one222"]);
 });
 
 test("a template, a plan, an analysis and a figure changed on both stay twice as well, next to each other", () => {

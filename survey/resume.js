@@ -26,7 +26,7 @@ export function markOf(form) {
 }
 
 /**
- * Handed out just as it is: by the draft's own mark (out: { sid, at, mark, copy }, survey/edit.js), or by a copy of what
+ * Handed out just as it is: by the draft's own mark (out: { sid, at, mark, copy, form }, survey/edit.js), or by a copy of what
  * this browser handed out (js/kept.js), the surveys in a 授業パック included.
  */
 export function isHandedOut(form, { out = null, kept = [] } = {}) {

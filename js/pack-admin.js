@@ -274,7 +274,7 @@ async function drawPack(root, p, ctx, at, end = false) {
       if (!m || !node) return;
       try {
         const x = await withKey(s.sid, key => api.results(s.sid, key, NO_ITEMS, !!forms && s.exp === SURVEY));
-        if (forms && x.form) forms.set(s.sid, x.form);
+        if (forms && x.form) forms.set(s.sid, { form: x.form, seen: x.now });
         top = Math.max(top, x.devices);
         const text = `${t("pack.count", { n: x.devices })} · ${t(x.open ? "share.isOpen" : "share.isClosed")}`;
         if (node.textContent !== text) node.textContent = text;
@@ -292,7 +292,7 @@ async function drawPack(root, p, ctx, at, end = false) {
     await loadCounts(forms);
     // The copy for another year, with the questions as they are now
     const ok = keepHandout({ sid: p, exp: PACK, title: pack.title, lang: pack.lang, days: daysOf(mine, r.expires_at), at: mine.created_at,
-      pack: { ...pack, steps: pack.steps.map(s => ({ ...s, form: forms.get(s.sid) })) } });
+      pack: { ...pack, steps: pack.steps.map(s => ({ ...s, ...forms.get(s.sid) })) } });
     const kept = ok && findKept(p), without = kept ? kept.pack.steps.filter(s => s.exp === SURVEY && !s.form) : [];
     keptNote.textContent = !kept ? t("pack.kept.no")
       : without.length ? t("pack.kept.part", { names: without.map(s => { const i = pack.steps.findIndex(x => x.sid === s.sid); return `${markOf(i)} ${nameIn(lang(), s, i)}`; }).join(t("pack.sep")) })

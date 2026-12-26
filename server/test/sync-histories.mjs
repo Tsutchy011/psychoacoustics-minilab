@@ -1,8 +1,10 @@
 // Random histories on several devices that share one teacher code: what happens on the pages is done with the same modules,
 // on a storage per device; the network loses requests and answers, tabs are closed in the middle, browsers forget. Used by
 // sync.test.mjs. More of them:  HISTORIES=20000 SEED=7 node server/test/sync-histories.mjs
+// Some acts more often than the others:  OFTEN=handout,correct,look …
 import { cleanForm, newId } from "../../js/survey/form.js";
-import { addKept, keepAn, keepHandout, keptFile, readKept, readKeptFile } from "../../js/kept.js";
+import { addKept, fixKept, keepAn, keepHandout, keptFile, keptForm, readKept, readKeptFile } from "../../js/kept.js";
+import { join } from "../../js/join.js";
 import { findSession, forgetSession, mySessions, rememberSession, updateSession } from "../../js/sessions.js";
 import { addSubject, memoryStorage, readLibrary, renameSubject, renameSurvey } from "../../survey/saved.js";
 import { addTemplates, makeSet, readSets, writeSets } from "../../survey/sets.js";
@@ -18,7 +20,7 @@ const err = (code, body) => Object.assign(new Error(code), { code, body });
 
 /** What server/src/box.js does, without a database. */
 export function memoryServer(now) {
-  const places = new Map(), keys = new Map();
+  const places = new Map(), keys = new Map(), forms = new Map();          // forms: the words of the surveys, as students have them
   const news = (b, since) => { const from = since > b.rev ? 0 : since; return { rev: b.rev, by: [...b.last], from, born: b.born, now: now(), parts: Object.fromEntries([...b.parts].filter(([, p]) => p.rev > from).map(([n, p]) => [n, p.data])) }; };
   const of = ({ id }) => { const b = places.get(id); if (!b) throw err("no_box"); if (b.why) throw Object.assign(err("gone"), { why: b.why }); return b; };
   const put = (b, by, parts) => { b.rev++; b.last = [by, ...b.last].slice(0, 10); for (const [n, data] of Object.entries(parts)) b.parts.set(n, { rev: b.rev, data }); };
@@ -30,7 +32,7 @@ export function memoryServer(now) {
     delete(q) { const b = of(q); b.why = "deleted"; b.parts.clear(); return {}; },
   };
   return {
-    places, keys, asked: 0, sent: 0,
+    places, keys, forms, asked: 0, sent: 0,
     box(action, q) { this.asked++; if (action === "write" || action === "create") this.sent++; return act[action](structuredClone(q)); },
     rekey(sid, key, next) { if (!keys.has(sid)) throw err("not_found"); const k = keys.get(sid); if (k !== next) { if (k !== key) throw err("bad_key"); keys.set(sid, next); } return {}; },
   };
@@ -39,14 +41,14 @@ export function memoryServer(now) {
 const SIDS = "23456789abcdefghjkmnpqrstuvwxyz";
 const words = { subject: "音響学", week: n => `第${n}回` };
 
-/** One history. → { bad: [what went wrong], stat } */
-export async function history(seed, { steps = 0, devices = 0, trace = null } = {}) {
+/** One history. often: names of `acts` below that are to happen more often. → { bad: [what went wrong], stat } */
+export async function history(seed, { steps = 0, devices = 0, trace = null, often = [] } = {}) {
   const R = rng(seed), pick = a => a[Math.floor(R() * a.length)], chance = p => R() < p;
   let time = START, serial = 0;
   const realNow = Date.now;
   const tick = (ms = 1000) => (time += ms);
   const tok = p => p + (++serial).toString(36);
-  const server = memoryServer(() => time), bad = [], stat = { rounds: 0, sent: 0, twice: 0, lost: 0, acts: 0, renewed: 0, cut: 0 };
+  const server = memoryServer(() => time), bad = [], stat = { rounds: 0, sent: 0, twice: 0, lost: 0, acts: 0, renewed: 0, cut: 0, corrected: 0 };
   let net = 0, busy = false;                              // net: how often the network fails
   const say = (...a) => { if (trace) trace(...a); };
 
@@ -135,13 +137,14 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
     type() { const s = slotOf(); if (!s) return false; localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...s, form: more(s.form, newTok("survey")), at: Date.now() })); return true; },
     keep() { const s = slotOf(); if (!s) return false; const r = change(d => keepSurvey(d, { id: s.savedId, form: s.form, place: s.place })); if (!r.ok) return false; localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...s, savedId: r.value.entry.id, base: JSON.stringify(s.form) })); return true; },
     // handing out
-    handout() { const { lib } = readLibrary(), e = pick(lib.surveys); if (!e || !e.form.items.length) return false; const sid = newSid("survey"); keepHandout({ sid, exp: "survey", title: "", lang: "ja", days: 30, at: Date.now(), form: e.form }); return change(d => { handedOut(d, sid, { from: "f:" + e.id }); }).ok; },
+    handout() { const { lib } = readLibrary(), e = pick(lib.surveys); if (!e || !e.form.items.length) return false; const sid = newSid("survey"); server.forms.set(sid, e.form); keepHandout({ sid, exp: "survey", title: "", lang: "ja", days: 30, at: Date.now(), form: e.form }); return change(d => { handedOut(d, sid, { from: "f:" + e.id }); }).ok; },
     exp() { const sid = newSid("srm"); keepHandout({ sid, exp: "srm", title: "", lang: "ja", days: 30, at: Date.now() }); return change(d => { handedOut(d, sid, { place: spot(d) }); }).ok; },
     pack() {
       const { ws, lib } = readAll(), p = pick(ws.plans.filter(x => x.kind === "pack" && (x.set.steps || []).length));
       if (!p) return false;
       const steps = p.set.steps.map(s => { const sid = newSid(s.exp); return { sid, exp: s.exp, title: s.title, ...(s.exp === "survey" ? { form: (lib.surveys.find(e => e.id === s.fid) || {}).form || s.form } : {}) }; });
       if (steps.some(s => s.exp === "survey" && !s.form)) return false;
+      for (const s of steps) if (s.form) server.forms.set(s.sid, s.form);
       cut(p);                                             // the plan has done its work: what it holds goes on in the pack
       const sid = newSid("pack");
       for (const s of steps) updateSession(s.sid, { pack: sid });
@@ -149,6 +152,23 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
       return change(d => { handedOut(d, sid, { from: "p:" + p.id }); }).ok;
     },
     fix() { const s = pick(mySessions().filter(x => x.exp === "survey")); if (!s || refused(s)) return false; updateSession(s.sid, { title: pick(["直した題", "別の題"]) }); return true; },
+    // its words are corrected (変更を反映する); on a device that does not know yet what another one has corrected, the words of both go to the students
+    correct() {
+      const s = pick(mySessions().filter(x => server.forms.has(x.sid))), was = s && keptForm(s.sid), text = JSON.stringify;
+      if (!was || refused(s) || over(s.sid)) return false;
+      const e = readLibrary().lib.surveys.find(x => text(x.form) === text(was)), slot = slotOf(), there = server.forms.get(s.sid);
+      if (e && slot && slot.savedId === e.id) return false;
+      const x = newTok("survey"), i = Math.floor(R() * was.items.length), mine = cleanForm({ ...was, items: was.items.map((it, n) => (n === i ? { ...it, title: it.title + wrap(x) } : it)) });
+      const form = cleanForm(join(was, mine, there)), has = new Set(tokensIn(text(form)));
+      for (const y of [...tokensIn(text(there)), ...tokensIn(text(mine))]) if (!has.has(y)) gone.add(y);           // the same text was corrected on both
+      server.forms.set(s.sid, form);
+      fixKept(s.sid, form, localStorage, ++time);
+      if (e) change(d => keepSurvey(d, { id: e.id, form }));
+      stat.corrected++;
+      return true;
+    },
+    // the results page brings the words as they are now
+    look() { const s = pick(mySessions().filter(x => server.forms.has(x.sid))); if (!s || refused(s) || over(s.sid)) return false; keepHandout({ sid: s.sid, exp: "survey", title: "", lang: "ja", days: 30, at: s.created_at, form: server.forms.get(s.sid), seen: ++time }); return true; },
     close() { const s = pick(mySessions()); if (!s || refused(s)) return false; if (chance(0.5)) ends.set(s.sid, ends.get(s.sid) + DAY); updateSession(s.sid, { closed: 1, expires_at: ends.get(s.sid) }); return true; },
     answers() { const s = pick(mySessions()); if (!s) return false; updateSession(s.sid, { n: (s.n || 0) + 1 }); return true; },
     endHandout() { const s = pick(mySessions()); if (!s || refused(s)) return false; for (const x of [localStorage.getItem(PANEL_KEY + s.sid), localStorage.getItem(NOTE_KEY + s.sid)]) if (x) drop(x); server.keys.delete(s.sid); forgetSession(s.sid); localStorage.removeItem(PANEL_KEY + s.sid); localStorage.removeItem(NOTE_KEY + s.sid); return true; },
@@ -196,8 +216,8 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
     say(d.name, "forgets", all ? "everything" : lose.join());
     return !all;
   }
-  const lostSids = new Set(), shutOut = new Set();                       // shutOut: their new keys were with a code that nobody has seen
-  function lostKeys() { for (const s of mySessions()) lostSids.add(s.sid); }
+  const lostSids = new Set(), lostCopies = new Set(), shutOut = new Set();                       // shutOut: their new keys were with a code that nobody has seen
+  function lostKeys() { for (const s of mySessions()) lostSids.add(s.sid); for (const e of readKept()) for (const x of [e, ...(e.pack ? e.pack.steps : [])]) lostCopies.add(x.sid); }
 
   async function link(d) {
     use(d);
@@ -255,7 +275,7 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
   crypto.getRandomValues = a => { for (let i = 0; i < a.length; i++) a[i] = Math.floor(luck() * 256); return a; };
   const wasStorage = globalThis.localStorage;
   try {
-    const names = Object.keys(acts), n = steps || 20 + Math.floor(R() * 70);
+    const names = [...Object.keys(acts), ...often.flatMap(x => Array(8).fill(x))], n = steps || 20 + Math.floor(R() * 70);
     for (let i = 0; i < n && !bad.length; i++) {
       const d = use(pick(devs));
       tick(1000 + Math.floor(R() * 60_000));
@@ -295,6 +315,8 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
     const text = JSON.stringify(a.items), alive = new Set(tokensIn(text));
     for (const [x, { what, sid }] of made) if (!alive.has(x) && !gone.has(x) && !(sid && (over(sid) || !server.keys.has(sid) || lostSids.has(sid) || (early.has(sid) && !seen.has(sid))))) bad.push(`lost: ${what} ${x}${sid && " of " + sid}`);
     if (/geheim/.test(text)) bad.push("words of students in what is shared");
+    // the copy of a handout has the words that students have
+    for (const [sid, form] of server.forms) { const k = !lostCopies.has(sid) && use(devs[0]) && keptForm(sid); if (k && JSON.stringify(k) !== JSON.stringify(form)) bad.push(`the copy of ${sid} has other words than the students`); }
     for (const [sid, key] of server.keys) { if (shutOut.has(sid)) continue; const s = use(devs[0]) && findSession(sid); if (s ? s.key !== key || s.next : !over(sid) && !lostSids.has(sid) && (seen.has(sid) || !early.has(sid))) bad.push(`handout ${sid}: ${s ? "another key" : "not in the list"}`); }
     for (const [k, v] of Object.entries(a.items)) if (k.startsWith("p:") && v.topic && !(("w:" + v.topic) in a.items)) bad.push(`${k} is in a week that is not there`);
   }
@@ -302,11 +324,11 @@ export async function history(seed, { steps = 0, devices = 0, trace = null } = {
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("sync-histories.mjs")) {
-  const N = Number(process.env.HISTORIES || 500), SEED = Number(process.env.SEED || 1), t0 = performance.now();
+  const N = Number(process.env.HISTORIES || 500), SEED = Number(process.env.SEED || 1), often = (process.env.OFTEN || "").split(",").filter(Boolean), t0 = performance.now();
   const sum = {};
   let failed = 0;
   for (let i = 0; i < N; i++) {
-    const s = SEED * 1_000_003 + i, r = await history(s);
+    const s = SEED * 1_000_003 + i, r = await history(s, { often });
     for (const [k, v] of Object.entries(r.stat)) sum[k] = (sum[k] || 0) + v;
     if (r.bad.length && failed++ < 12) console.log("seed", s, r.bad.slice(0, 3).join("; "));
   }

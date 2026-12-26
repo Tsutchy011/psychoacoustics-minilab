@@ -3,13 +3,15 @@
 // over (90 days at most); these copies stay in this browser, and in a file the teacher saves. They hold no teacher
 // key and no answer of a student.
 // Stored under pc.kept as { v: 1, items: [entry] }, newest first:
-//   { sid, exp, title, lang, days, at, link?, form?, an?, figs?, pack? }
+//   { sid, exp, title, lang, days, at, link?, form?, seen?, an?, figs?, pack? }
 //   title   the class title, "" when none           at      when it was handed out
 //   link    an experiment's hand-in page            form    a survey's questions, a quiz's answers included
+//   seen    when students had these words, by the server's clock, for a survey whose words were corrected after it was handed
+//           out: of the copies on two devices, the later words count (js/sync-merge.js)
 //   an      the settings of 条件別の集計 made for a survey's results (js/survey/analysis.js), without the sentences the
 //           teacher wrote about those answers; [] when they were deleted, absent when there never were any
 //   figs    the same for its figures (統計の図, js/survey/figure.js)
-//   pack    { steps: [{ sid, exp, title, form?, an?, figs? }], waits?, riape } (js/lesson-pack.js); its steps have no entry of
+//   pack    { steps: [{ sid, exp, title, form?, seen?, an?, figs? }], waits?, riape } (js/lesson-pack.js); its steps have no entry of
 //           their own; a survey step without `form`: its questions could not be read in this browser
 // No DOM code (the tests run it in Node). Where storage is full or blocked nothing is kept, and nothing else fails.
 
@@ -55,7 +57,10 @@ function cleanEntry(x, strict = false) {
     if (!strict) return f;
     try { return cleanForm(f); } catch { return null; }
   };
-  const settings = v => { const an = cleanAn(v.an), figs = cleanFigs(v.figs); return { ...(an ? { an } : {}), ...(figs ? { figs } : {}) }; };
+  const settings = v => {
+    const seen = Math.floor(Number(v.seen)), an = cleanAn(v.an), figs = cleanFigs(v.figs);
+    return { ...(seen > 0 ? { seen } : {}), ...(an ? { an } : {}), ...(figs ? { figs } : {}) };
+  };
   const days = Math.round(Number(x.days));
   const e = { sid: x.sid, exp: x.exp, title: line(x.title, PACK_LIMITS.title), lang: x.lang === "en" ? "en" : "ja",
     days: days >= 1 && days <= 90 ? days : 30, at: Number(x.at) > 0 ? Math.floor(Number(x.at)) : Date.now() };
@@ -109,8 +114,8 @@ const surveyIn = (items, sid) => {
 };
 /** What is known of a survey from before, where it is not given again: its questions, the settings of its results page. */
 const before = (items, x) => {
-  const was = surveyIn(items, x.sid) || {};
-  return { form: x.form || was.form, an: x.an || was.an, figs: x.figs || was.figs };
+  const was = surveyIn(items, x.sid) || {}, same = !!was.form && (!x.form || JSON.stringify(x.form) === JSON.stringify(was.form));
+  return { form: x.form || was.form, seen: same ? was.seen : x.seen, an: x.an || was.an, figs: x.figs || was.figs };
 };
 
 export const findKept = (sid, storage = local()) => readKept(storage).find(e => e.sid === sid) || null;
@@ -124,11 +129,12 @@ export const keptFigs = (storage = local()) => surveysWith("figs", storage);
 
 /**
  * Keep a copy of a handout, or bring its copy up to date. What is not given (the questions of a pack's step whose key
- * this browser does not have, the settings of its results page) stays as it was kept. → true when the copy is there.
+ * this browser does not have, the settings of its results page) stays as it was kept. seen (of a survey, or of a step): when
+ * the server had these questions. → true when the copy is there.
  */
 export function keepHandout(x, storage = local()) {
   const items = readKept(storage), old = items.find(e => e.sid === x.sid);
-  if (x.exp !== PACK && items.some(e => stepsOf(e).some(s => s.sid === x.sid))) return x.form ? fixKept(x.sid, x.form, storage) : true;
+  if (x.exp !== PACK && items.some(e => stepsOf(e).some(s => s.sid === x.sid))) return x.form ? fixKept(x.sid, x.form, storage, x.seen) : true;
   const e = cleanEntry({
     ...x, at: old ? old.at : x.at, days: old ? old.days : x.days,          // as when it was handed out
     ...(x.exp === SURVEY ? before(items, x) : {}),
@@ -140,12 +146,19 @@ export function keepHandout(x, storage = local()) {
   return writeKept([e, ...items.filter(i => !own.has(i.sid))], storage);
 }
 
-/** A survey's corrected questions (文言を直す), in its own copy or its pack's. → false when there is no copy to correct. */
-export function fixKept(sid, form, storage = local()) {
-  const items = readKept(storage), was = JSON.stringify(items);
-  let hit = false;
-  for (const e of items) for (const x of [e, ...stepsOf(e)]) if (x.sid === sid && x.exp === SURVEY) { x.form = form; hit = true; }
-  return hit && (JSON.stringify(items) === was || writeKept(items, storage));
+/** A survey's corrected questions (文言を直す), in its own copy or its pack's. seen: when the server had them. → false when
+ *  there is no copy to correct. */
+export function fixKept(sid, form, storage = local(), seen = 0) {
+  const items = readKept(storage), text = JSON.stringify(form);
+  let hit = false, other = false;
+  for (const e of items) for (const x of [e, ...stepsOf(e)]) if (x.sid === sid && x.exp === SURVEY) {
+    hit = true;
+    if (JSON.stringify(x.form) === text) continue;
+    other = true;
+    x.form = form;
+    if (seen > 0) x.seen = seen; else delete x.seen;
+  }
+  return hit && (!other || writeKept(items, storage));
 }
 
 function keepSettings(key, sid, next, storage) {

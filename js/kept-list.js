@@ -111,7 +111,7 @@ export async function keepMissing(max = 8) {
       const r = await api.results(s.sid, s.key, NO_ITEMS, true);
       const x = { sid: s.sid, exp: r.exp, title: r.config.title, lang: r.config.lang, days: daysOf(s, r.expires_at), at: s.created_at };
       if (r.exp === PACK) x.pack = await withForms(packConfig(r.config));
-      else Object.assign(x, { link: r.config.link, form: r.form });
+      else Object.assign(x, { link: r.config.link, form: r.form, seen: r.now });
       if (keepHandout(x)) done++;
     } catch { /* another time */ }
   }
@@ -123,9 +123,9 @@ async function withForms(pack) {
   const steps = [];
   for (const s of pack.steps) {
     const m = s.exp === SURVEY ? findSession(s.sid) : null;
-    let form = null;
-    if (m) try { form = (await api.results(s.sid, m.key, NO_ITEMS, true)).form; } catch { /* its copy, if there is one */ }
-    steps.push(form ? { ...s, form } : s);
+    let r = null;
+    if (m) try { r = await api.results(s.sid, m.key, NO_ITEMS, true); } catch { /* its copy, if there is one */ }
+    steps.push(r && r.form ? { ...s, form: r.form, seen: r.now } : s);
   }
   return { ...pack, steps };
 }

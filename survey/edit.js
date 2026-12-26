@@ -58,6 +58,7 @@ import { itemBar, newRow, pagesOf, rowWhere } from "../js/item-bar.js";
 import { madeWords, nameOf as nameOfRow, readAll, w } from "../js/place.js";
 import { WS_KEY, change, findTopic, followTitle, handedOut, keepSurvey, placeAt, planWith, readWs, removeSubjectOf, writeWs } from "../js/workspace.js";
 import { keepMissing } from "../js/kept-list.js";
+import { join } from "../js/join.js";
 import { withKey } from "../js/teacher-page.js";
 import { initThemeButton } from "../js/theme.js";
 import { waitMark } from "../js/wait.js";
@@ -329,7 +330,10 @@ function readDraft() {
   return true;
 }
 
-const readOut = o => (isObj(o) && SID_RE.test(str(o.sid)) ? { sid: o.sid, at: Number(o.at) || 0, mark: str(o.mark), copy: o.copy === true } : null);
+/** The handout that the draft is, or (copy) was made from. mark: of the form that students have; form: that form, as far as this
+ *  page knows. What is corrected here starts from it (studentsHave). */
+const readOut = o => (isObj(o) && SID_RE.test(str(o.sid)) ? { sid: o.sid, at: Number(o.at) || 0, mark: str(o.mark), copy: o.copy === true,
+  ...(o.copy !== true && isObj(o.form) && Array.isArray(o.form.items) ? { form: o.form } : {}) } : null);
 
 let saveTimer = 0, stored = true;                        // stored: this browser took the draft (it may refuse to store anything)
 function persist() {
@@ -551,6 +555,8 @@ function wireTyping() {
   document.addEventListener("change", e => { typed = inMain(e.target) ? { box: e.target, settle: true } : null; }, true);
   for (const type of ["input", "change"]) document.addEventListener(type, () => { typed = null; });
 }
+/** No word is being converted (any more): drawing its box again would break that off. */
+const wordDone = () => new Promise(done => (ime ? document.addEventListener("compositionend", () => setTimeout(done, 0), { once: true }) : done()));
 
 // ---------------------------------------------------------------- messages (in the dock at the bottom)
 
@@ -843,16 +849,51 @@ function renderDraftState() {
 
 /** The handout that this survey is; null for a draft, a copy, or when the handout is gone (deleted, or its period over). */
 const liveOut = () => (S.out && !S.out.copy && findSession(S.out.sid) ? S.out : null);
-let live = null;                                         // { sid, form } as the students have it: the copy in this browser, then the server's
+/** The form as the students have it, as far as this page knows. */
 function liveForm() {
-  const o = liveOut();
-  if (o && (!live || live.sid !== o.sid)) {
-    const form = keptForm(o.sid);
-    live = form ? { sid: o.sid, form: tidy(form) || form } : null;
-  }
-  return o && live ? live.form : null;
+  const o = liveOut(), kept = o && !o.form ? keptForm(o.sid) : null;           // (a draft of an earlier version of this page does not say)
+  if (kept) o.form = tidy(kept) || kept;
+  return (o && o.form) || null;
 }
 const tidy = form => { try { return cleanForm(form); } catch { return null; } };
+const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** The saved copy of a survey that is handed out is what students have. */
+function saveAsOut(form) {
+  const e = savedEntry(S.savedId);
+  if (e && change(d => keepSurvey(d, { id: e.id, form: clone(form) })).ok) S.base = JSON.stringify(form);
+  forgetLib();
+}
+/**
+ * The server says that the students have this form (at: the time there). Words that were corrected elsewhere meanwhile (on another device of the
+ * teacher) come in here, beside those that were corrected here and are not applied yet; of the same text, the one here stays.
+ * → true when words of both are here now
+ */
+function studentsHave(sid, now, at) {
+  const was = liveForm(), untouched = nextStep() === "same", is = tidy(now) || now, of = f => normalize(f).form;
+  fixKept(sid, now, LS, at);
+  if (was && alike(tidy(was) || was, is)) return false;
+  const form = !was ? S.form : untouched ? of(is) : of(join(of(was), S.form, of(is))), came = !alike(form, S.form);
+  const saved = untouched && savedEntry(S.savedId), follows = saved && JSON.stringify(saved.form) === S.base;
+  S.out = { ...S.out, mark: markOf(now), form: is };
+  if (came) takeIn(form);
+  if (came && follows) saveAsOut(form);
+  if (came && untouched) freshHistory(); else commit();
+  persist();
+  return came && !untouched;
+}
+/** The same questions with other words: only the cards that changed are drawn again, so that nobody loses the box they are
+ *  writing in. */
+function takeIn(form) {
+  const had = new Map(S.form.items.map(it => [it.id, it])), order = f => f.items.map(it => it.id).join(), steady = order(form) === order(S.form);
+  const items = form.items.map(it => (alike(it, had.get(it.id)) ? had.get(it.id) : it));
+  S.form = { ...form, items };
+  S.problems = [];
+  if (!steady) { renderAll(); scheduleCheck(); return; }
+  withCaret(() => { for (const it of items) if (it !== had.get(it.id)) refreshCard(it.id); });
+  renderSettings();
+  renderDist();
+  scheduleCheck();
+}
 
 /** What comes next: "go" (to hand it out), or for a survey that is handed out "same" (nothing to do), "apply" (only words
  *  changed: they go to the students under the same QR code) or "new" (more than words: it needs a new one). */
@@ -925,48 +966,56 @@ async function applyWords() {
     goTo(S.problems[0]);
     return;
   }
-  const { sid } = liveOut();
+  const { sid } = liveOut(), here = () => !!liveOut() && S.out.sid === sid;
+  let both = false, sent = null;
+  /** Corrected on another device as well, meanwhile: the words of both go to the students. */
+  const send = async (tries = 3) => {
+    sent = clone(S.form);
+    const form = cleanForm(sent), was = liveForm();
+    try { return await withKey(sid, key => api.fixForm(sid, key, form, was)); } catch (e) {
+      if (e.code !== "changed" || !tries) throw e;
+      await wordDone();
+      if (!here()) throw e;
+      if (studentsHave(sid, e.body.form, e.body.now)) both = true;
+      return send(tries - 1);
+    }
+  };
   S.busy = true;
+  asked++;
   renderGo();
   try {
-    const { form } = await withKey(sid, key => api.fixForm(sid, key, cleanForm(S.form)));
-    fixKept(sid, form);
-    live = { sid, form };
-    if (S.out && S.out.sid === sid && !S.out.copy) {
-      S.out = { ...S.out, mark: markOf(form) };
-      const e = savedEntry(S.savedId);
-      if (e && change(d => keepSurvey(d, { id: e.id, form: clone(S.form) })).ok) S.base = JSON.stringify(S.form);
-      forgetLib();
+    const { form, now } = await send();
+    fixKept(sid, form, LS, now);
+    if (here()) {
+      S.out = { ...S.out, mark: markOf(form), form };
+      saveAsOut(sent);
       persist();
     }
-    notify(w("band.applied"));
+    notify(w(both ? "band.appliedBoth" : "band.applied"));
   } catch (e) {
-    if (e.code === "bad_form") await checkLive();         // it is not what this page took it for: corrected elsewhere, say
-    notify(e.code === "bad_form" ? w(nextStep() === "new" ? "band.shape" : "band.again") : isGone(e) ? goneText(e) : errorText(e), { error: true, link: goneLink(e) });
+    S.busy = false;
+    if (e.code === "bad_form") await checkLive();         // it is not what this page took it for
+    notify(e.code === "bad_form" ? w(nextStep() === "new" ? "band.shape" : "band.again") : e.code === "changed" ? w("band.again") : isGone(e) ? goneText(e) : errorText(e), { error: true, link: goneLink(e) });
   }
   S.busy = false;
   renderOut();
   renderDist();
 }
 
-/** The survey as the server has it: its words may have been corrected on another computer. */
+/** The survey as the server has it: its words may have been corrected on another device. */
+let asked = 0;                                           // which question to the server was the last one: an older reply does not count
 async function checkLive() {
   const o = liveOut(), mine = o && findSession(o.sid);
-  if (!mine || !CONFIGURED) return;
+  if (!mine || !CONFIGURED || S.busy) return;
+  const n = ++asked;
   let r;
   try { r = await withKey(o.sid, key => api.results(o.sid, key, NO_ITEMS, true)); } catch { return; }          // offline: the copy here will do
   updateSession(o.sid, { n: r.devices, expires_at: r.expires_at, closed: r.open ? 0 : 1 });
-  if (!isObj(r.form) || !liveOut() || S.out.sid !== o.sid) return;
-  const untouched = nextStep() === "same";
-  live = { sid: o.sid, form: r.form };
-  fixKept(o.sid, r.form);
-  if (untouched && nextStep() !== "same") {
-    S.form = normalize(r.form).form;
-    S.out = { ...S.out, mark: markOf(r.form) };
-    hist = createHistory(step());
-    persist();
-    renderAll();
-  } else { renderOut(); drawBar(); }
+  await wordDone();
+  if (!isObj(r.form) || !liveOut() || S.out.sid !== o.sid || n !== asked) return;
+  if (studentsHave(o.sid, r.form, r.now)) notify(t("sve.draft.words"), { undo: true });
+  renderOut();
+  drawBar();
 }
 
 /** コピーを作る: what is on the page, as a draft of its own beside the one that is handed out. */
@@ -974,7 +1023,7 @@ function makeCopy() {
   const o = S.out, form = clone(S.form), place = placeNow();
   const r = change(d => keepSurvey(d, { form: clone(form), place, copy: true }));
   forgetLib();
-  setDraft(form, { savedId: r.ok ? r.value.entry.id : "", out: { ...o, copy: true }, place, prov: [...S.prov], bulk: S.bulk, msg: w("band.copied") });
+  setDraft(form, { savedId: r.ok ? r.value.entry.id : "", out: { sid: o.sid, at: o.at, mark: o.mark, copy: true }, place, prov: [...S.prov], bulk: S.bulk, msg: w("band.copied") });
 }
 
 // ---- the bar above (js/item-bar.js)
@@ -1206,6 +1255,16 @@ function refreshCard(id, focusSel = "", { select = false } = {}) {
       if (n.tagName === "INPUT" && n.type === "text" && !DEFAULT_LABEL.test(n.value)) n.setSelectionRange(select ? 0 : n.value.length, n.value.length);
     }
   }
+}
+/** fn draws cards again: the text box with the focus keeps it, and its caret. */
+function withCaret(fn) {
+  const a = document.activeElement, card = typingIn(a) ? a.closest(".sve-item") : null;
+  const at = card ? [...card.querySelectorAll("input, textarea")].indexOf(a) : -1, sel = card && [a.selectionStart, a.selectionEnd];
+  fn();
+  const now = card && !card.isConnected ? document.getElementById(card.id) : null, again = now && now.querySelectorAll("input, textarea")[at];
+  if (!again) return;
+  again.focus({ preventScroll: true });
+  try { again.setSelectionRange(sel[0], sel[1]); } catch { /* not a box with a caret */ }
 }
 function focusCard(id, sel = "") {
   const card = cardOf(id);
@@ -2836,7 +2895,7 @@ async function openLive(raw) {
     const f = normalize(form).form, mark = markOf(f), was = findKept(sid), row = rowWhere(r => r.state === "live" && r.sid === sid);
     const same = readLib().surveys.find(e => (row && row.fid ? e.id === row.fid : markOf(e.form) === mark));    // the saved survey it was made from
     if (was) Object.assign(S, { days: was.days, optTitle: was.title, optLang: was.lang, optLangSet: true });
-    setDraft(f, { savedId: same ? same.id : "", out: { sid, at: mine.created_at, mark, copy: false }, place: null });
+    setDraft(f, { savedId: same ? same.id : "", out: { sid, at: mine.created_at, mark, copy: false, form: tidy(form) || form }, place: null });
     freshHistory();
     checkLive();
   });
@@ -3112,7 +3171,7 @@ function isOut(sid, form) {
     handedOut(d, sid, e ? { from: "f:" + e.id } : { place: place || { subject: "", topic: "", at: Date.now() } });
   });
   forgetLib();
-  Object.assign(S, { out: { sid, at: Date.now(), mark: markOf(form), copy: false }, base: S.savedId ? JSON.stringify(S.form) : S.base });
+  Object.assign(S, { out: { sid, at: Date.now(), mark: markOf(form), copy: false, form }, base: S.savedId ? JSON.stringify(S.form) : S.base });
   persist();
 }
 
@@ -3328,16 +3387,7 @@ function moveByKey(d) {
   if (!id) { noItem(); return; }
   const i = idx(id), j = i + d;
   if (j < 0 || j >= S.form.items.length) return;
-  const card = cardOf(id), a = document.activeElement;
-  const box = a && card && card.contains(a) && typingIn(a) ? a : null;
-  const at = box ? [...card.querySelectorAll("input, textarea")].indexOf(box) : -1;
-  const sel = box ? [box.selectionStart, box.selectionEnd] : null;
-  moveItem(id, d);
-  const again = at >= 0 ? cardOf(id).querySelectorAll("input, textarea")[at] : null;
-  if (again) {
-    again.focus({ preventScroll: true });
-    try { again.setSelectionRange(sel[0], sel[1]); } catch { /* not a box with a caret */ }
-  }
+  withCaret(() => moveItem(id, d));
   cardOf(id).scrollIntoView({ block: "nearest", behavior: motion() });
 }
 

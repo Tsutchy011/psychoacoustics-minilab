@@ -130,7 +130,7 @@ Success: `{"ok":true,…}`. Failure: `{"ok":false,"error":"<code>"}`. Times are 
 | `POST /v1/sessions/{sid}/delete` | teacher | `{key, what: "results" \| "session"}` | `{deleted}` (results removed) |
 | `POST /v1/sessions/{sid}/publish` | teacher (surveys) | `{key, pub?, opened?}` | `{pub_at, opened}` |
 | `GET /v1/sessions/{sid}/view?since=` | student (surveys) | – | `{same: true, pub_at, open, opened}` or `{pub_at, open, opened, pub}` |
-| `POST /v1/sessions/{sid}/form` | teacher (surveys) | `{key, form}` | `{form}`: the same questions with corrected wording only (else 400 `bad_form`, `why: "shape"`, `at`: the item) |
+| `POST /v1/sessions/{sid}/form` | teacher (surveys) | `{key, form, was?}` | `{now, form}`: the same questions with corrected wording only (else 400 `bad_form`, `why: "shape"`, `at`: the item) |
 | `POST /v1/sessions/{sid}/summarize` | teacher (surveys) | `{key, qid, task: "summary" \| "groups", texts:[…], lang?}` | `{summary}` or `{groups:[{name, items}]}`, with `model`, `count`, `left` |
 | `POST /v1/sessions/{sid}/rekey` | teacher | `{key, next}` | `{}`: `next` is the teacher's key from now on, `key` stops working |
 | `POST /v1/box/create` | teacher code | `{id, key, by, parts, old?}` | 201 `{rev: 1, size, born, now}` |
@@ -208,6 +208,9 @@ AES-GCM 256, which is never sent. What the parts hold and how two devices are br
   in a quiz that takes one answer); a part that arrives after them changes nothing (`same: true`). A part never gets
   the `key` of a quiz.
 - `results` adds `opened` and `pub_at`, and `form` (with quiz answers) when `since` is 0.
+- `form`: `was` is the form that was corrected, as the page knew it. When another page of the teacher has corrected it since
+  then, nothing is stored, and 409 `changed` carries `{now, form}` as it is now; the page puts both together and sends that
+  (`survey/edit.js`). Without `was`, the last one to send wins, as with the pages before version 0.7.
 - `publish`: the class results students may see, made on the teacher's page by `studentView` in
   `js/survey/aggregate.js` (at most 48,000 characters as JSON; a new one at most every 2 seconds, else 429 `too_fast`).
   `opened`: the questions and the waiting sections the teacher opened (`{<id>: 1}`), and `keys: 1` for quiz answers.
@@ -219,5 +222,5 @@ AES-GCM 256, which is never sent. What the parts hold and how two devices are br
   Models are tried in order: `AI_MODEL` (if set), `@cf/mistralai/mistral-small-3.1-24b-instruct`, `@cf/openai/gpt-oss-20b`,
   `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `@cf/meta/llama-3.1-8b-instruct-fast` (a model the account cannot use,
   or a retired one, is skipped). Workers AI retires models from time to time; check the catalog if summaries stop.
-- Body limits (bytes): `create` 80,000, `form` 80,000, `submit` 32,000, `publish` 160,000, `summarize` 64,000, others 2,048
+- Body limits (bytes): `create` 80,000, `form` 160,000, `submit` 32,000, `publish` 160,000, `summarize` 64,000, others 2,048
   (teacher codes: `create` and `write` 3,060,000).

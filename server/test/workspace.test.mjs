@@ -258,6 +258,11 @@ test("the survey in the editor: only there, changed since it was saved or handed
   set({ form: words, savedId: two.id, base, at: NOW, out });
   rows = rowsOf(read());
   assert.deepEqual([by(rows, "s:sv22222").pending, by(rows, "s:sv22222").keys.includes("f:" + two.id), rows.filter(r => r.fid === two.id).length], [true, true, 1]);
+  // The words were corrected on another device, and the copy here knows it; what is in the editor is from before, untouched
+  set({ form: two.form, savedId: two.id, base, at: NOW, out: { ...out, form: words } });
+  assert.equal(by(rowsOf(read()), "s:sv22222").pending, true, "corrected here: other words than those it started from");
+  set({ form: words, savedId: two.id, base: JSON.stringify(words), at: NOW, out: { ...out, form: words } });
+  assert.ok(!by(rowsOf(read()), "s:sv22222").pending, "nothing was corrected here");
   set({ form: form("第12回 ふりかえり", 9), savedId: two.id, base, at: NOW, out });
   rows = rowsOf(read());
   assert.deepEqual([by(rows, "s:sv22222").pending, by(rows, "f:" + two.id).state, by(rows, "f:" + two.id).questions], [false, "draft", 9]);

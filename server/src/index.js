@@ -36,7 +36,7 @@ export const VERSION = "0.7.0";
 
 const BODY_LIMIT = {                                    // bytes (UTF-8: Japanese takes 3 bytes a character); the others: readBody
   create: 80_000,                                       // a survey's questions (≤ 64,000 bytes as JSON) and settings
-  form: 80_000,                                         // the same questions with their wording corrected
+  form: 160_000,                                        // the same questions with their wording corrected, and as they were
   submit: LIMITS.submitBytes,                           // a survey's answers (≤ 8,000 characters)
   publish: 160_000,                                     // class results for students (≤ 48,000 characters)
   summarize: 64_000,                                    // free-text answers for the AI summary (≤ 12,000 characters)
@@ -357,7 +357,7 @@ async function loadSurvey(env, sid) {
   if (!row) fail(404, "not_found");
   let form;
   try { form = JSON.parse(row.form); } catch { fail(500, "internal"); }
-  return { form, pub_at: row.pub_at, opened: readOpened(row.opened) };
+  return { form, text: row.form, pub_at: row.pub_at, opened: readOpened(row.opened) };
 }
 /** What the teacher opened: { <question or section id>: 1, keys: 1 }. */
 function readOpened(text) {
@@ -509,7 +509,9 @@ async function rekey(sid, body, env) {
 // ---------------------------------------------------------------- surveys: wording corrected after handing out
 
 /** The same questions with corrected wording (typos and the like). Anything else that changed is refused, so that the
- *  answers already sent keep their meaning. Students' pages get the new words the next time they load the survey. */
+ *  answers already sent keep their meaning. Students' pages get the new words the next time they load the survey.
+ *  was: the questions that were corrected, as the page knew them. When another device of the teacher has corrected them since
+ *  then, nothing is stored, and the reply has them as they are now: the page puts both together (survey/edit.js). */
 async function fixWording(sid, body, env) {
   const now = Date.now();
   const s = await loadOwned(env, sid, body, now);
@@ -521,12 +523,13 @@ async function fixWording(sid, body, env) {
     throw e;
   }
   // The stored form, cleaned the way the new one is (a form kept by an older version may lack newer defaults).
-  let old = sv.form;
-  try { old = cleanForm(sv.form); } catch { /* compare with it as kept */ }
+  const clean = f => { try { return cleanForm(f); } catch { return f; } }, old = clean(sv.form);
+  if (body.was !== undefined && JSON.stringify(clean(body.was)) !== JSON.stringify(old)) fail(409, "changed", { now, form: sv.form });
   const at = shapeChange(old, form);
   if (at) fail(400, "bad_form", { why: "shape", at });
-  await env.DB.prepare("UPDATE surveys SET form = ? WHERE sid = ?").bind(JSON.stringify(form), sid).run();
-  return ok({ form });
+  const r = await env.DB.prepare("UPDATE surveys SET form = ? WHERE sid = ? AND form = ?").bind(JSON.stringify(form), sid, sv.text).run();
+  if (r.meta.changes !== 1) fail(409, "changed", { now, form: (await loadSurvey(env, sid)).form });       // another device was faster
+  return ok({ now, form });
 }
 
 // ---------------------------------------------------------------- surveys: what students see
