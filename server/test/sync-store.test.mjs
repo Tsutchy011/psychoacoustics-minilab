@@ -372,6 +372,40 @@ test("surveys without a subject have a place of their own, which is no subject f
   assert.deepEqual([readLibrary(phone).lib.subjects.map(s => s.id), page(phone)], [[UNFILED], page(st)]);
 });
 
+test("what is still stored here of a handout that comes back to the list: never lost, and never older than what the list says", () => {
+  const { st } = teacherBrowser(), sid = "sv22222", note = s => JSON.parse(s.getItem(NOTE_KEY + sid) || "null")?.note, cats = s => JSON.parse(s.getItem(PANEL_KEY + sid)).q;
+  prepare(st, { now: NOW });
+  const items = itemsOf(st), base = baseOf({ items, gone: {} }), qid = Object.keys(items).find(k => k.startsWith(`c:${sid}/`)).split("/")[1];
+  // The list is lost, and the code as well (no base): the note that nobody else has comes with it
+  const lostList = memoryStorage();
+  for (const [k, v] of Object.entries(all(st))) if (k !== LIST_KEY && k !== TWICE_KEY) lostList.setItem(k, v);
+  lostList.setItem(NOTE_KEY + sid, JSON.stringify({ note: "後ろの席は聞こえにくい" }));
+  const other = { ...json(items), ["n:" + sid]: { note: "静かな部屋で実施" } };
+  assert.equal(receive(lostList, other).r.ok, true);
+  assert.equal(note(lostList), "静かな部屋で実施\n後ろの席は聞こえにくい");
+  // Nothing about it from the others: just as well
+  const alone = memoryStorage();
+  alone.setItem(NOTE_KEY + sid, JSON.stringify({ note: "後ろの席は聞こえにくい" }));
+  const bare = tidy(Object.fromEntries(Object.entries(json(items)).filter(([k]) => !("cefyn".includes(k[0]) && k.includes(sid)))));
+  assert.equal(receive(alone, bare).r.ok, true);
+  assert.equal(note(alone), "後ろの席は聞こえにくい");
+  // It was over here for some days, and got more time on another device, where the note and the categories were changed or taken away
+  const late = NOW + 40 * DAY, longer = { ...json(items), ["h:" + sid]: { ...items["h:" + sid], expires_at: late + 20 * DAY }, ["n:" + sid]: { note: "後期も同じ部屋" }, [`c:${sid}/${qid}`]: [{ id: "new111", name: "音の高さ", kw: "" }] };
+  const less = tidy(Object.fromEntries(Object.entries(longer).filter(([k]) => !("cefyn".includes(k[0]) && k.includes(sid)))));
+  const copy = () => { const s = memoryStorage(); for (const [k, v] of Object.entries(all(st))) s.setItem(k, v); return s; };
+  const one = copy(), two = copy(), three = copy(), man = cats(st)[qid].man;
+  assert.ok(Object.keys(man).length, "answers sorted by hand here");
+  assert.equal(receive(one, longer, { base, now: late }).r.ok, true);
+  assert.deepEqual([note(one), cats(one)[qid].cats, cats(one)[qid].man], ["後期も同じ部屋", [{ id: "new111", name: "音の高さ", kw: "" }], man]);
+  assert.equal(receive(two, less, { base, now: late }).r.ok, true);
+  assert.deepEqual([two.getItem(NOTE_KEY + sid), itemsOf(two, late)[`c:${sid}/${qid}`], cats(two)[qid].man], [null, undefined, man]);
+  // The clock was wrong here meanwhile: the base has heard of the new note, the store has not. Neither of them is lost
+  const heard = { ...json(items), ["n:" + sid]: { note: "後期も同じ部屋" } };
+  for (const k of [LIST_KEY, TWICE_KEY]) three.setItem(k, JSON.stringify(JSON.parse(three.getItem(k)).filter(s => s.sid !== sid)));
+  assert.equal(receive(three, heard, { base: baseOf({ items: heard, gone: {} }) }).r.ok, true);
+  assert.equal(note(three), "後期も同じ部屋\n" + items["n:" + sid].note);
+});
+
 test("a device whose clock is weeks ahead: it lists less, but takes nothing away", () => {
   const { st } = teacherBrowser(), late = NOW + 40 * DAY;
   prepare(st, { now: NOW });

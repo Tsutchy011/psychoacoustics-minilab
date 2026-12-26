@@ -309,8 +309,8 @@ export function rowsOf({ ws, lib, sessions = [], kept = [], draft = null }) {
       at: Number(slot.at) || 0, questions: count(slot.form), ...(fixStep || {}) }, { subject: t ? t.subject : subjects.has(p.subject) ? p.subject : only, topic: t ? t.id : "", at: Number(p.at) || 0, loose: false });
   }
 
-  // 5. chosen, not handed out yet
-  for (const p of ws.plans) {
+  // 5. chosen, not handed out yet. (By their dates, not as they are stored: a second version has the date of the first)
+  for (const p of [...ws.plans].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) {
     put({ key: "p:" + p.id, kind: p.kind, exp: p.exp, state: "draft", title: p.kind === PACK ? p.title : "", cls: p.kind === PACK ? "" : p.title, plan: p.id, at: p.at, ...(p.dev ? { dev: p.dev } : {}),
       steps: stepsIn(p).map(s => ({ exp: str(s.exp), title: str(s.title) || named(formNow({ lib, draft: slot }, s.fid) || s.form) })) }, spotOf("p:" + p.id));
   }

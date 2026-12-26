@@ -312,6 +312,14 @@ test("a plan: in its week before it is handed out, and the handout in its place"
   assert.equal(readWs(st).place["s:exp7777"].topic, t.id);
 });
 
+test("plans of the same date stand in the same order, whichever of them was stored first", () => {
+  const { st, a, read } = used();
+  change(d => { for (const title of ["一", "二", "三"]) putPlan(d.ws, { kind: "pack", exp: "pack", title, set: { steps: [] }, place: { subject: a.id, topic: "" } }, NOW); }, st);
+  const order = () => { const d = read(), rows = rowsOf(d); return JSON.stringify(names(arrange({ ...d, rows }))); }, was = order();
+  change(d => { d.ws.plans.reverse(); }, st);
+  assert.equal(order(), was);
+});
+
 test("a copy is a draft of its own in the same week; deleting is undone byte for byte; what is live is not deleted here", () => {
   const { st, a, two, sessions, read } = used();
   let t;

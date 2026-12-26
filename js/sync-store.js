@@ -153,10 +153,16 @@ export function collect(storage, { base = null, now = Date.now() } = {}) {
   }
   for (const e of kept) items["k:" + e.sid] = e;
 
-  // A handout that is neither over nor taken off the list was lost here
+  // A handout that is neither over nor taken off the list was lost here. (Or the clock was wrong for a while: what is stored
+  // about it may be older than what the base says, so it does not count as changed here. Of two versions, both stay)
   const forms = formsOf(kept), sids = new Set(sessions.map(s => s.sid));
-  for (const [k, hash] of Object.entries(had)) if (k[0] === "h" && !(k in items) && endOf(hash) > now && !ended.has(idOf(k))) { lost.add(k); sids.add(idOf(k)); }
-  // The results pages of what is handed out now
+  for (const [k, hash] of Object.entries(had)) if (k[0] === "h" && !(k in items) && endOf(hash) > now && !ended.has(idOf(k))) {
+    for (const x of [k, idOf(k), "n:" + idOf(k)]) lost.add(x);
+    sids.add(idOf(k));
+  }
+  // The results pages of what is handed out now. (And of what the server may know, though it is not in the list here, nor was
+  // it after the last sync: what was written about it here is not lost)
+  for (const key of keysOf(storage)) for (const of of [PANEL_KEY, NOTE_KEY]) if (key.startsWith(of) && !("h:" + key.slice(of.length) in had)) sids.add(key.slice(of.length));
   for (const sid of sids) {
     const state = read(storage, PANEL_KEY + sid), note = read(storage, NOTE_KEY + sid);
     if (isObj(state) && isObj(state.q)) Object.assign(items, resultItems(sid, state, forms.get(sid), had));
@@ -271,10 +277,11 @@ function settleResults(sc, items, have, { moved, differ, ids }) {
   const live = new Set(ids("h")), forms = formsOf(ids("k").map(sid => items["k:" + sid]));
   for (const k of Object.keys(have)) if (k[0] === "h" && !live.has(idOf(k))) { sc.removeItem(PANEL_KEY + idOf(k)); sc.removeItem(NOTE_KEY + idOf(k)); }
   for (const sid of live) {
-    const n = items["n:" + sid];
-    if (JSON.stringify(n) !== JSON.stringify(have["n:" + sid])) if (n) sc.setItem(NOTE_KEY + sid, JSON.stringify(n)); else sc.removeItem(NOTE_KEY + sid);
+    // Back in the list, after it was over here for a while: what is stored of it is from before
+    const back = !("h:" + sid in have), n = items["n:" + sid];
+    if (back || JSON.stringify(n) !== JSON.stringify(have["n:" + sid])) if (n) sc.setItem(NOTE_KEY + sid, JSON.stringify(n)); else sc.removeItem(NOTE_KEY + sid);
     const mine = k => "cefy".includes(k[0]) && idOf(k).split("/")[0] === sid;
-    if (!differ(mine) && !Object.keys(moved).some(mine)) continue;
+    if (!differ(mine) && !Object.keys(moved).some(mine) && !(back && sc.getItem(PANEL_KEY + sid) != null)) continue;
 
     const old = read(sc, PANEL_KEY + sid), state = isObj(old) && isObj(old.q) ? old : { v: 1, q: {} }, y = items["y:" + sid] || {};
     const asked = new Set([...Object.keys(state.q), ...Object.keys(items).filter(k => k.startsWith(`c:${sid}/`)).map(k => k.split("/")[1])]);

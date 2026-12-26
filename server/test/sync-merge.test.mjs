@@ -254,6 +254,15 @@ test("of two weeks with the same number or name, one; it has the longer name", (
   assert.ok(!("o:mac22" in items));
 });
 
+test("a handout that was given more time here stays, though it had run out for the others and left their list", () => {
+  const L = list(), end = NOW - DAY, had = with_(L, { "h:abc2345": handout("key-1", { expires_at: end }), "n:abc2345": { note: "x" } });
+  const longer = with_(had, { "h:abc2345": handout("key-1", { expires_at: NOW + 30 * DAY }) }), there = tidy(with_(L, {}, "h:abc2345"));
+  assert.equal(round(had, longer, there).items["h:abc2345"].expires_at, NOW + 30 * DAY);
+  assert.deepEqual(round(had, longer, there).items["n:abc2345"], { note: "x" });
+  assert.ok(!("h:abc2345" in round(had, had, there).items), "without more time it goes here as well");
+  assert.ok(!("h:abc2345" in round(had, longer, there, { gone: { "h:abc2345": [hashOf("h:abc2345", had["h:abc2345"]).split(".")[0], Math.floor(NOW / DAY)] } }).items), "deleted there on purpose: deleted");
+});
+
 test("deleted there, and the same made there again: what belonged to the deleted one here does not go to the new one", () => {
   const L = list();
   const { items, moved } = round(L, list(), tidy(with_(L, { "s:copy22": { ...L["s:one222"], saved_at: NOW }, "p:f:copy22": spot("subj22", "", NOW, { own: 1 }) }, "s:one222")));

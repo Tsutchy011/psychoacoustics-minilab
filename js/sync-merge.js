@@ -321,7 +321,9 @@ export function merge({ base, mine, theirs, lost = new Set(), named = s => s, de
     } else if (l !== undefined) {
       const hl = hash(k, l);
       if (!came(k) && hl === b) { out[k] = latest(k, l, { [DATE[k[0]]]: dateOf(had.items[k]) }, true); return; }
-      const theyDeleted = came(k) && !silent(k, onServer) && (b !== undefined ? versionOf(hl) === versionOf(b) : !!marks[k] && !had.gone[k] && marks[k][0] === versionOf(hl));
+      // (A handout that was over, as far as they knew, is not there any more, without a mark. Here it was given more time)
+      const ranOut = k[0] === "h" && b !== undefined && !marks[k] && endOf(b) <= over && endOf(hl) > over;
+      const theyDeleted = came(k) && !ranOut && !silent(k, onServer) && (b !== undefined ? versionOf(hl) === versionOf(b) : !!marks[k] && !had.gone[k] && marks[k][0] === versionOf(hl));
       if (!theyDeleted) out[k] = l;
     } else if (r !== undefined) {
       const weDeleted = b !== undefined && !silent(k, here) && !(k[0] === "h" && endOf(b) <= clock) && versionOf(hash(k, r)) === versionOf(b);
