@@ -111,7 +111,8 @@ test("a code on one computer, the same list on the phone, changes in both direct
 });
 
 test("what the server gets: neither the code, nor the key of the encryption, nor a word that can be read, nor anything of the students", async () => {
-  const mac = device("Mac", teacherBrowser().st), phone = device("iPhone", teacherBrowser().st);
+  // (names long enough not to turn up by chance in what is encrypted: three letters do so in one run of 35)
+  const mac = device("MacBook", teacherBrowser().st), phone = device("iPhone", teacherBrowser().st);
   const c = await mac.sync.issue();
   await phone.sync.look(c);
   await phone.sync.link(c);
@@ -124,7 +125,7 @@ test("what the server gets: neither the code, nor the key of the encryption, nor
   const p = await placeOf(c), sent = seen.map(x => x.path + "\n" + x.body).join("\n");
   assert.ok(seen.length >= 5);
   for (const no of [c, showCode(c), c.toUpperCase(), Buffer.from(c).toString("base64").replace(/=+$/, ""), Buffer.from(c).toString("hex"), secret.toString("base64").slice(0, 40), secret.toString("base64url").slice(0, 40), secret.toString("hex")]) assert.ok(!sent.includes(no));
-  for (const no of [SECRET, "聴覚心理学", "ふりかえり", "KEY-OF-", "sv22222", "Mac", "iPhone"]) assert.ok(!sent.includes(no), no);
+  for (const no of [SECRET, "聴覚心理学", "ふりかえり", "KEY-OF-", "sv22222", "MacBook", "iPhone"]) assert.ok(!sent.includes(no), no);
   // Every request has these fields and no others; and what is in the parts holds nothing of the students
   let opened = 0;
   for (const { path, body } of seen) {
