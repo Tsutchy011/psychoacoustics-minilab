@@ -121,6 +121,28 @@ test("as a teacher would write it: 「上がったのは1、2、4番 …。ほ�
   expect([await rates(page), await green(page)]).toEqual([RATE, 12]);
 });
 
+test("what the notes say themselves stays when the AI says it otherwise; its answer is offered below", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL), other = { up: "dn", dn: "up" };
+  // A small AI may count wrong in a list: the third and the eighth trial are the other way round here, and some have no level
+  const items = RIGHT.map((o, i) => ({ id: "g1.r" + (i + 1), stimulus: i % 4 ? `音程のずれが${STEP[(i + 1) % 12]}` : "", answer: [i === 2 || i === 7 ? other[o] : o], fresh: [] })).filter(i => i.stimulus || i.answer.length);
+  await page.route("**/v1/sessions/*/stimuli", route => route.fulfill({ status: 200, json: { items, unknown: [], model: "x", left: 9 } }));
+  await openResults(page, sv);
+  await byId(page, "tab-figs").click();
+  await byId(page, "fig-tell").click();
+  await byId(page, "tell-memo").fill(LIST);
+  await expect(byId(page, "tell-text-g1.r4")).toHaveValue("小");
+  await byId(page, "tell-ai").click();
+  await expect.poll(() => plainText(byId(page, "tell-status"))).toContain("すでに説明や正解がある1問は、そのままにしました。案は、その設問の下にあります。");
+  for (let i = 1; i <= 12; i++) {
+    expect(await pressed(page, i)).toEqual([WAY[i - 1] === "上" ? "上がった" : "下がった"]);
+    await expect(byId(page, `tell-text-g1.r${i}`)).toHaveValue(STEP[i - 1]);
+  }
+  await expect(page.locator(".sv-tell-offer")).toHaveCount(2);
+  await reads(byId(page, "tell-row-g1.r3").locator(".sv-tell-offer .ugc"), "正解の案：上がった");
+  await byId(page, "tell-use-g1.r3").click();
+  expect(await pressed(page, 3)).toEqual(["上がった"]);
+});
+
 test("nothing is shown by itself: hidden at a press, and after a reload it stays as it was", async ({ page, baseURL }) => {
   const sv = await handOut(page, baseURL);
   await openResults(page, sv);

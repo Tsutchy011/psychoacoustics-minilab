@@ -65,21 +65,28 @@ export function openPlayed(src, { kept, only = "", stay = false, applied = () =>
 
   // ---------------------------------------------------------------- proposals
 
+  /** The levels of a condition (大, 中, 大 …), which the notes give for every row of this grid. */
+  function isLevel(x) {
+    const of = all.filter(y => y.row && y.qid === x.qid).map(y => rows.get(y.id)), words = new Set(of.map(r => flat(r.text))).size;
+    return !!x.row && of.every(r => r.text && r.byText === "draft") && words > 1 && words <= of.length / 2;
+  }
   /** Put proposals into the rows that have no words of the teacher; → the questions that got one, and those that kept theirs
-   *  (offers: with the proposal under them). */
-  function take(items, by, { offers = true } = {}) {
+   *  (offers: with the proposal under them). What an AI says does not replace a right answer that the notes give by the number
+   *  or the place in a list, as an AI may count wrong; levels: nor the levels of a condition, which are not even offered. */
+  function take(items, by, { offers = true, levels = false } = {}) {
     const got = [], stay = [];
     for (const i of items) {
       const x = at.get(i.id), r = x && rows.get(i.id);
       if (!r || (by === "draft" && r.byText === "ai")) continue;
       const free = (value, how) => ["draft", "ai", "typed"].includes(how) || (!how && (!value || (!!only && offers))), offer = { by, fresh: i.fresh || [] };
       let filled = false;
-      if (i.stimulus) {
+      if (i.stimulus && !(levels && isLevel(x))) {
         if (free(r.text, r.byText)) { Object.assign(r, { text: i.stimulus, byText: by, fresh: i.fresh || [] }); filled = true; } else if (offers && flat(i.stimulus) !== flat(r.text)) offer.text = i.stimulus;
       }
       const answer = i.answer && i.answer.length ? i.answer : i.stimulus ? answerSaid(x, i.stimulus) : [];
       if (answer.length && x.opts.length && !x.known.length) {
-        if (free(r.answer.length, r.byAnswer)) { Object.assign(r, { answer, byAnswer: by }); filled = true; } else if (offers && !same(answer, r.answer)) offer.answer = answer;
+        const noted = by === "ai" && r.byAnswer === "draft" && r.answer.length > 0;
+        if (!noted && free(r.answer.length, r.byAnswer)) { Object.assign(r, { answer, byAnswer: by }); filled = true; } else if (offers && !same(answer, r.answer)) offer.answer = answer;
       }
       r.offer = offer.text || offer.answer ? offer : null;
       if (r.offer) stay.push(x); else if (filled) got.push(x);
@@ -158,7 +165,7 @@ export function openPlayed(src, { kept, only = "", stay = false, applied = () =>
     try {
       const r = await ai.ask(text);
       if (mine !== turn) return;                            // やめる was pressed meanwhile
-      const found = take(r.items, "ai");                    // what the AI leaves out keeps the proposal from its number
+      const found = take(r.items, "ai", { levels: true });  // what the AI leaves out keeps the proposal from its number
       tell("ai", { ...found, unknown: r.unknown });
       busy = false;
       draw();
