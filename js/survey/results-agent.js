@@ -1,4 +1,4 @@
-// For AI agents on the page with the results of a survey (share.html), besides the buttons of 音の説明をAIでまとめて入れる:
+// For AI agents on the page with the results of a survey (share.html), besides the buttons of 音の説明と正解をまとめて入れる:
 //   window.psychoacousticsSurvey, and the same calls as WebMCP tools (js/agent-calls.js)
 //     getQuestions() → the questions, with どんな音だったか and the right answers as the figures of this page show them now
 //     setStimuli(stimuli, { make, replace }) → into the figures, all at once; the page offers 元に戻す
@@ -21,7 +21,7 @@ const calls = {
     return {
       page: "results", guide: GUIDE,
       methods: {
-        getQuestions: "getQuestions() → the questions of this survey (q: \"Q4\"), their choices and rows, what was played (stimulus) and the right answer as the figures show them now",
+        getQuestions: "getQuestions() → the questions of this survey (q: \"Q4\"), their choices (of a grid its columns) and rows, what was played (stimulus) and the right answer, also of each row, as this page has them now",
         setStimuli: "setStimuli([{ q: \"Q4\", row: \"\", stimulus: \"rain\", answer: \"Rain\" }], { make: true, replace: false }) → what was played, and the right answers, into the figures. make: a new figure for questions that have none; replace: over what the teacher has written before",
       },
       rules: [
@@ -39,11 +39,11 @@ const calls = {
     return {
       ok: true, title: now.title(),
       questions: all.filter(x => !x.row).map(x => {
-        const rows = all.filter(r => r.qid === x.qid && r !== x), right = (x.known.length ? x.known : notes.get(x.id).right).map(id => label(x, id)).filter(Boolean);
+        const rows = all.filter(r => r.qid === x.qid && r !== x), rightOf = y => { const l = (y.known.length ? y.known : notes.get(y.id).right).map(id => label(y, id)).filter(Boolean); return y.many ? l : l[0] || ""; };
         return {
           q: nameOf(x), id: x.id, section: x.sec.title, heading: x.head, title: x.title, type: typeOf.get(x.id),
-          ...(x.opts.length ? { options: x.opts.map(o => o.label), answer: x.many ? right : right[0] || "" } : {}),
-          ...(rows.length ? { rows: rows.map(r => ({ row: r.row, ...(r.names.length ? { inResults: r.names[0] } : {}), stimulus: notes.get(r.id).text })) } : {}),
+          ...(x.opts.length ? { options: x.opts.map(o => o.label), answer: rightOf(x) } : {}),
+          ...(rows.length ? { columns: rows[0].opts.map(o => o.label), rows: rows.map(r => ({ row: r.row, ...(r.names.length ? { inResults: r.names[0] } : {}), stimulus: notes.get(r.id).text, answer: rightOf(r) })) } : {}),
           stimulus: notes.get(x.id).text, inFigure: now.drawn(x.id),
         };
       }),
@@ -100,9 +100,9 @@ const TOOLS = [
             type: "object",
             properties: {
               q: { type: "string", description: "The question as get_questions names it, such as Q4." },
-              row: { type: "string", description: "For a grid whose rows had sounds of their own: the row." },
+              row: { type: "string", description: "For a grid whose rows had sounds or right answers of their own: the row." },
               stimulus: { type: "string", description: "What was played, for students: one or two short lines (300 characters at most)." },
-              answer: { type: "string", description: "The right answer in the words of the choices, if the teacher's notes tell it." },
+              answer: { type: "string", description: "The right answer in the words of the choices (for a row of a grid: of its columns), if the teacher's notes tell it. With those of its rows, the figure of a grid shows how many were right." },
             },
             required: ["q"],
           },

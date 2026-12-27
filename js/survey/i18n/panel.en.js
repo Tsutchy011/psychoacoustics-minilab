@@ -68,6 +68,11 @@ export default {
   "closed": "Hidden from students",
   "otherHead": ({ n }) => `"Other" answers (${n})`,
 
+  "rate.show": "Show how many were right",
+  "rate.hide": "Hide how many were right",
+  "right.show": "Show the right answers",
+  "right.hide": "Hide the right answers",
+
   "quiz.head": "Quiz scores",
   "quiz.dist": "Score distribution",
   "quiz.on": "● Answers and scores shown",

@@ -4,14 +4,15 @@
 // and, where they are numbered like the questions, without one. What comes back is only a proposal: it is checked here against
 // the questions and the notes, and the teacher sees it in a table before anything changes (js/survey/stimulus-card.js).
 // No answers of students are in anything here.
-//   targetsOf(form) → what can have a note: every question, and every row of a grid
+//   targetsOf(form) → what can have a note, and a right answer: every question, and every row of a grid
 //   aiMessages(form, memo, lang), REPLY → the request to the model of this server, and the form of its reply
 //   askText(form, memo, lang) → the same request, to be copied into another AI; isAsk(text): is it this one?
 //   readReply(form, value, { memo, strict }) → { items: [{ id, stimulus, answer: [option id, …], fresh: [word, …] }], unknown } or null
-//   draftFrom(form, memo) → items of the same shape, from the numbers in the notes
+//   draftFrom(form, memo, about) → items of the same shape, from the numbers in the notes; about: the only question they speak of
 // No DOM code: the Worker, the trial server, the page and the tests use it.
 
 import { cleanBlock, cleanStimulus, namedPages, normAnswer, questions } from "./form.js";
+import { choiceSaid } from "./rights.js";
 
 export const MEMO_MAX = 4000;                               // characters of the notes in one request
 
@@ -26,7 +27,8 @@ export const cleanMemo = v => cleanBlock(typeof v === "string" ? v : "", MEMO_MA
  * Everything that can have a note, in the order of the questionnaire:
  *   { id: "q1" | "q6.r1", qid, no (of the question), title, row (its label; "" for the question), names (what the row is also
  *     called in the results), said (its note in the questionnaire), opts, many, known, sec: { id, title, own }, head }
- *   opts: the choices of which one (many: several) can be right; known: the right ones, where a quiz has them already;
+ *   opts: the choices of which one (many: several) can be right, of a row those of its grid; known: the right ones, where a
+ *   quiz has them already;
  *   sec: its page; own: it has a name of its own (else title is that of the survey);
  *   head: the heading (a text item) that it stands under
  */
@@ -40,9 +42,10 @@ export function targetsOf(form) {
       if (!nos.has(q.id)) continue;
       const pick = ["radio", "dropdown", "checkbox"].includes(q.type), at = { qid: q.id, no: nos.get(q.id), title: clean(q.title), sec, head };
       out.push({ ...at, id: q.id, row: "", names: [], said: q.stimulus || "", opts: pick ? q.options : [], many: q.type === "checkbox", known: pick && quiz && q.key && q.key.answer != null ? [].concat(q.key.answer) : [] });
+      const keys = quiz && q.key && isObj(q.key.answer) ? q.key.answer : {};
       for (const r of q.rows || []) {
         const other = clean(((q.resRows || []).find(x => x.id === r.id) || {}).label);
-        out.push({ ...at, id: `${q.id}.${r.id}`, row: clean(r.label), names: other && other !== clean(r.label) ? [other] : [], said: r.stimulus || "", opts: [], many: false, known: [] });
+        out.push({ ...at, id: `${q.id}.${r.id}`, row: clean(r.label), names: other && other !== clean(r.label) ? [other] : [], said: r.stimulus || "", opts: q.cols || [], many: q.type === "checkgrid", known: keys[r.id] != null ? [].concat(keys[r.id]) : [] });
       }
     }
   }
@@ -61,7 +64,7 @@ const W = {
       "メモに書かれていることだけを使ってください。書かれていないことは付け加えないでください。",
       "stimulus：その設問で流した音の説明です。学生向けに短く、日本語で書いてください（長くても80字）。設問の番号は入れないでください。例：「雨の音」「電話のベル（左耳だけ）」",
       "いくつかの設問に共通する説明は、周波数などの条件も省かずに、あてはまる設問すべての stimulus に入れてください。例：メモに「1番と2番は女性の声」「2番は逆再生」とあれば、2番は「女性の声（逆再生）」です。",
-      "answer：その設問の正解です。メモから分かる場合だけ、選択肢の言葉を、訳さずにそのまま書いてください。分からない場合や、選択肢がない設問では \"\" にしてください。",
+      "answer：その設問（行のある設問では、その行）の正解です。メモから分かる場合だけ、選択肢の言葉を、訳さずにそのまま書いてください。分からない場合や、選択肢がない設問では \"\" にしてください。",
       "q：設問の番号（\"Q1\" など）です。行のある設問で、行ごとに音が違う場合は、row に行の名前を書き、1行ずつ分けてください。それ以外では row を \"\" にしてください。",
       "メモの「3番」は、Q3 ではなく、名前に「3番」とある設問や行のことです（名前に番号がない場合は、順番で考えてください）。",
       "メモに出てこない設問は、入れないでください。設問の文や選択肢から推測して埋めないでください。",
@@ -80,7 +83,7 @@ const W = {
       "Use only what the notes say. Do not add anything that is not in them.",
       "stimulus: what was played in that question, for students, short and in English (120 characters at most), without the number of the question. Examples: \"rain\", \"a telephone ringing (left ear only)\"",
       "What the notes say about several questions together belongs into the stimulus of each of them, with details such as frequencies. Example: with \"1 and 2 were a woman's voice\" and \"2 was played backwards\" in the notes, 2 is \"a woman's voice, played backwards\".",
-      "answer: the right answer to that question, only if the notes tell it, in the exact words of its choices (not translated). Otherwise, and for questions without choices, \"\".",
+      "answer: the right answer to that question (or to that row of it), only if the notes tell it, in the exact words of its choices (not translated). Otherwise, and for questions without choices, \"\".",
       "q: the number of the question (\"Q1\"). Where a question has rows and each row had its own sound, write the name of the row in row, one entry for each row; otherwise row is \"\".",
       "\"No. 3\" in the notes means the question or the row with this number in its name, not Q3. (Where the names have no numbers, go by the order.)",
       "Leave out the questions that the notes do not mention. Do not guess from the questions or their choices.",
@@ -96,15 +99,16 @@ const cut = (s, n) => { const x = [...clean(s)]; return x.length > n ? x.slice(0
 
 /** The questions as they stand on the results page (Q1, Q2 …), with their rows and choices. Choices that several questions share are written once. */
 function listText(form, w) {
-  const all = targetsOf(form), labels = x => x.opts.map(o => cut(o.label, 40)).join(w.sep), sets = new Map(), out = [], shared = [];
-  for (const x of all) if (x.opts.length) sets.set(labels(x), (sets.get(labels(x)) || 0) + 1);
+  const all = targetsOf(form), under = x => all.filter(y => y.qid === x.qid && y !== x), sets = new Map(), out = [], shared = [];
+  const labels = x => (x.opts.length ? x : under(x)[0] || x).opts.map(o => cut(o.label, 40)).join(w.sep);
+  for (const x of all) if (!x.row && labels(x)) sets.set(labels(x), (sets.get(labels(x)) || 0) + 1);
   const names = new Map([...sets].filter(([, n]) => n > 1).map(([l], i) => [l, w.set(i < 26 ? String.fromCharCode(65 + i) : String(i + 1))]));
   let sec = null, head = null;
   for (const x of all) {
     if (x.row) continue;
     if (x.sec.id !== sec) { sec = x.sec.id; head = null; if (x.sec.own) out.push(w.sec(cut(x.sec.title, 60))); }
     if (x.head !== head) { head = x.head; if (head) out.push(w.head(cut(head, 60))); }
-    const l = labels(x), rows = all.filter(y => y.qid === x.qid && y !== x);
+    const l = labels(x), rows = under(x);
     out.push(w.q(x.no, cut(x.title, 80)) + (!l ? "" : w.in(names.get(l) || w.opts(w.set("").trim(), l))));
     if (rows.length) out.push(w.row(rows.map(r => (r.names.length ? w.also(cut(r.row, 40), cut(r.names[0], 40)) : cut(r.row, 40))).join(w.sep)));
   }
@@ -175,7 +179,7 @@ function choiceIn(opts, s) {
 function answersIn(x, v) {
   if (!x.opts.length || x.known.length) return [];
   const list = (Array.isArray(v) ? v : [v]).map(textOf).filter(Boolean);
-  if (!x.many) return list.slice(0, 1).map(s => choiceIn(x.opts, s)).filter(Boolean);
+  if (!x.many) return list.slice(0, 1).map(s => choiceIn(x.opts, s) || choiceSaid(s, sure(x.opts))).filter(Boolean);
   const parts = list.flatMap(s => (x.opts.some(o => norm(o.label) === norm(s)) ? [s] : s.split(/[、,，;；/／]/)));
   return [...new Set(parts.flatMap(s => { const one = choiceIn(x.opts, s); return one ? [one] : insideOf(x.opts, s).map(o => o.id); }))];           // 「ピアノとフルート」: both
 }
@@ -186,6 +190,8 @@ function answersBy(x, v, text) {
   const inText = insideOf(x.opts, text);
   return x.many || inText.length === 1 ? inText.map(o => o.id) : [];
 }
+/** The right answer to a row of a grid as its text tells it: 「大・上がる」 is 上がった. For a proposal that has only the text. */
+export const answerSaid = (x, text) => (x.row && !x.known.length ? answersIn(x, text) : []);
 
 /** The words that carry a text: runs of kanji or katakana, words of letters, numbers. */
 const wordsIn = s => [...new Set([...s.normalize("NFKC").matchAll(/[ァ-ヴー]{2,}|[一-龯々]+|[a-z]{3,}|\d+(?:\.\d+)?/gi)].map(m => m[0]))];
@@ -251,22 +257,29 @@ export function readReply(form, value, { memo = "", strict = false } = {}) {
   if (!list) return null;
   const found = new Map(), unknown = [], quotes = list.some(e => isObj(e) && textOf(take(e, "from")).trim()), notes = strict ? numbered(form, memo) : null;
   const add = (x, text, answer, from = "") => {
+    if (text == null && answer == null) return;
     if (notes && ((quotes && !from.trim()) || !restsOn(memo, notes, x, textOf(text), from))) return;                  // (nothing copied, where others have: a guess)
     const was = found.get(x.id), next = { id: x.id, stimulus: cleanStimulus(textOf(text)), answer: answersBy(x, answer, textOf(text)) };
+    if (!next.answer.length) next.answer = answerSaid(x, next.stimulus);
     if (!next.stimulus && !next.answer.length) return;
     found.set(x.id, was ? { ...was, stimulus: was.stimulus || next.stimulus, answer: was.answer.length ? was.answer : next.answer } : next);
   };
   for (const e of list) {
     if (!isObj(e)) continue;
     const direct = all.find(x => x.id === textOf(e.id).trim()), x = direct ? whole.find(y => y.qid === direct.qid) : questionOf(take(e, "q") ?? e.id), rows = x ? rowsOf(x) : [];
-    const name = [textOf(take(e, "q") ?? e.id), textOf(take(e, "row"))].filter(Boolean).join(" ").slice(0, 60), text = take(e, "stimulus"), row = textOf(take(e, "row")).trim(), from = textOf(take(e, "from"));
+    const name = [textOf(take(e, "q") ?? e.id), textOf(take(e, "row"))].filter(Boolean).join(" ").slice(0, 60), text = take(e, "stimulus"), row = textOf(take(e, "row")).trim(), from = textOf(take(e, "from")), answer = take(e, "answer");
     const rowOf = s => rows.find(r => r.id === `${x.qid}.${String(s).trim()}`) || named(rows, rowNames, s) || (/^\d{1,2}$/.test(norm(s)) ? rows[Number(norm(s)) - 1] : null) || null;
     if (!x) { if (name) unknown.push(name); continue; }
-    if (direct && direct !== x) add(direct, text, null, from);
-    else if (rows.length && Array.isArray(text)) text.slice(0, rows.length).forEach((s, i) => add(rows[i], s, null, from));
-    else if (rows.length && isObj(text)) for (const [k, s] of Object.entries(text)) { const r = rowOf(k); if (r) add(r, s, null, from); else unknown.push(`${name} ${k}`.slice(0, 60)); }
-    else if (rows.length && row) { const r = rowOf(row); if (r) add(r, text, null, from); else unknown.push(name); }
-    else add(x, text, take(e, "answer"), from);
+    if (direct && direct !== x) add(direct, text, answer, from);
+    else if (rows.length && !row && [text, answer].some(v => Array.isArray(v) || isObj(v))) {
+      // The rows of a question all at once: a list of them in their order, or by their names
+      for (const [v, put] of [[text, (r, s) => add(r, s, null, from)], [answer, (r, s) => add(r, null, s, from)]]) {
+        if (Array.isArray(v)) v.slice(0, rows.length).forEach((s, i) => put(rows[i], s));
+        else if (isObj(v)) for (const [k, s] of Object.entries(v)) { const r = rowOf(k); if (r) put(r, s); else unknown.push(`${name} ${k}`.slice(0, 60)); }
+        else if (v === text) add(x, v, null, from);
+      }
+    } else if (rows.length && row) { const r = rowOf(row); if (r) add(r, text, answer, from); else unknown.push(name); }
+    else add(x, text, answer, from);
   }
   const at = new Map(all.map((x, i) => [x.id, i]));
   return {
@@ -363,8 +376,8 @@ const withRemark = (s, more) => (/[\u3040-\u9fff]/.test(s + more) ? `${s}（${mo
  *   heading or choices the notes name, whose number is written in the same way, or beside which the other numbers of that
  *   list stand. several: said of more than one (「5〜8番は雑音駆動音声」); lead: said of all in a list (listIn), this one too.
  */
-function numbered(form, memo) {
-  const all = targetsOf(form).map(x => ({ ...x, by: numberOf(x) })), places = new Map(), beside = new Map(), said = [];
+function numbered(form, memo, about = "") {
+  const all = targetsOf(form).filter(x => !about || x.qid === about).map(x => ({ ...x, by: numberOf(x) })), places = new Map(), beside = new Map(), said = [];
   const setOf = x => (x.row ? x.qid : "|" + x.sec.id);      // the rows of one question, or the questions of one page
   for (const x of all) {
     if (x.sec.own) places.set(x.sec.id, { sec: x.sec.id, head: null, names: calledIn(x.sec.title) });
@@ -438,8 +451,8 @@ function numbered(form, memo) {
 }
 /** Proposals from such notes, without an AI. Only what can belong to one question alone; what is said of several goes to each,
  *  unless it names more than one of the choices (「1〜4番は、水を注ぐ音や缶を開ける音」). */
-export function draftFrom(form, memo) {
-  const { all, said, remarks } = numbered(form, memo), own = new Map(), shared = new Map();
+export function draftFrom(form, memo, about = "") {
+  const { all, said, remarks } = numbered(form, memo, about), own = new Map(), shared = new Map();
   const share = (x, s) => shared.set(x.id, [...(shared.get(x.id) || []), s]);
   for (const { at, text, several, lead } of said) {
     if (!at || (several && !at.many && insideOf(at.opts, text).length > 1)) continue;
@@ -448,6 +461,7 @@ export function draftFrom(form, memo) {
   }
   return all.map(x => {
     const both = shared.get(x.id) || [], text = own.get(x.id) || both[0] || "", more = [...new Set([...both, remarks.get(x.by.group)])].filter(s => s && !norm(text).includes(norm(s)));
-    return { id: x.id, stimulus: cleanStimulus(text && more.reduce(withRemark, text)), answer: text ? answersIn(x, text) : [], fresh: [] };
-  }).filter(i => i.stimulus);
+    const answer = text ? answersIn(x, text) : [], only1 = x.row && answer.length === 1 && !more.length && norm(x.opts.find(o => o.id === answer[0]).label).startsWith(norm(text));
+    return { id: x.id, stimulus: only1 ? "" : cleanStimulus(text && more.reduce(withRemark, text)), answer, fresh: [] };        // 「1番 上がった」, 「1〜4番：上、下、下、上」: only the right answers
+  }).filter(i => i.stimulus || i.answer.length);
 }

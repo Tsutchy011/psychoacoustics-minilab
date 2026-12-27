@@ -298,16 +298,16 @@
 .sv-fig-bar b { color: var(--ink); font-size: var(--step-0); }
 
 /* どんな音だったか, under the picture */
-.sv-fig-played { display: flex; align-items: flex-start; gap: 0.45rem; min-width: 0; line-height: 1.7; }
+.sv-fig-played { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.2rem 0.45rem; min-width: 0; line-height: 1.7; }
 .sv-fig-played[hidden] { display: none; }
 .sv-fig-noteic { display: inline-flex; flex: none; color: var(--accent); }
 .sv-fig-noteic svg { width: 0.8rem; height: 1.05rem; fill: currentColor; }
 .sv-fig-played > .sv-fig-noteic { margin-top: 0.28rem; }
-.sv-fig-heard { flex: 1 1 auto; min-width: 0; font-size: var(--step-0); }
+.sv-fig-heard { flex: 1 1 12rem; min-width: 0; font-size: var(--step-0); }
 .sv-fig-heard p { margin: 0; white-space: pre-line; }
 .sv-fig-heard b { margin-right: 0.35rem; }                /* (and a space, where the line may break) */
 .sv-fig-played .btn.quiet { flex: none; display: inline-flex; align-items: center; gap: 0.45rem; min-height: 1.9rem; margin: 0; padding: 0 0.15rem; font-size: var(--step--1); }
-.sv-fig-hear { flex: 1 1 auto; }
+.sv-fig-hear { flex: 1 1 12rem; min-width: 0; }
 .sv-fig-hear .hint { margin: 0; }
 .sv-fig-hear textarea { width: 100%; min-height: 0; resize: vertical; }
 .sv-fig-hearrow { display: grid; grid-template-columns: minmax(4rem, 11rem) minmax(0, 1fr); align-items: start; gap: 0.2rem 0.8rem; }
@@ -367,6 +367,7 @@
 .sv-tell-in [hidden], .sv-tell > form [hidden] { display: none; }
 .sv-tell textarea { width: 100%; min-height: 0; font-family: var(--font-body); font-size: var(--step-0); line-height: 1.6; field-sizing: content; }
 .sv-tell .sv-tell-memo { min-height: 6.6rem; max-height: 16rem; padding: 0.6rem 0.8rem; }
+.sv-tell .sv-tell-memo[rows="2"] { min-height: 4.5rem; }
 .sv-tell .sv-tell-reply { min-height: 5rem; max-height: 9rem; padding: 0.5rem 0.7rem; background: var(--paper); font-family: var(--font-mono); font-size: var(--step--1); field-sizing: fixed; }
 .sv-tell-way { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.8rem 1rem; border-radius: var(--radius); background: var(--navy-soft); font-size: var(--step-0); line-height: 1.7; }
 .sv-tell-way > * { margin: 0; }
@@ -393,6 +394,11 @@
 .sv-tell-more .sv-tell-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.7rem; }
 .sv-tell-more .sv-tell-offer .ugc { color: var(--ink); }
 .sv-tell-row.off > :not(.sv-tell-q) { opacity: 0.5; }
+/* …of one grid: its rows, their right answers, and what was played where it is wanted */
+.sv-tell-table.rights { --cols: minmax(3rem, var(--name, 11rem)) minmax(0, var(--right, 13rem)) minmax(0, 1fr); }
+.sv-tell-table.rights .sv-tell-row { align-items: center; }
+.sv-tell-table.rights :is(.sv-tell-q, .sv-tell-known) { padding-top: 0; }
+.sv-tell-table.rights .sv-tell-row.many > textarea { grid-column: 2 / -1; }
 
 .sv-style-acts { position: sticky; bottom: 0; z-index: 2; grid-column: 1 / -1; margin-inline: -0.3rem; padding: 0.8rem 0.3rem 1rem; border-top: 1px solid var(--hair); background: var(--paper); }
 .sv-style-acts > .row.end { margin-left: auto; }
@@ -411,6 +417,12 @@
   .sv-tell-row.many .sv-tell-right, .sv-tell-more { grid-column: auto; }
   .sv-tell-q { padding-top: 0; }
   .sv-tell-right:empty { display: none; }
+  .sv-tell-table.rights .sv-tell-row { grid-template-columns: minmax(3rem, 1fr) minmax(0, var(--right, 13rem)); }
+  .sv-tell-table.rights .sv-tell-row > :is(textarea, .sv-tell-more) { grid-column: 1 / -1; }
+  .sv-tell-table.rights .sv-tell-row:not(.many) > .sv-tell-right { justify-self: end; }
+  .sv-tell .sv-tell-memo[rows="2"] { min-height: 6.4rem; }
+  .sv-tell-table.rights .sv-tell-row.many { grid-template-columns: minmax(0, 1fr); }
+  .sv-tell-table.rights .sv-tell-row.many > * { grid-column: auto; }
   .sv-tell .sv-style-acts > .row.end { flex: 1 1 auto; }
   .sv-tell .sv-style-acts .btn.primary { flex: 1 1 auto; }
 }

@@ -9,6 +9,7 @@ import { reportSvg } from "../report.js";
 import { plain } from "../wrap-ja.js";
 import { FAMILY, showsDots, playedOf } from "./figure.js";
 import { figSvg } from "./figure-chart.js";
+import { says } from "./rights.js";
 import { fixed } from "./analysis-chart.js";
 
 const MANY = 6;                          // groups named one by one in the sentences
@@ -44,6 +45,21 @@ export const varName = (v, def, t) => plain((def && def.names && def.names[v.id]
 /** Which question it is: Q3, or a row of it. */
 export const varTag = (v, t) => (v.key.startsWith("$") ? varTagOwn(v) : say(t, "q", { n: v.no }));
 const varTagOwn = v => (v.no ? "Q" + v.no : "");
+/** What the rows or questions are called in a figure of right answers ("rate"), Map id → { name, brief, full, right, … }.
+ *  name: with the row's own name where the results give several the same one: 大・上がる（1番）; full: also with what was played, if
+ *  that is a few words, and with the right answer, unless one of the two has said it: 1番（大・上がる）, 1番（上がった）. */
+const BRIEF = 14;                        // of full width
+export function rateNames(R, def, t) {
+  const out = new Map(), flat = s => s.replace(/\s/g, ""), own = R.vars.map(v => varName(v, def, t));
+  const beside = (name, list) => (list.some(Boolean) ? say(t, "with", { v: name, more: list.filter(Boolean).join(say(t, "dot")) }) : name);
+  R.vars.forEach((v, i) => {
+    const text = plain(v.played || "").trim(), short = text && !text.includes("\n") && [...text].reduce((n, c) => n + (/[ -~]/.test(c) ? 0.5 : 1), 0) <= BRIEF;
+    const row = v.asked && v.asked !== own[i] && own.some((s, k) => k !== i && s === own[i]) ? plain(v.asked) : "", played = short && !flat(own[i]).includes(flat(text)) ? text : "";
+    const words = v.answer.map(a => plain(def.names[a.key] || a.label) || "—"), told = v.answer.every((a, k) => [a.label, words[k]].some(l => says(own[i], l) || (short && says(text, l)))), right = words.join(say(t, "dot"));
+    out.set(v.id, { name: beside(own[i], [row]), brief: beside(own[i], [row, played]), full: beside(own[i], [row, played, told ? "" : right]), right, played, told, said: !!short });
+  });
+  return out;
+}
 /** What a group is called; one that was cut from numbers has its ends as its name. */
 export function levelText(l, group, t) {
   if (l.label || !group || l.lo == null) return plain(l.label || "") || "—";
@@ -63,6 +79,7 @@ export function titleOf(R, def, t) {
   if (!vs.length) return say(t, "title.empty");
   if (vs.length === 1) return vs[0].row && vs[0].grid && !def.names[vs[0].id] && vs[0].title && !vs[0].key.startsWith("$") ? say(t, "title.row", { q: vs[0].title, row: vs[0].row }) : varName(vs[0], def, t);
   if (vs[0].key === "$right") return say(t, "title.right");
+  if (R.kind === "rate") return allSame(vs, v => v.key) && vs[0].title ? say(t, "title.rate", { q: plain(vs[0].title) }) : say(t, "title.right");
   if (allSame(vs, v => v.key) && vs[0].title) return plain(vs[0].title);
   if (R.kind === "scatter") return say(t, "title.xy", { a: varName(vs[0], def, t), b: varName(vs[1], def, t) });
   if (R.kind === "corr") return say(t, "title.corr");
@@ -90,8 +107,8 @@ export function whereText(R, def, t) {
 
 /** What was played, line by line: 「水を注ぐ音」; where the figure has several questions or rows, with what each belongs to. */
 export function playedText(form, R, def, t) {
-  const several = new Set(R.vars.map(v => v.key)).size > 1;
-  return playedOf(form, def, R.vars).map(x => {
+  const several = new Set(R.vars.map(v => v.key)).size > 1, rates = R.kind === "rate" ? rateNames(R, def, t) : new Map();
+  return playedOf(form, def, R.vars).filter(x => !(rates.has(x.id) && rates.get(x.id).said)).map(x => {
     const v = x.v || R.vars.find(y => y.key === x.id), name = x.v ? varName(v, def, t) : several ? (v.grid ? plain(v.title || "") || say(t, "q", { n: v.no }) : varName(v, def, t)) : "";
     return name ? say(t, "played", { a: name, s: plain(x.text) }) : plain(x.text);
   });
@@ -119,7 +136,7 @@ export function figWords(R, def, t) {
   const fam = FAMILY[R.kind], group = R.group, v0 = R.vars[0], values = R.cells ? R.cells.flat().flatMap(c => c.vals.map(x => x.v)) : [];
   const unit = R.axis ? R.axis.unit : "", d = digitsOf(R.axis, values), level = l => levelText(l, group, t), num = v => valueText(v, unit), mean = v => valueText(v, unit, d);
   const place = x => (x.v ? varName(x.v, def, t) : group ? level(x) : ""), n = k => say(t, "n", { n: k }), quote = a => say(t, "quote", { a });
-  const cat = c => plain(c.label) || "—", band = b => (R.vars.length > 1 && b.x ? varName(b.x, def, t) : group ? level(b.level) : "");
+  const rates = R.kind === "rate" ? rateNames(R, def, t) : null, cat = c => (rates ? rates.get(c.id).full : plain(c.label) || "—"), band = b => (R.vars.length > 1 && b.x ? varName(b.x, def, t) : group ? level(b.level) : "");
   const bandFull = b => [R.vars.length > 1 && b.x ? varName(b.x, def, t) : "", group ? level(b.level) : ""].filter(Boolean).join(say(t, "sep"));
   const two1 = (v, l) => (l ? `${v}\n${l}` : v), xy = fam === "xy";
   const scaleOnly = v0 && v0.type === "ord" && !v0.worded && R.vars.length === 1, ends = scaleOnly && v0.ends ? endsText({ scale: [v0.pts[0], v0.pts[v0.pts.length - 1]], ends: v0.ends }, t) : "";
@@ -128,9 +145,9 @@ export function figWords(R, def, t) {
     title: titleOf(R, def, t),
     sub: [aboutText(R, def, t)].filter(Boolean),
     note: howText(R, def, t).join(say(t, "sp")), none: noneText(R, def, t),
-    legend: group && !def.parts.title && (["box", "violin", "mean"].includes(R.kind) ? R.several : ["bar", "column", "scatter"].includes(R.kind)) ? byName : "",
+    legend: group && !def.parts.title && (["box", "violin", "mean"].includes(R.kind) ? R.several : ["bar", "column", "rate", "scatter"].includes(R.kind)) ? byName : "",
     cat, level, band, bandFull, place, n, num, mean, unit: say(t, "unit"), noAnswer: say(t, "noAnswer"),
-    value: say(t, def.unit === "n" ? "axis.n" : R.yes && v0.key === "$right" ? "axis.right" : "axis.p"), people: say(t, def.unit === "p" && group ? "axis.p" : "axis.n"),
+    value: say(t, def.unit === "n" ? (rates ? "axis.rightN" : "axis.n") : rates || (R.yes && v0.key === "$right") ? "axis.right" : "axis.p"), people: say(t, def.unit === "p" && group ? "axis.p" : "axis.n"),
     across: fam === "count" ? ends : group && !R.several && !def.parts.title ? byName : "", meanHead: say(t, "tbl.mean"),
     of: R.axis ? axisText(v0, R.axis, def, t, R.vars.length === 1) : "",
     tick: v => (def.unit === "n" ? String(v) : `${v}%`), pct: v => `${v}%`, share: v => (def.unit === "n" ? n(Math.round(v)) : share(v)),
@@ -180,7 +197,12 @@ export function howText(R, def, t) {
     if (R.kind === "heat") h("heat");
     if (R.right && R.right.length && R.right.length === def.mark.length && R.right.every(k => def.mark.includes(k)) && R.kind !== "heat") h("right");
     if (v.type === "multi") h(v.text ? "words" : "multi");
-    if (def.unit !== "n" && def.share && ["bar", "column"].includes(R.kind)) h("share");
+    if (R.kind === "rate") {
+      const all = [...rateNames(R, def, t).values()], list = [all.some(x => x.played) && "inPlayed", all.some(x => !x.told) && "inRight"].filter(Boolean);
+      if (list.length) h("rate", { list: list.map(k => say(t, "how." + k)).join(say(t, "and")) });
+      if (R.left.length) h("rateLeft", { list: names(R.left.map(x => say(t, "quote", { a: varName(x, def, t) })), t) });
+    }
+    if (def.unit !== "n" && def.share && ["bar", "column", "rate"].includes(R.kind)) h("share");
   } else if (fam === "dist") {
     const each = R.cells.flat().filter(c => c.n), dots = showsDots(R, def);
     if (R.kind === "dots") h("dots");
@@ -229,6 +251,14 @@ function countText({ R, def, t, w, s, q, comma }) {
   const single = R.bands.length === 1, b = R.bands[0], shown = x => fixed(x, 0);
   const pts = v.type === "ord" ? cats.map(c => c.pt) : null, meanOf = band => { const n = sum(band.cells.map((c, k) => (pts[k] == null ? 0 : c.k))); return n ? sum(band.cells.map((c, k) => (pts[k] == null ? 0 : c.k * pts[k]))) / n : null; };
   const side = (band, f) => (band.n ? (100 * sum(band.cells.map((c, k) => (pts[k] != null && f(pts[k]) ? c.k : 0)))) / band.n : null);
+  if (R.kind === "rate") {
+    const whole = band => { const n = sum(band.cells.map(c => c.n)); return n ? (100 * sum(band.cells.map(c => c.k))) / n : null; }, all = rateNames(R, def, t), name = p => q(all.get(p.c.id).name);
+    if (!single) return R.bands.length > MANY ? [] : [s("rateBy", { list: R.bands.filter(x => x.n).map(x => say(t, "folkIs", { a: folkText(x.level, R, t), v: share(whole(x)) })).join(comma) })];
+    const e = ends(cats.map((c, k) => ({ c, x: b.cells[k] })), p => p.x.p, shown);
+    out.push(s("rate", { v: share(whole(b)) }));
+    if (e && e.n > 1) out.push(e.flat ? s("rateSame") : s("rateEnds", { hi: names(e.hi.who.map(name), t), v1: share(e.hi.v), lo: names(e.lo.who.map(name), t), v2: share(e.lo.v) }));
+    return out;
+  }
   if (R.yes) {
     const list = cats.map((c, k) => ({ c, x: b.cells[k] })), e = ends(list, p => p.x.p, shown), name = p => (v.key === "$right" ? varTag(R.vars.find(x => x.id === p.c.id), t) : q(w.cat(p.c)));
     if (R.bands.length === 1 && e && e.n > 1 && !e.flat) out.push(s(v.key === "$right" ? "rightEnds" : "yesEnds", { hi: names(e.hi.who.map(name), t), v1: share(e.hi.v), lo: names(e.lo.who.map(name), t), v2: share(e.lo.v) }));
@@ -354,6 +384,12 @@ export function shortText(R, def, t) {
 export function tableOf(R, def, t) {
   if (!R.kind || !R.people) return { head: [], rows: [] };
   const w = figWords(R, def, t), h = key => say(t, "tbl." + key), fam = FAMILY[R.kind], cell = x => (x.n ? { text: `${fixed(x.p, 1)}%`, note: String(x.k) } : "—");
+  if (R.kind === "rate") {
+    const some = R.bands.length > 1, all = rateNames(R, def, t), rows = R.cats.map(c => all.get(c.id)), of = x => `${x.k}/${x.n}`;
+    return { head: [h("item"), h("right"), ...(some ? R.bands.map(w.bandFull) : [h("rate"), ...(def.share ? [h("ci")] : []), h("nRight")])],
+      rows: rows.map((x, k) => [x.brief, x.right, ...(some ? R.bands.map(b => { const c = b.cells[k]; return c.n ? { text: `${fixed(c.p, 1)}%`, note: of(c) } : "—"; })
+        : [b => (b.n ? `${fixed(b.p, 1)}%` : "—"), ...(def.share ? [b => (b.n ? `${fixed(b.lo, 1)}–${fixed(b.hi, 1)}%` : "—")] : []), of].map(f => f(R.bands[0].cells[k])))]) };
+  }
   if (fam === "count") {
     if (R.bands.length === 1) return { head: [h("answer"), h("p"), ...(def.share ? [h("ci")] : []), h("n")], rows: R.cats.map((c, k) => { const x = R.bands[0].cells[k]; return [w.cat(c), x.n ? `${fixed(x.p, 1)}%` : "—", ...(def.share ? [x.n ? `${fixed(x.lo, 1)}–${fixed(x.hi, 1)}%` : "—"] : []), String(x.k)]; }) };
     if (R.cats.length <= 8) return { head: [h("item"), ...R.cats.map(w.cat), h("n")], rows: R.bands.map(b => [w.bandFull(b), ...b.cells.map(cell), String(b.n)]) };
@@ -377,6 +413,12 @@ export function csvLines(R, def, t, { title, about = [], text = [] }) {
   const units = [...new Set([R.axis, R.x && R.x.axis, R.y && R.y.axis].map(a => a && a.unit).filter(Boolean))];        // times are numbers here: of what?
   const lines = [[title], ...about.map(a => [].concat(a)), ...text.map(p => [p.replace(/\u00a0/g, " ")]), ...units.map(u => [say(t, "csv." + u)]), []];
   if (!R.kind || !R.people) return lines;
+  if (R.kind === "rate") {
+    lines.push([h("item"), h("right"), ...(R.group ? [h("group")] : []), h("nRight"), h("total"), `${h("rate")} (%)`, `${h("ciLo")} (%)`, `${h("ciHi")} (%)`]);
+    const all = rateNames(R, def, t);
+    for (const b of R.bands) b.cells.forEach((c, k) => { const x = all.get(R.cats[k].id); lines.push([x.brief, x.right, ...(R.group ? [w.level(b.level)] : []), c.k, c.n, round(c.p), round(c.lo), round(c.hi)]); });
+    return lines;
+  }
   if (fam === "count") {
     lines.push([h("item"), h("answer"), h("n"), h("total"), `${h("p")} (%)`, `${h("ciLo")} (%)`, `${h("ciHi")} (%)`]);
     for (const b of R.bands) b.cells.forEach((c, k) => lines.push([w.bandFull(b) || titleOf(R, { ...def, title: "" }, t), w.cat(R.cats[k]), c.k, c.n, round(c.p), round(c.lo), round(c.hi)]));

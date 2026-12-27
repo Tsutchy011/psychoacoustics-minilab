@@ -29,11 +29,11 @@ const COLORS = ["", "1", "2", "3", "4", "5", "6", "mono"];
 /** What each kind of figure lets one choose, and in which order. */
 const USES = {
   bar: ["unit", "sort", "top", "line", "values", "share"], column: ["unit", "sort", "top", "line", "values", "share"],
-  donut: ["unit", "sort", "values"], stack: ["unit", "sort", "values"], likert: ["sort", "values"], heat: ["unit", "sort", "values"], cloud: ["top"],
+  donut: ["unit", "sort", "values"], stack: ["unit", "sort", "values"], likert: ["sort", "values"], heat: ["unit", "sort", "values"], cloud: ["top"], rate: ["unit", "sort", "flip", "line", "values", "share"],
   hist: ["unit", "stat", "bins", "line"], dots: ["sort", "stat", "line"], box: ["sort", "flip", "stat", "dots", "line"], violin: ["sort", "flip", "dots", "line"],
   mean: ["shape", "err", "sort", "flip", "dots", "line", "join", "values"], pair: ["stat", "line", "values"], scatter: ["fit"], corr: [],
 };
-const AXES = { bar: ["xName"], stack: ["xName"], heat: ["xName"], donut: [], cloud: [], corr: [] };        // the others: both
+const AXES = { bar: ["xName"], rate: ["xName"], stack: ["xName"], heat: ["xName"], donut: [], cloud: [], corr: [] };        // the others: both
 
 export const copyOf = x => JSON.parse(JSON.stringify(x));
 export const between = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -138,7 +138,7 @@ export function styleParts({ now, work, change, type }) {
       input.value = def[key];
       return field(w("c." + key), input);
     };
-    return [line1("title", FIG_LIMITS.title, titleOf(R, { ...def, title: "" }, t)), ...(AXES[R.kind] || ["xName", "yName"]).map(k => line1(k, FIG_LIMITS.axis, p("c.axis.auto")))];
+    return [line1("title", FIG_LIMITS.title, titleOf(R, { ...def, title: "" }, t)), ...((R.kind === "rate" && def.flip === "v" ? null : AXES[R.kind]) || ["xName", "yName"]).map(k => line1(k, FIG_LIMITS.axis, p("c.axis.auto")))];
   }
 
   function color() {

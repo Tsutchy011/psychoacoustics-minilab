@@ -92,6 +92,8 @@ export default {
   "res.more": "ほか {n} 件",
   "res.empty": "（無回答）",
   "res.gridRow": "行",
+  "res.rate": "正答率",
+  "res.rateAll": "全体の正答率",
   "res.score": "得点",
   "res.scoreMean": "クラス平均 {v} 点（満点 {max} 点）",
 

@@ -11,6 +11,7 @@ import {
 import { readFileSync } from "node:fs";
 import { offerResults } from "../../js/survey/results-agent.js";
 import { readReply } from "../../js/survey/stimulus.js";
+import { listsIn } from "../../js/survey/analysis.js";
 import { cleanFig, drawnIn, notesNow, withNotes } from "../../js/survey/figure.js";
 import { cleanForm } from "../../js/survey/form.js";
 import * as SOUND from "./fixtures/sound-class.mjs";
@@ -379,7 +380,8 @@ test("results: the questions with what was played and the right answers, and not
   const got = await api.getQuestions(), by = Object.fromEntries(got.questions.map(q => [q.q, q]));
   assert.deepEqual([got.ok, got.title, got.questions.length], [true, SOUND.FORM.title, 11]);
   assert.deepEqual(by.Q4, { q: "Q4", id: "e1", section: "環境音クイズ", heading: "①（そのままの音）", title: "① 1番", type: "dropdown", options: SOUND.NAMES, answer: "水を注ぐ", stimulus: "水を注ぐ音", inFigure: true });
-  assert.deepEqual([by.Q1.rows[1], by.Q1.inFigure, by.Q1.options], [{ row: "2番", inResults: "雑音あり・途切れあり", stimulus: "雑音に重ねた純音" }, true, undefined]);
+  assert.deepEqual([by.Q1.rows[1], by.Q1.inFigure, by.Q1.options], [{ row: "2番", inResults: "雑音あり・途切れあり", stimulus: "雑音に重ねた純音", answer: "" }, true, undefined]);
+  assert.deepEqual(by.Q1.columns, SOUND.FORM.items.find(it => it.id === "g1").cols.map(c => c.label));
   assert.deepEqual([by.Q5.answer, by.Q5.stimulus, by.Q5.inFigure, by.Q3.type], ["", "", false, "short"]);
   const all = JSON.stringify([got, await api.help()]);
   for (const word of ["天気がよい", "散歩", "24", "\"n\"", "device"]) assert.ok(!all.includes(word), word);
@@ -407,6 +409,19 @@ test("results: what was played goes into the figures at once; what the teacher h
   off();
 });
 
+test("results: the right answer of each row of a grid, in the words of its columns; the figure then shows how many were right", async () => {
+  const form = cleanForm({ title: "", quiz: { on: false }, items: [{ id: "g1", type: "grid", title: "2つめの純音の高さは？", rows: ["1番", "2番", "3番"].map((label, i) => ({ id: "r" + i, label })), cols: [{ id: "c0", label: "上がった" }, { id: "c1", label: "下がった" }] }] });
+  const host = fakeResults({ form }), off = offerResults(host), api = globalThis[API_NAME];
+  assert.deepEqual((await api.getQuestions()).questions[0].rows.map(r => r.answer), ["", "", ""]);
+  const r = await api.setStimuli([{ q: "Q1", row: "1番", stimulus: "半音上", answer: "上がった" }, { q: "Q1", row: "2番", answer: "下がった" }, { q: "Q1", row: "3番", answer: "変わらない" }]);
+  assert.deepEqual([r.ok, r.set, r.figuresMade], [true, 1, 1]);
+  assert.deepEqual((await api.getQuestions()).questions[0].rows, [{ row: "1番", stimulus: "半音上", answer: "上がった" }, { row: "2番", stimulus: "", answer: "下がった" }, { row: "3番", stimulus: "", answer: "" }], "a word that is no column is no answer");
+  // What the teacher has set stays, here as well
+  assert.deepEqual((await api.setStimuli([{ q: "Q1", row: "2番", answer: "上がった" }])).kept, ["Q1 2番"]);
+  assert.deepEqual([(await api.setStimuli([{ q: "Q1", row: "2番", answer: "上がった" }], { replace: true })).set, host.notes().get("g1.r1").right], [1, ["c0"]]);
+  off();
+});
+
 test("results: WebMCP tools are registered once, and work on the results that are open", async () => {
   const { offerTools } = await import("../../js/agent-calls.js");
   assert.equal(offerTools([]), false, "no tools in this browser");
@@ -430,17 +445,22 @@ test("results: WebMCP tools are registered once, and work on the results that ar
 
 test("ai-guide: what was played, in both languages: the calls, the fields, and an example that can be read", () => {
   const GUIDE = readFileSync(new URL("../../survey/ai-guide.md", import.meta.url), "utf8");
-  const parts = { ja: GUIDE.slice(GUIDE.indexOf("## 音の説明の入力（結果の画面）\n"), GUIDE.indexOf("## 条件別の集計の設定")), en: GUIDE.slice(GUIDE.indexOf("### What was played (the results page)\n"), GUIDE.indexOf("### Analyses by condition")) };
-  const LABELS = { ja: ["水を注ぐ", "1番", "2番"], en: ["Pouring water", "No. 1", "No. 2"] };
+  const parts = { ja: GUIDE.slice(GUIDE.indexOf("## 音の説明と正解の入力（結果の画面）\n"), GUIDE.indexOf("## 条件別の集計の設定")), en: GUIDE.slice(GUIDE.indexOf("### What was played and what was right (the results page)\n"), GUIDE.indexOf("### Analyses by condition")) };
+  const LABELS = { ja: ["水を注ぐ", "1番", "2番", "上がった", "下がった"], en: ["Pouring water", "No. 1", "No. 2", "Up", "Down"] };
   for (const [lang, part] of Object.entries(parts)) {
     assert.ok(part.length > 1200, lang);
     for (const n of ["help()", "getQuestions()", "setStimuli(", "make", "replace", "inFigure", "figuresMade", "kept", "unknown", "get_questions", "set_stimuli", API_NAME, "\"results\"", "300"]) assert.ok(part.includes(n), `${lang}: ${n}`);
     for (const f of ["q", "row", "stimulus", "answer"]) assert.match(part, new RegExp(`^\\| \`${f}\` \\|`, "m"), `${lang}: ${f}`);
-    const [right, a, b] = LABELS[lang], form = cleanForm({ title: "", quiz: { on: false }, items: [
+    const [right, a, b, up, down] = LABELS[lang], rows = ns => ns.map((label, i) => ({ id: "r" + i, label })), cols = [{ id: "u", label: up }, { id: "d", label: down }];
+    const form = cleanForm({ title: "", quiz: { on: false }, items: [
       { id: "q1", type: "grid", title: "", rows: [a, b].map((label, i) => ({ id: "r" + i, label })), cols: [{ id: "x", label: "1" }, { id: "y", label: "2" }] },
       { id: "q2", type: "radio", title: "", options: [{ id: "o0", label: "x" }, { id: "o1", label: right }] },
+      { id: "q3", type: "grid", title: "", rows: rows([a, b]), cols },
     ] });
-    const r = readReply(form, JSON.parse(part.match(/```text\n([\s\S]*?)\n```/)[1]));
-    assert.deepEqual([r.items.map(i => i.id), r.items[2].answer, r.unknown], [["q1.r0", "q1.r1", "q2"], ["o1"], []], lang);
+    const texts = [...part.matchAll(/```text\n([\s\S]*?)\n```/g)].map(m => m[1]), r = readReply(form, JSON.parse(texts[0]));
+    assert.deepEqual([r.items.map(i => i.id), r.items[2].answer, r.items[3].answer, r.unknown], [["q1.r0", "q1.r1", "q2", "q3.r0"], ["o1"], ["u"], []], lang);
+    // The lines to paste for one grid: as many rows as the example has
+    const four = cleanForm({ title: "", quiz: { on: false }, items: [{ id: "g", type: "grid", title: "", rows: rows(["1", "2", "3", "4"]), cols }] }), list = listsIn(four, texts[1], "g");
+    assert.deepEqual([list.map(x => x.answer), list.every(x => x.stimulus)], [[["u"], ["u"], ["d"], ["u"]], true], lang);
   }
 });

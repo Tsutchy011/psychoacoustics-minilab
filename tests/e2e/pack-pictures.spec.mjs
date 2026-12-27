@@ -178,7 +178,7 @@ test("what the teacher sets on a step's own page counts here, and the layout cho
   const plainExp = await file(page, "pack-pic-2");
 
   // Nothing is said of the sounds yet: the link opens 統計の図 of that survey
-  await reads(byId(page, "pack-pic-1-tell"), "音の説明を入れる");
+  await reads(byId(page, "pack-pic-1-tell"), "音の説明と正解を入れる");
   await byId(page, "pack-pic-1-tell").click();
   await expect(byId(page, "figures")).toBeVisible();
   await byId(page, "fig-bar-make").click();                                               // a figure for each of the eight sounds

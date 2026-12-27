@@ -9,13 +9,16 @@
 //   textsOf(q, rows, other)      → [{ dev, at, text }]: what was written (other: the texts of その他 of a choice)
 //   sortInto(list, choices)      → [{ j, manual, auto }]: the category of each text (its place in choices.cats; −1: none)
 //   catsOf(list, choices, at)    → these categories as js/survey/figure.js takes them, or null
-//   resultsOf(form, items, state, { sid, kept, lang, words }) → { rows, ctx, defs }: what the figures of a survey are made from
+//   resultsOf(form, items, state, { sid, kept, keptAn, lang, words }) → { rows, ctx, defs }: what the figures of a survey are
+//                                made from
 // No DOM code (the tests run it in Node).
 
 import { FIGS_READ } from "../kept.js";
 import { isOther, isWhole, otherText, parseValue, questions } from "./form.js";
 import { isTextual } from "./aggregate.js";
 import { ctxOf, earlierFigs, readFigs } from "./figure.js";
+import { earlierDefs } from "./analysis.js";
+import { rightsOf } from "./rights.js";
 import { categorize } from "./text-tools.js";
 
 export const PANEL_KEY = "pc.survey.panel.";
@@ -98,11 +101,14 @@ export function catsOf(list, { cats, man }, at = null) {
 // ---------------------------------------------------------------- everything that a figure is made from
 
 /** Without the results page: its answers, its figures (or those of an earlier handout of the same questions, as on that
- *  page), its categories and hidden words. kept: keptFigs() of js/kept.js; words: sourceWords(t) of js/survey/figure-text.js. */
-export function resultsOf(form, items, state, { sid = "", kept = [], lang = "ja", words = {} } = {}) {
+ *  page), its categories and hidden words, the right answers that it knows (js/survey/rights.js).
+ *  kept, keptAn: keptFigs() and keptAn() of js/kept.js; words: sourceWords(t) of js/survey/figure-text.js. */
+export function resultsOf(form, items, state, { sid = "", kept = [], keptAn = [], lang = "ja", words = {} } = {}) {
   const all = rowsOf(items), rows = state.whole ? all.filter(r => isWhole(r.answers)) : all, memo = new Map(), byId = new Map(questions(form).map(q => [q.id, q]));
   const choices = id => { if (!memo.has(id)) memo.set(id, choicesOf(isObj(state.q[id]) ? state.q[id] : {})); return memo.get(id); };
   const cats = id => (byId.has(id) && isTextual(byId.get(id)) ? catsOf(textsOf(byId.get(id), rows), choices(id)) : null);
   const last = Array.isArray(state.figs) ? null : earlierFigs(form, sid, kept);
-  return { rows, ctx: ctxOf(form, rows, { lang, words, cats, hide: id => choices(id).hide }), defs: readFigs(form, last ? last.figs : state.figs, { words }, FIGS_READ) };
+  const defs = readFigs(form, last ? last.figs : state.figs, { words }, FIGS_READ);
+  const known = rightsOf(form, { figs: defs, an: Array.isArray(state.an) ? state.an : (earlierDefs(form, sid, keptAn) || { defs: [] }).defs });
+  return { rows, ctx: ctxOf(form, rows, { lang, words, cats, hide: id => choices(id).hide, right: id => known.get(id) || [] }), defs };
 }

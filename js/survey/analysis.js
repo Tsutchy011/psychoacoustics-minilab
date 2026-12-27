@@ -22,6 +22,7 @@
 import { questions, isOther, isRight, normAnswer, cleanLine, cleanBlock } from "./form.js";
 import { toNumber, isNumeric } from "./aggregate.js";
 import { tCrit } from "../stats.js";
+import { choiceSaid } from "./rights.js";
 
 export const AN_FORMAT = "psychoacoustics-minilab/analysis";
 export const AN_LIMITS = { defs: 20, conds: 4, levels: 12, name: 60, title: 100, right: 200, note: 1500 };
@@ -113,6 +114,13 @@ export function rightOf(def, tr) {
   if (tr.kind === "text") return Array.isArray(a) ? a.join(" / ") : "";
   return tr.kind === "choice" && typeof a === "string" ? a : "";
 }
+/** A definition to count with: the trials that have no right answer in it take the one that is known elsewhere on the page
+ *  (known: a trial's id → [option id, …], js/survey/rights.js). Nothing of this is kept with it. */
+export function withKnown(form, def, known) {
+  const more = {};
+  for (const tr of trialsOf(form, def.of)) if (tr.kind === "choice" && !own(def.right, tr.id) && !rightOf(def, tr)) { const l = known(tr.id) || []; if (l.length === 1) more[tr.id] = l[0]; }
+  return Object.keys(more).length ? { ...def, right: { ...more, ...def.right } } : def;
+}
 /** … in words: the option's label, or the accepted answers. */
 export const answerName = (tr, right) => (tr.kind === "choice" ? (tr.opts.find(o => o.id === right) || { label: "" }).label : right);
 const accepted = s => s.split(/\s*[/／]\s*/).filter(Boolean);
@@ -166,14 +174,15 @@ export function conditionsIn(trials) {
 export const newAnId = taken => { for (let i = 1; ; i++) if (!taken.has("a" + i)) return "a" + i; };
 
 /** A new definition for this question (and those like it); from: an earlier one on the same trials, whose conditions and
- *  right answers it starts with. */
-export function newDef(form, qid, { id = "a1", from = null } = {}) {
+ *  right answers it starts with. said: what was played, by the id of a trial; its words may spell out the conditions. */
+export function newDef(form, qid, { id = "a1", from = null, said = null } = {}) {
   const q = questions(form).find(x => x.id === qid);
   if (from) {
     const c = JSON.parse(JSON.stringify(from));
     return cleanDef(form, { ...c, id, title: "", note: "" });
   }
-  const of = alike(form, q), trials = trialsOf(form, of), conds = conditionsIn(trials), value = valuesFor(trials)[0];
+  const of = alike(form, q), trials = trialsOf(form, of), value = valuesFor(trials)[0];
+  const named = conditionsIn(trials), conds = named.length || !said || !trials.every(tr => said(tr.id)) ? named : conditionsIn(trials.map(tr => ({ ...tr, result: said(tr.id) })));
   const single = trials.length < 2, group = single ? groupings(form, of)[0] : null;
   return cleanDef(form, {
     id, title: "", of, conds, right: {}, value: single && value === "right" ? "answer" : value, answer: "",
@@ -553,6 +562,44 @@ export function readText(text, trials) {
   close();
   if (!conds.length && !right && !problems.length) problems.push({ code: "empty" });
   return { conds, right, problems };
+}
+
+/**
+ * Lists in a teacher's notes that have a word for each row of a grid, or for each of several questions with the same choices,
+ * in their order: 「正答：上 上 下 …」 (or 上上下…, also without its name) the right answers, 「音程のずれ：大 中 大 …」 what was
+ * played. Only where it is clear which question they belong to: by their number (Q2 正答：…), or because it is the only one
+ * with as many. only: they are all about this question. → proposals as draftFrom() of js/survey/stimulus.js makes them:
+ * [{ id: "q1.r0", stimulus, answer: [option id], fresh: [] }]
+ */
+export function listsIn(form, text, only = "") {
+  const seen = new Set(), sets = [];
+  for (const { q, no, kind } of candidates(form)) {
+    if (kind !== "choice" || seen.has(q.id) || (only && q.id !== only)) continue;
+    const of = only ? [q.id] : alike(form, q), trials = trialsOf(form, of);
+    of.forEach(id => seen.add(id));
+    if (trials.length > 2) sets.push({ no, trials });
+  }
+  const found = new Map(), at = id => { if (!found.has(id)) found.set(id, { id, said: [], answer: [] }); return found.get(id); };
+  const choice = (word, tr) => { const o = /^\s*\d+\s*$/.test(word) ? null : optionFrom(word, tr.opts); return o || choiceSaid(word, tr.opts) || (o === "" ? "" : null); };
+  const numbered = (word, tr) => { const o = choice(word, tr); return o == null ? optionFrom(word, tr.opts) : o; };
+  for (const line of String(text || "").split(/\r?\n/).map(plain)) {
+    const m = line.match(/^[\s■●・*#\-]*([^：:=＝]{1,60}?)\s*[：:=＝]\s*(.+)$/), q = m && m[1].match(/^[QＱ問]\s*(\d+)\s*の?\s*(.*)$/i), name = (q ? q[2] : m ? m[1] : "").trim(), rest = m ? m[2] : line;
+    if (/[①-⑳]|\d\s*番|[QＱ問]\s*\d/i.test(name)) continue;                             // 「1〜4番：…」: draftFrom() reads these
+    const right = !m || !name || RIGHT_NAME.test(name), here = sets.filter(s => !q || s.no === Number(q[1]));
+    const long = rest.trim().split(/[\s、,，;；・／/|｜]+/), apart = long.length > 1 && long.some(x => [...x].length > 1);
+    const fits = here.flatMap(({ trials }) => {
+      const words = cut(rest, trials.length);
+      if (!words || (apart && words.every(x => [...x].length < 2))) return [];           // 「なし あり なし あり」 is four words, not eight
+      if (right) { const found1 = words.map((x, i) => (m ? numbered : choice)(x, trials[i])); return found1.every(o => o != null) && found1.some(Boolean) ? [{ trials, answers: found1 }] : []; }
+      // The levels of a condition come again; a list for one grid, with a word for each of its rows, may name a sound for each
+      const levels = new Set(words.map(same)).size;
+      return levels > 1 && (levels <= trials.length / 2 || (only && long.length === trials.length)) && words.every(x => x && [...x].length <= 12) ? [{ trials, words }] : [];
+    });
+    if (fits.length !== 1) continue;
+    const { trials, answers, words } = fits[0];
+    trials.forEach((tr, i) => { const x = at(tr.id); if (!words) { if (answers[i] && !x.answer.length) x.answer = [answers[i]]; } else if (!/^[-–—―]$/.test(words[i])) x.said.push(cleanLine(words[i], AN_LIMITS.name)); });
+  }
+  return [...found.values()].map(x => ({ id: x.id, stimulus: x.said.join("・"), answer: x.answer, fresh: [] })).filter(x => x.stimulus || x.answer.length);
 }
 
 /** Put what readText found into a definition: a condition of the same name takes the new levels, one without a name an

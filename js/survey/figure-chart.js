@@ -225,10 +225,15 @@ function drawn(g, most) {
   return !g.small || all.length <= most ? all : [...all].sort((a, b) => k(b) - k(a) || a - b).slice(0, most).sort((a, b) => a - b);
 }
 
+/** Right answers as columns: where the teacher wants them so. */
+const upright = g => g.R.kind === "rate" && g.def.flip === "v";
+/** The highest value that an axis of shares has to reach: of right answers always 100 %. */
+const whole = g => (g.R.kind === "rate" && g.def.unit !== "n" ? 100 : 0);
+
 /** How wide a figure has to be for its names to be read. */
 function needed(g) {
   const { R, def, words } = g, across = (names, more = 0) => 74 + names.length * Math.min(120, Math.max(30 + more, ...names.map(s => longest(s, F.tick) + 10)));
-  if (R.kind === "column") return across(R.cats.map(c => words.cat(c)), Math.max(0, R.bands.length * 13 - 16));
+  if (R.kind === "column" || upright(g)) return across(R.cats.map(c => words.cat(c)), Math.max(0, R.bands.length * 13 - 16));
   if (["box", "violin", "mean"].includes(R.kind) && def.flip === "v") return across(R.xs.map(x => words.place(x)), Math.max(0, R.series.length * 24 - 16));
   if (R.kind === "pair") return 70 + R.series.length * R.xs.length * 62;
   if (R.kind === "heat") return 130 + R.cats.length * 40;
@@ -253,9 +258,9 @@ function bars(g, want) {
   const { R, def, W, pal, small, words, same } = g, T = small ? () => "" : text, at = drawn(g, 6), cats = at.map(i => R.cats[i]), nb = R.bands.length, n = cats.length;
   const shares = def.unit !== "n", whisk = shares && def.share && !small, show = def.parts.values && !small;
   const cells = R.bands.map(b => at.map(i => b.cells[i])), flat = cells.flat(), beside = Math.min(W * 0.42, 320);
-  const up = above(g, small ? [] : cats.map(c => words.cat(c))), names = cats.map(c => (small ? [] : linesOf(words.cat(c), up ? W - 2 * PAD : beside, F.axis, up ? 2 : 3))), lw = small ? 0 : Math.max(20, Math.min(beside, same.names || 0), ...names.flat().map(l => widthOf(l, F.axis)));
+  const up = above(g, small ? [] : cats.map(c => words.cat(c))), names = cats.map(c => (small ? [] : linesOf(words.cat(c), up ? W - 2 * PAD - 8 : beside, F.axis, up ? 2 : 3))), lw = small ? 0 : Math.max(20, Math.min(beside, same.names || 0), ...names.flat().map(l => widthOf(l, F.axis)));
   const label = c => (c.n ? words.share(cellValue(def, c)) : ""), vw = show ? Math.max(same.values || 0, ...flat.map(c => widthOf(label(c), F.value))) + 18 : 12;
-  const x0 = small ? 10 : up ? PAD + 2 : PAD + lw + 10, x1 = W - (small ? 10 : vw + 4), top = Math.max(1e-9, same.top || 0, def.line || 0, ...flat.map(c => (whisk && c.hi != null ? c.hi : cellValue(def, c))));
+  const x0 = small ? 10 : up ? PAD + 2 : PAD + lw + 10, x1 = W - (small ? 10 : vw + 4), top = Math.max(1e-9, same.top || 0, whole(g), def.line || 0, ...flat.map(c => (whisk && c.hi != null ? c.hi : cellValue(def, c))));
   const ax = shares ? shareAxis(top, x1 - x0) : countAxis(top, x1 - x0, 44), X = scale(0, small ? top : ax.hi, x0, x1);
   const axis = axisNames(g, words.value), base = baseName(g, axis.x, x0, x1), over1 = def.line != null && !small ? 16 : 4, under = small ? 6 : 22 + base.h;
   const most = Math.max(1, ...names.map(l => l.length)), lead = up ? most * 17 + 1 : 0;
@@ -266,7 +271,7 @@ function bars(g, want) {
   if (!small) for (const v of ax.ticks) out.push(line(X(v), y0, X(v), y1, v ? pal.grid : pal.dot), T(X(v), y1 + 16, words.tick(v), { fill: pal.muted }));
   cats.forEach((c, i) => {
     const mid = y0 + (i + 0.5) * pitch + lead / 2, group = nb * (t + gap) - gap;
-    names[i].forEach((l, k) => out.push(up ? T(PAD, mid - group / 2 - 6 - (names[i].length - 1 - k) * 17, l, { size: F.axis, fill: pal.ink, anchor: "start", extra: clear(pal) }) : T(x0 - 10, mid + 5 + (k - (names[i].length - 1) / 2) * 17, l, { size: F.axis, fill: pal.ink, anchor: "end" })));
+    names[i].forEach((l, k) => out.push(up ? T(x0 + 5, mid - group / 2 - 6 - (names[i].length - 1 - k) * 17, l, { size: F.axis, fill: pal.ink, anchor: "start", extra: clear(pal) }) : T(x0 - 10, mid + 5 + (k - (names[i].length - 1) / 2) * 17, l, { size: F.axis, fill: pal.ink, anchor: "end" })));
     R.bands.forEach((b, j) => {
       const cell = cells[j][i], y = mid - group / 2 + j * (t + gap), v = cellValue(def, cell), w = X(v) - x0, end = whisk && cell.hi != null ? Math.max(X(v), X(cell.hi)) : X(v);
       let s = bar(x0, y, w, t, "h", barColour(g, b, c), faint(g, c));
@@ -282,7 +287,7 @@ function bars(g, want) {
 function columns(g, want) {
   const { R, def, W, pal, small, words, same } = g, T = small ? () => "" : text, at = drawn(g, 11), cats = at.map(i => R.cats[i]), nb = R.bands.length, n = cats.length;
   const shares = def.unit !== "n", whisk = shares && def.share && !small, cells = R.bands.map(b => at.map(i => b.cells[i])), flat = cells.flat();
-  const top = Math.max(1e-9, same.top || 0, def.line || 0, ...flat.map(c => (whisk && c.hi != null ? c.hi : cellValue(def, c)))), axis = axisNames(g, words.across, words.value), side = sideName(g, axis.y, want ? want - 60 : 200);
+  const top = Math.max(1e-9, same.top || 0, whole(g), def.line || 0, ...flat.map(c => (whisk && c.hi != null ? c.hi : cellValue(def, c)))), axis = axisNames(g, words.across, words.value), side = sideName(g, axis.y, want ? want - 60 : 200);
   const ml = small ? 10 : 56 + side.w, x1 = W - (small ? 10 : PAD), slot = (x1 - ml) / n, names = cats.map(c => (small ? [] : linesOf(words.cat(c), Math.max(18, slot - 6), F.tick, 4)));
   const base = baseName(g, axis.x, ml, x1), under = small ? 6 : 8 + Math.max(1, ...names.map(l => l.length)) * 15 + 4 + base.h;
   const ph = want ? Math.max(small ? 20 : 90, want - under - (small ? 8 : 4)) : Math.max(180, Math.min(300, W * 0.4)), head = small ? 0 : def.parts.values ? 22 : 8, y0 = small ? 8 : 4, y1 = y0 + ph;
@@ -646,5 +651,5 @@ function matrix(g, want) {
   return { h: small ? want : y0 + n * ch + 6, html: out.join("") };
 }
 
-const DRAW = { bar: bars, column: columns, donut, stack: stacked, likert: stacked, heat, cloud, hist: panels, dots: panels, box: glyphs, violin: glyphs, mean: glyphs, pair: slopes, scatter, corr: matrix };
-const LEGEND = { bar: bandLegend, column: bandLegend, stack: answerLegend, likert: answerLegend, box: seriesLegend, violin: seriesLegend, mean: seriesLegend, pair: moveLegend, scatter: pointLegend };
+const DRAW = { bar: bars, column: columns, donut, stack: stacked, likert: stacked, heat, cloud, rate: (g, want) => (upright(g) ? columns : bars)(g, want), hist: panels, dots: panels, box: glyphs, violin: glyphs, mean: glyphs, pair: slopes, scatter, corr: matrix };
+const LEGEND = { bar: bandLegend, column: bandLegend, rate: bandLegend, stack: answerLegend, likert: answerLegend, box: seriesLegend, violin: seriesLegend, mean: seriesLegend, pair: moveLegend, scatter: pointLegend };

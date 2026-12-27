@@ -22,7 +22,8 @@
 //   score   answers in words as numbers: "" (found by itself) | "up" 1, 2, 3 … | "down" | "off"
 //   names   { key: name }, hide [key], order [key], mark [key] (stands out): the keys are "q1=o0" (an answer) and
 //           "q6.r1" (a row or question). Two answers with the same name are counted as one.
-//   right   the answers in `mark` are the right ones, and the result says how many chose them (a quiz knows its own)
+//   right   the answers in `mark` are the right ones, and the result says how many chose them (a quiz knows its own). There
+//           "q6.r1=c0" is the right answer of a row; it is not picked out, but makes the kind "rate" (js/survey/rights.js)
 //   stimulus  what was played, { "q1" or "q6.r1": text }, where the teacher wrote it here; else the text that the question
 //           or the row has in the questionnaire (js/survey/form.js). "": nothing here, though the questionnaire has a text
 //   note    the result in the teacher's own words; a copy, or another year, starts without it
@@ -36,9 +37,10 @@ import { toNumber, isNumeric, isTextual } from "./aggregate.js";
 import { keywords, wordsOf } from "./text-tools.js";
 import { asked } from "./analysis.js";
 import { describe, shareOf, twoGroups, samePeople, manyGroups, independence, together, quantile } from "./figure-stats.js";
+import { NONE, rightsFor, rightsOf } from "./rights.js";
 
 export const FIG_LIMITS = { figs: 30, title: 120, name: 60, axis: 80, note: 1500, where: 4, of: 30, keys: 200, top: 40 };
-export const KINDS = ["bar", "column", "donut", "stack", "likert", "heat", "hist", "dots", "box", "violin", "mean", "pair", "scatter", "corr", "cloud"];
+export const KINDS = ["bar", "column", "donut", "stack", "likert", "heat", "hist", "dots", "box", "violin", "mean", "pair", "scatter", "corr", "cloud", "rate"];
 export const SERIES = 6;                 // colours that stay apart
 const WORDS_TOP = 15, WORDS_MAX = 40;    // frequent words in a figure at first, and at most
 const MINUTES = 1440;
@@ -127,7 +129,8 @@ const minutes = s => { const p = String(s).split(":").map(Number); return p.some
  *   [{ id, no, type (of the question), title, what: "" | "words" | "cats" | "score" | "right", vars, rows (of a grid) }]
  * ctx: { rows (all responses that count), lang, words: { other, yes, no, right, wrong, score }, cats(question id) → { list:
  * [{ id, name }], of(row) → id | null } | null, hide(question id) → words to leave out }. figureOf() also takes
- * sources(score), for a page that draws many figures of the same answers: the sources, worked out once.
+ * sources(score), for a page that draws many figures of the same answers: the sources, worked out once; and right(id) → the
+ * right answers that are known on the page (rightsOf() in js/survey/rights.js), else what the figure and the survey say.
  */
 export function sourcesOf(form, ctx = {}, score = "") {
   const words = ctx.words || {}, rows = ctx.rows || [], out = [], quiz = !!(form.quiz && form.quiz.on);
@@ -144,7 +147,7 @@ export function sourcesOf(form, ctx = {}, score = "") {
       const opts = optionList(q.cols, false, words), find = indexIn(opts), label = new Map((q.resRows || []).filter(r => clean(r.label)).map(r => [r.id, clean(r.label)]));
       const order = q.resRows ? q.resRows.map(r => q.rows.find(x => x.id === r.id)).filter(Boolean) : q.rows;
       const vars = order.map(r => {
-        const own1 = { ...base, id: `${q.id}.${r.id}`, row: label.get(r.id) || clean(r.label) || "—", grid: true, hard: true };
+        const own1 = { ...base, id: `${q.id}.${r.id}`, row: label.get(r.id) || clean(r.label) || "—", asked: clean(r.label), grid: true, hard: true };
         return q.type === "grid" ? choice(own1, opts, score, a => (isObj(a[q.id]) ? a[q.id][r.id] : null))
           : { ...own1, hard: false, type: "multi", opts, at: x => { const v = isObj(x.answers[q.id]) ? x.answers[q.id][r.id] : null; return Array.isArray(v) ? v.map(find).filter(k => k >= 0) : null; } };
       });
@@ -187,7 +190,7 @@ export function sourcesOf(form, ctx = {}, score = "") {
 }
 
 /** What figureOf() and the others take as ctx, for a page that draws many figures of the same answers: the sources are worked
- *  out once. more: lang, words, cats, hide. */
+ *  out once. more: lang, words, cats, hide, right. */
 export function ctxOf(form, rows, more = {}) {
   const memo = new Map(), ctx = { rows, ...more };
   ctx.sources = (score = "") => { if (!memo.has(score)) memo.set(score, sourcesOf(form, ctx, score)); return memo.get(score); };
@@ -256,7 +259,8 @@ export function pick(sources, { of, by }, id, on) {
 
 // ---------------------------------------------------------------- the kinds that fit
 
-/** The kinds of figure for these variables, the usual one first. grouped: there is a group to compare (levels: how many). */
+/** The kinds of figure for these variables, the usual one first. grouped: there is a group to compare (levels: how many).
+ *  Where right answers are known, there is one more: "rate" (figureOf). */
 export function kindsFor(vars, grouped = false, levels = 2) {
   if (!vars.length) return [];
   const v = vars[0], m = vars.length, one = m === 1, n = v.opts ? v.opts.filter(o => !o.other).length : 0, colours = n <= SERIES || v.type === "ord", side = levels <= SERIES;
@@ -281,7 +285,7 @@ export function kindsFor(vars, grouped = false, levels = 2) {
   if (one) return grouped ? ["box", "violin", "mean", "hist", "dots"] : ["hist", "dots", "box", "violin", "mean"];
   return some(m === 2 && "pair", "box", "violin", "mean", m === 2 && "scatter", m > 2 && "pair", m > 2 && "corr");
 }
-export const FAMILY = { bar: "count", column: "count", donut: "count", stack: "count", likert: "count", heat: "count", cloud: "count", hist: "dist", dots: "dist", box: "dist", violin: "dist", mean: "dist", pair: "pair", scatter: "xy", corr: "corr" };
+export const FAMILY = { bar: "count", column: "count", donut: "count", stack: "count", likert: "count", heat: "count", cloud: "count", rate: "count", hist: "dist", dots: "dist", box: "dist", violin: "dist", mean: "dist", pair: "pair", scatter: "xy", corr: "corr" };
 
 /** Whether each person is drawn as a dot beside a box or a mean: as chosen, or where they do not get in each other's way. */
 export function showsDots(R, def) {
@@ -366,9 +370,10 @@ export function playedOf(form, def, vars, { all = false } = {}) {
 
 /** What is known now of every question and row: Map of its id → { text, right }. text: what was played, as the first figure with
  *  words of its own says it, else the questionnaire; right: the answers that the teacher has marked as the right ones in the
- *  figure of this question (a quiz has its own: rightOf). */
-export function notesNow(form, defs) {
-  const out = new Map([...playedIn(form)].map(([id, text]) => [id, { text, right: [] }]));
+ *  figure of this question, and of a row those that are known, from wherever (known: as in ctx.right). A quiz has its own. */
+export function notesNow(form, defs, known = null) {
+  const all = known ? null : rightsOf(form, { figs: defs }), quiz = !!(form.quiz && form.quiz.on), keyed = new Set(questions(form).filter(q => quiz && q.key && q.key.answer != null).map(q => q.id));
+  const out = new Map([...playedIn(form)].map(([id, text]) => [id, { text, right: id.includes(".") && !keyed.has(id.split(".")[0]) ? (known ? known(id) : all.get(id)) || [] : [] }]));
   for (const d of [...defs].reverse()) {
     for (const [id, text] of Object.entries(d.stimulus)) if (out.has(id)) out.get(id).text = text;
     const [id] = d.of;
@@ -379,13 +384,15 @@ export function notesNow(form, defs) {
 /** Is this question, or this row of a grid, drawn in the figure? */
 export const drawnIn = (def, id) => def.of.some(o => o === id || o.split(/[.#]/)[0] === id || id.startsWith(o + "."));
 /** A figure with notes for its questions, list: [{ id, stimulus, answer: [option id, …] }] (either may be left out): what was
- *  played, and in the figure of one question the right answer, [] for none. Where nothing changes, the figure itself. */
+ *  played, and the right answer, [] for none: of a question in the figure of it alone, of a row wherever it is drawn. Where
+ *  nothing changes, the figure itself. */
 export function withNotes(form, def, list, ctx = {}) {
   const said = playedIn(form), stimulus = { ...def.stimulus };
   let { mark, right } = def;
   for (const { id, stimulus: text, answer } of list) {
     if (!drawnIn(def, id)) continue;
     if (text != null) { if (text === said.get(id)) delete stimulus[id]; else stimulus[id] = text; }
+    if (answer && id.includes(".")) { mark = [...mark.filter(k => !k.startsWith(id + "=")), ...(answer.length ? answer : [NONE]).map(o => `${id}=${o}`)]; right = true; continue; }
     if (!answer || def.of.length !== 1 || def.of[0] !== id || rightOf(form, id).length) continue;
     const others = mark.filter(k => !k.startsWith(id + "="));
     if (answer.length) { mark = [...others, ...answer.map(o => `${id}=${o}`)]; right = true; } else if (right) { mark = others; right = false; }
@@ -490,6 +497,19 @@ function fits(sources, where, words) {
   return r => tests.every(f => f(r));
 }
 
+/** These questions, or rows of a grid, with the right answer in the place of the answers: was it chosen? Without those that have
+ *  none. Of several ticks, just the right ones; and who chose an answer that other figures hide (わからない) was not right.
+ *  answer: [{ key, label }]; played: what was played there */
+function rated(form, def, vars, known, words) {
+  const opts = [{ id: "1", label: words.right || "1" }, { id: "0", label: words.wrong || "0" }], said = playedIn(form);
+  return vars.flatMap(v => {
+    const right = !v.opts || v.text || v.type === "yes" ? [] : known(v.id).map(o => v.opts.findIndex(x => x.id === o)).filter(k => k >= 0);
+    if (!right.length) return [];
+    const is = a => (v.type === "multi" ? a.length === right.length && a.every(k => right.includes(k)) : right.includes(a));
+    return [{ ...v, type: "yes", opts, pts: null, two: false, answer: right.map(k => ({ key: `${v.key}=${v.opts[k].id}`, label: v.opts[k].label })), played: own(def.stimulus, v.id) ? def.stimulus[v.id] : said.get(v.id) || "", at: r => { const a = v.at(r); return a == null ? null : is(a); } }];
+  });
+}
+
 const ALL = { id: "", key: "", label: "", c: 0 };
 /** Does the order of the answers mean something to this kind of figure? Then only the rows are put in order by value. */
 const byValue = (list, value, sort) => (sort === "desc" || sort === "asc" ? list.map((x, i) => ({ x, i, v: value(x, i) })).sort((a, b) => (sort === "desc" ? b.v - a.v : a.v - b.v) || a.i - b.i).map(e => e.x) : list);
@@ -498,6 +518,8 @@ const byValue = (list, value, sort) => (sort === "desc" || sort === "asc" ? list
  * Work a figure out. → { kind, kinds, vars, group (or null), people (rows in the figure), asked (rows that count), …}, or
  * the same with kind "" when nothing fits or is chosen yet. By family:
  *   count  cats: [{ id, key, label, other, c, pt }], bands: [{ key, label, c, v, g, n, cells: [{ k, n, p, lo, hi }] }], test
+ *          kind "rate", the share of right answers to each of several questions or rows: vars are yes or no (rated()), all are
+ *          the variables themselves, left: those without a right answer, which are not in the figure
  *   dist   xs, series, cells[x][series]: { …describe(), vals: [{ no, v }] }, unit, axis, test
  *   pair   xs, series, cells, folk: [{ no, s, v: [numbers] }], moves: { up, same, down } (of two), test
  *   xy     x, y (variables), series, pts: [{ no, s, x, y }], fits: [per series], test
@@ -507,17 +529,21 @@ export function figureOf(form, def, rows, ctx = {}) {
   const sources = ctx.sources ? ctx.sources(def.score) : sourcesOf(form, { ...ctx, rows }, def.score), words = ctx.words || {};
   const all = drawn(sources, def.of), vars = shownVars(all, def), gv = def.by ? variable(sources, def.by, words) : null;
   const who = rows.filter(fits(sources, def.where, words)), group = gv ? groupsOf(gv, def, who) : null;
-  const grouped = !!group && group.levels.length > 0, kinds = kindsFor(vars, grouped, grouped ? group.levels.length : 1);
+  const grouped = !!group && group.levels.length > 0, usual = kindsFor(vars, grouped, grouped ? group.levels.length : 1);
+  // Several rows or questions with known right answers: how many were right. Of a grid, where these were given for its rows, first
+  const known = rightsFor(form, def, ctx.right), marked = vars.length > 1 && !(grouped && group.levels.length > SERIES) ? rated(form, def, vars, known, words) : [];
+  const kinds = marked.length < 2 ? usual : vars.every(v => v.grid) ? ["rate", ...usual] : [...usual, "rate"];
   const kind = kinds.includes(def.kind) ? def.kind : kinds[0] || "", R = { kind, kinds, vars, all, group: grouped ? group : null, sources, asked: who.length, of: rows.length, people: 0, test: null };
   if (!kind) return R;
-  return { count: counts, dist: spreads, pair: changes, xy: pairs, corr: matrix }[FAMILY[kind]](R, def, who, form);
+  if (kind === "rate") Object.assign(R, { vars: marked, left: vars.filter(v => !marked.some(x => x.id === v.id)) });
+  return { count: counts, dist: spreads, pair: changes, xy: pairs, corr: matrix }[FAMILY[kind]](R, def, who, form, known);
 }
 
 const levelsOf = R => (R.group ? R.group.levels : [ALL]);
 const placesOf = (R, r) => (R.group ? R.group.of(r) : [0]);
 const nameOf = (v, def) => def.names[v.id] || v.row || v.title;
 
-function counts(R, def, who, form) {
+function counts(R, def, who, form, known) {
   const v = R.vars[0], yes = v.type === "yes", multi = v.type === "multi", levels = levelsOf(R), people = new Set();
   const { list, to } = yes ? { list: R.vars.map((x, i) => ({ id: x.id, key: x.id, label: nameOf(x, def), other: false, c: i, pt: null })), to: null } : shownOptions(v, def);
   const bands = (yes ? [null] : R.vars).flatMap((x, i) => levels.map((g, j) => ({ key: [x && x.id, g.key].filter(Boolean).join("|"), label: x ? nameOf(x, def) : "", g: j, c: R.group ? g.c : i, v: i, level: g, x, n: 0, cells: list.map(() => ({ k: 0, n: 0 })) })));
@@ -552,9 +578,9 @@ function counts(R, def, who, form) {
     const pts = list.map((c, i) => (c.pt == null ? i : c.pt)), score = i => { const own1 = bands.filter(b => b.v === i), n = sum(own1.map(b => b.n)); return n ? sum(own1.map(b => sum(b.cells.map((c, k) => c.k * pts[k])))) / n : -1; };
     rowsIn = byValue(R.vars.map((_, i) => i), score, sort).flatMap(i => bands.filter(b => b.v === i));
   } else if (R.group && !yes) rowsIn = bands;
-  const top = def.top || (v.text ? WORDS_TOP : 0);
+  const top = R.kind === "rate" ? 0 : def.top || (v.text ? WORDS_TOP : 0);
   if (top && !perRow) order = order.slice(0, top);
-  if (R.vars.length === 1) R.right = rightIn(form, def, v);
+  if (R.vars.length === 1) R.right = rightIn(form, def, v, known);
   // Answers, but nothing to show of them: no word that two people wrote, or every option hidden
   if (!order.length) return { ...R, people: 0, answered: people.size, cats: [], bands: [], multi, yes, middle: null };
   return { ...R, cats: order.map(k => list[k]), bands: rowsIn.map(b => ({ ...b, cells: order.map(k => b.cells[k]) })), multi, yes, test, middle: middleOf(list, order, v) };
@@ -688,7 +714,8 @@ export function suggestions(form, ctx = {}, most = 10) {
     add([a.id, b.id], "", "pair");
     paired.add(a.id).add(b.id);
   }
-  for (const s of grids) add([s.id], "", usual(s));
+  const known = ctx.right || (m => id => m.get(id))(rightsOf(form)), rate = s => s.vars.filter(v => (known(v.id) || []).length).length > 1;
+  for (const s of grids) { if (rate(s)) add([s.id], "", "rate"); add([s.id], "", usual(s)); }
   // Scales that go together, side by side
   const sets = new Map();
   for (const s of scales) { const k = scales.findIndex(x => alike(first(x), first(s))); sets.set(k, [...(sets.get(k) || []), s.id]); }
@@ -705,7 +732,7 @@ export function suggestions(form, ctx = {}, most = 10) {
   for (const s of list) if (s.what === "words") add([s.id], "", "cloud");
   for (const s of nums) add([s.id], "", "hist");
   if (nums.length > 1) add([nums[0].id, nums[1].id], "", "scatter");
-  for (const s of list) if (s.type === "checkgrid") add([s.id], "", "heat");
+  for (const s of list) if (s.type === "checkgrid") { if (rate(s)) add([s.id], "", "rate"); add([s.id], "", "heat"); }
   // A short survey: the same answers in other ways
   if (out.length < 4 && out[0]) { const s = list.find(x => x.id === out[0].of[0]); if (s) for (const k of kindsFor(s.vars).slice(0, 5)) add([s.id], "", k); }
   const seen = new Set(), times = new Map();
@@ -733,10 +760,12 @@ export function rightOf(form, id) {
   const q = form.quiz && form.quiz.on ? questions(form).find(x => x.id === id) : null, a = q && q.key && ["radio", "dropdown", "checkbox"].includes(q.type) ? q.key.answer : null;
   return a == null ? [] : [].concat(a).map(o => `${id}=${o}`);
 }
-/** The same for a figure of one question: what the quiz says, else the answers that the teacher has marked as the right ones. */
-function rightIn(form, def, v) {
-  const known = rightOf(form, v.id);
-  return known.length || !def.right ? known : def.mark.filter(k => k.startsWith(v.key + "="));
+/** The same for a figure of one question: what the quiz says, else the answers that the teacher has marked as the right ones; for
+ *  one of one row, what is known of it. */
+function rightIn(form, def, v, known) {
+  if (v.grid && !v.key.startsWith("$")) return known(v.id).map(o => `${v.key}=${o}`);
+  const quiz = rightOf(form, v.id);
+  return quiz.length || !def.right ? quiz : def.mark.filter(k => k.startsWith(v.key + "="));
 }
 
 // ---------------------------------------------------------------- questions with the same choices, figures in one style

@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FORM, ROWS, RIGHT, PLAYED } from "./fixtures/sound-class.mjs";
+import * as PITCH from "./fixtures/pitch-class.mjs";
 import { wordsOf } from "./words.mjs";
 import { checkAnswers, cleanForm } from "../../js/survey/form.js";
 import { catsOf, choicesOf, fingerprint, inOrder, resultsOf, rowsOf, sortInto, stateOf, textsOf } from "../../js/survey/answers.js";
@@ -78,6 +79,19 @@ test("the figures of an earlier handout of the same questions, until this one ha
   assert.equal(ask(null), 8);
   assert.equal(ask({ v: 1, q: {}, figs: [] }), 0, "deleted here on purpose");
   assert.equal(ask({ v: 1, q: {}, figs: EIGHT.slice(0, 3) }), 3);
+});
+
+test("the right answers of a grid that the results page knows: from its figures, from 条件別に集計, from an earlier handout", async () => {
+  const words = sourceWords(await wordsOf("ja")), form = PITCH.FORM, items = PITCH.ROWS.map(r => ({ device: r.dev, value: checkAnswers(form, r.answers).value, updated_at: r.at, n: 1, omit: 0 }));
+  const read = (state, more = {}) => resultsOf(form, items, stateOf({ v: 1, q: {}, ...state }), { sid: "3333333", lang: "ja", words, ...more });
+  const rate = x => { const [s] = sheetsOf(form, x.defs, x.ctx, {}), R = s.figs[0].R; return R.kind === "rate" ? R.cats.map((_, i) => R.bands[0].cells[i].k) : null; };
+  const right = Object.fromEntries(PITCH.RIGHT.map((o, i) => ["g1.r" + (i + 1), o])), an = [{ id: "a1", of: ["g1"], right }];
+  assert.equal(rate(read({})), null, "nothing is known: the answers are shown as they are");
+  assert.deepEqual(rate(read({ an })), PITCH.OK);
+  assert.deepEqual(rate(read({ figs: [{ id: "g1", of: ["g1"], mark: Object.entries(right).map(([r, o]) => `${r}=${o}`), right: true }] })), PITCH.OK);
+  assert.deepEqual(rate(read({}, { keptAn: [{ sid: "2222222", at: 1, form, an }] })), PITCH.OK, "of the same questions last year");
+  assert.equal(rate(read({ an: [] }, { keptAn: [{ sid: "2222222", at: 1, form, an }] })), null, "deleted here on purpose");
+  assert.equal(rate(read({ an: [null, 5, { right: "?" }] })), null, "what cannot be read is no answer");
 });
 
 test("only whole answers, hidden words and the categories count as on the results page", async () => {

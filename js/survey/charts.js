@@ -2,8 +2,9 @@
 // Used on the teacher's results page and on the student page (for the results students may see).
 //   resultNode(q, r, opts) → an element
 //     q: the question (js/survey/form.js); r: its result (js/survey/aggregate.js, or a student view item)
-//     opts.t: the page's t(); opts.key: the quiz key (marks the right answer); opts.mine: this student's answer;
-//     opts.teacher: also list "Other" texts (teacher's page only)
+//     opts.t: the page's t(); opts.key: the quiz key (marks the right answer), of a grid also right answers that the teacher
+//     has given on the results page (js/survey/rights.js); opts.mine: this student's answer; opts.teacher: also list "Other"
+//     texts, and of a grid with a key how many were right (teacher's page only)
 // Styles: css/survey.css (.sv-*).
 
 import { el } from "../util.js";
@@ -94,23 +95,31 @@ function scaleNode(q, r, { t, mine }) {
   return el("div", { class: "sv-result" + (q.type === "rating" ? " rating " + (q.icon || "star") : "") }, bars(t, rows, r.n), statsLine(t, r));
 }
 
-function gridNode(q, r, { t, key, mine }) {
-  const head = el("tr", {}, el("th", { scope: "col", class: "sr-only-text", text: t("sv.res.gridRow") }), q.cols.map(c => el("th", { scope: "col", class: "ugc", text: c.label || "—" })));
+function gridNode(q, r, { t, key, mine, teacher }) {
+  // The share of right answers of each row, and of all together. Of several ticks the counts do not tell it.
+  const rated = teacher && q.type === "grid" && key && key.answer && q.rows.some(x => key.answer[x.id] != null), all = { k: 0, n: 0 };
+  const share = (k, n) => el("td", { class: "sv-grid-rate" }, el("b", { class: "num", text: n ? `${pct(k, n)}%` : "—" }));
+  const head = el("tr", {}, el("th", { scope: "col", class: "sr-only-text", text: t("sv.res.gridRow") }), q.cols.map(c => el("th", { scope: "col", class: "ugc", text: c.label || "—" })), rated ? el("th", { scope: "col", class: "sv-grid-rate", text: t("sv.res.rate") }) : null);
   const body = resultRows(q).map(row => {
     const counts = (r.counts && r.counts[row.id]) || {};
     const n = (r.rowsN && r.rowsN[row.id]) || 0;
     const right = key && key.answer && key.answer[row.id] != null ? asSet(key.answer[row.id]) : new Set();
-    const my = mine && mine[row.id] != null ? asSet(mine[row.id]) : new Set();
+    const my = mine && mine[row.id] != null ? asSet(mine[row.id]) : new Set(), hits = [...right].reduce((a, id) => a + (counts[id] || 0), 0);
+    if (right.size) { all.k += hits; all.n += n; }
     return el("tr", {},
       el("th", { scope: "row", class: "ugc" }, row.label || "—", row.row ? el("span", { class: "sv-rowsub", text: `（${row.row}）` }) : null),
       q.cols.map(c => {
         const k = counts[c.id] || 0, p = pct(k, n);
         return el("td", { class: (right.has(c.id) ? "right " : "") + (my.has(c.id) ? "mine" : ""), style: `--p:${n ? k / n : 0}` },
           el("span", { class: "num", text: String(k) }), el("span", { class: "sv-pct", text: ` ${p}%` }));
-      }));
+      }),
+      rated ? (right.size ? share(hits, n) : el("td", { class: "sv-grid-rate", text: "—" })) : null);
   });
+  // Rows that are just called 1番, 2番 … leave the room to the numbers: on a phone the whole table is in sight
+  const brief = resultRows(q).every(x => [...`${x.label || ""}${x.row || ""}`].length < 7);
   return el("div", { class: "sv-result" },
-    el("div", { class: "tablewrap" }, el("table", { class: "sv-grid" }, el("thead", {}, head), el("tbody", {}, body))));
+    el("div", { class: "tablewrap" }, el("table", { class: "sv-grid" + (brief ? " brief" : "") }, el("thead", {}, head), el("tbody", {}, body),
+      rated ? el("tfoot", {}, el("tr", {}, el("th", { scope: "row", colspan: String(q.cols.length + 1), text: t("sv.res.rateAll") }), share(all.k, all.n))) : null)));
 }
 
 function histogram(values, maxBins = 8) {

@@ -8,15 +8,17 @@
 // Above the figures stand the ways to deal with many at once: 結果を画像にして配る, one picture for each section of the survey
 // (js/survey/section-card.js), and for questions with the same choices a line that makes all of their figures, or gives
 // them one style (js/survey/style-card.js). Under each figure: what was played, as the teacher writes it for the class, or
-// as it is taken from the notes of the class for all questions at once (js/survey/stimulus-card.js).
-//   createFigures({ form, state, save, rows, anyone, ui, about, saveCsv, earlier, cats, hide, sample, open, counted })
-//     → { node, button(id), count(), show(on), update(), destroy(), notes(), drawn(id), tellAll(list, { make }) }
+// as it is taken from the notes of the class for all questions at once, with the right answers (js/survey/stimulus-card.js).
+//   createFigures({ form, state, save, rows, anyone, ui, about, saveCsv, earlier, cats, hide, sample, open, counted, righted })
+//     → { node, button(id), count(), show(on), update(), destroy(), notes(), drawn(id), tellAll(list, { make, stay }), right(id),
+//         tell(question id), others() }
 //     state.figs: the definitions (js/survey/figure.js), kept by the panel; state.figFrom: the day of the handout they
 //     come from, until the teacher has read the line that says so. ui: a Map with what is open, which lives as long as
 //     the panel. rows(): [{ answers, dev, at, no }], the answers that count; anyone(): is there any answer at all?
 //     about(): { title, survey, day } for the files; saveCsv(lines, name); earlier(): { figs, at } to start with, or null
 //     cats(question), hide(question): the teacher's categories and hidden words of written answers; sample(): one
 //     made-up set of answers, as stored; open(): bring this tab to the front; counted(): the number of figures changed;
+//     righted(): other right answers are known than before (right(id): those of a question or a row, js/survey/rights.js);
 //     others: a node that stands between the figures and おすすめの図 (the cards of 条件別の集計); offers(): the buttons
 //     that make one of those. state.sheet: the choices of the pictures to hand out. ai: what js/survey/stimulus-card.js needs
 // Styles: .sv-fig-* in css/survey-panel.css.
@@ -38,12 +40,13 @@ import {
 } from "./figure.js";
 import { figSvg, footHeight } from "./figure-chart.js";
 import {
-  sourceWords, varName, levelText, groupText, titleOf, figWords, resultText, textOf, tableOf, csvLines, figReport, playedText,
+  sourceWords, varName, levelText, groupText, titleOf, figWords, resultText, textOf, tableOf, csvLines, figReport, playedText, rateNames,
 } from "./figure-text.js";
 import { cleanSheet } from "./section-report.js";
 import { openSheets } from "./section-card.js";
 import { alikeOf, figsOf, openStyle } from "./style-card.js";
 import { openPlayed } from "./stimulus-card.js";
+import { rightsOf, NONE } from "./rights.js";
 import { w, p, copyOf, between, without, same, fill, field, seg, menu, flag, number, thumb, styleParts } from "./figure-set.js";
 
 const WIDTH = { min: 480, max: 860, phone: 640, report: 760, png: 1920 };        // of the sheet; of a saved picture in px
@@ -77,7 +80,7 @@ if (typeof document !== "undefined") {
 
 export function createFigures({
   form, state, save, rows, anyone = () => rows().length > 0, ui, about, saveCsv, earlier = () => null, cats = () => null, hide = () => [], sample = () => null,
-  open = () => {}, counted = () => {}, others = null, offers = () => [], ai = null,
+  open = () => {}, counted = () => {}, righted = () => {}, others = null, offers = () => [], ai = null,
 }) {
   if (!Array.isArray(state.figs)) {
     const last = earlier();
@@ -93,11 +96,34 @@ export function createFigures({
   let gone = null;                                          // the figure deleted last: { def, i, title }
   let D = null;                                             // the answers that are drawn: { rows, ctx, made }
   let on = false, stale = true, held = false, large = null;
+  let undrawn = false;                                      // figures came or went while the tab was closed
 
   const tab = ui.get("~tab") || { ideas: null, made: null };             // ideas: open or not, once the teacher has chosen
   ui.set("~tab", tab);
   const uiOf = id => { if (!ui.has(id)) ui.set(id, { open: false, tableOpen: false, edit: false, folds: {} }); return ui.get(id); };
-  const keep = () => { state.figs = defs; save(); counted(); for (const id of buttons.keys()) nameButton(id); };
+  const keep = () => { state.figs = defs; save(); counted(); for (const id of buttons.keys()) nameButton(id); knowAgain(); };
+
+  // ---------------------------------------------------------------- the right answers that this page knows
+
+  // From a quiz, the figures and 条件別に集計 (js/survey/rights.js); worked out again when one of these has changed
+  let known = null, knew = null;
+  const rights = () => known || (known = rightsOf(form, { figs: defs, an: Array.isArray(state.an) ? state.an : [] }));
+  const right = id => rights().get(id) || [];
+  function knowAgain() {
+    known = null;
+    const now = JSON.stringify([...rights()]);
+    if (now === knew) return false;
+    knew = now;
+    righted();
+    return true;
+  }
+  /** The right answers of rows, "q1.r0=c0", are no matter of looks: they stay when the looks start anew. */
+  const isFact = k => /^[^=]+\.[^=]+=/.test(k), facts = def => def.mark.filter(isFact);
+  /** Those that the teacher has given for the rows of these questions, for a new figure: it keeps them, whatever becomes of the
+   *  others. (Those of a quiz, and of the names in the results, are in the survey itself.) */
+  const always = rightsOf(form);
+  const factsOf = of => [...rights()].filter(([id, l]) => id.includes(".") && of.some(x => x.split(/[.#]/)[0] === id.split(".")[0]) && (always.get(id) || []).join() !== l.join())
+    .flatMap(([id, l]) => (l.length ? l : [NONE]).map(o => `${id}=${o}`));
 
   // ---------------------------------------------------------------- the answers
 
@@ -108,7 +134,8 @@ export function createFigures({
   }
   function read() {
     const real = anyone(), list = real ? rows() : madeUp();
-    D = { rows: list, ctx: ctxOf(form, list, { lang: lang(), words: sourceWords(t), ...(real ? { cats, hide } : {}) }), made: !real && list.length > 0 };
+    known = null;
+    D = { rows: list, ctx: ctxOf(form, list, { lang: lang(), words: sourceWords(t), right, ...(real ? { cats, hide } : {}) }), made: !real && list.length > 0 };
   }
   /** The figure that this question starts with. The answers may have come while this tab was out of sight. */
   const firstOf = id => { if (stale) read(); return firstFig(form, id, defs, D.ctx); };
@@ -149,8 +176,23 @@ export function createFigures({
   const give = el("section", { class: "card sv-fig-give", "aria-labelledby": "figGive", "data-testid": "fig-give" },
     el("h3", { class: "h-sm", id: "figGive" }, w("c.give")), el("p", { class: "hint" }, w(parted ? "c.give.lead" : "c.give.leadOne")),
     el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", "data-testid": "fig-sheets", onclick: () => dialog(openSheets(src, { closed: () => { tab.dlg = null; } })) }, w(parted ? "c.give.sheets" : "c.give.sheet")),
-      ai ? el("button", { type: "button", class: "btn", "data-testid": "fig-tell", onclick: () => dialog(openPlayed(src, { kept: tab.tell || (tab.tell = {}), closed: () => { tab.dlg = null; } })) }, w("c.tell")) : null));
+      ai ? el("button", { type: "button", class: "btn", "data-testid": "fig-tell", onclick: () => tell() }, w("c.tell")) : null));
   give.hidden = !questions(form).length;
+  /** 音の説明と正解: of all questions, or of this one, a grid. stay: what comes of it is seen where the button was; applied():
+   *  called right before it is there. */
+  function tell(about1 = "", { stay = false, applied = () => {} } = {}) {
+    const all = tab.tells || (tab.tells = {});
+    dialog(openPlayed(src, { kept: all[about1] || (all[about1] = {}), only: about1, stay, applied, closed: () => { tab.dlg = null; } }));
+  }
+  const gridOf = R => { const v = R.all[0]; return v && v.grid && !v.key.startsWith("$") && R.all.every(x => x.key === v.key) ? v : null; };
+  /** 正解を入れる, or 正解を直す, for the grid that a figure shows; null for other figures, and in a quiz, which has them. */
+  function rightButton(R, attrs) {
+    const v = gridOf(R);
+    if (!v || rightOfQuiz(v.key)) return null;
+    const some = R.all.some(x => right(x.id).length), q = qName(v.no);
+    return el("button", { type: "button", "aria-label": p(some ? "c.right.editOf" : "c.right.addOf", { q }), ...attrs, onclick: () => tell(v.key) }, w(some ? "c.right.edit" : "c.right.add"));
+  }
+  const rightOfQuiz = id => { const q = form.quiz && form.quiz.on ? questions(form).find(x => x.id === id) : null; return !!q && !!q.key && q.key.answer != null; };
   const bars = el("div", { class: "sv-fig-bars", "data-testid": "fig-bars" });
   const newBtn = el("button", { type: "button", class: "btn", "data-testid": "fig-new", onclick: () => make({ of: [] }) }, w("c.new"));
   const allBtn = el("button", { type: "button", class: "btn", "data-testid": "fig-all", onclick: () => saveAll() }, w("c.all"));
@@ -177,8 +219,9 @@ export function createFigures({
   const lit0 = of => (of.length === 1 ? rightOf(form, of[0]) : []);
   function make(raw) {
     if (defs.length >= FIG_LIMITS.figs) { toast(w("c.max", { max: FIG_LIMITS.figs })); return; }
-    add(clean({ mark: lit0(raw.of), stimulus: heard(raw.of), ...raw, id: freshId() }), defs.length, { settings: true });
+    add(clean({ ...withFacts(lit0(raw.of), raw.of), stimulus: heard(raw.of), ...raw, id: freshId() }), defs.length, { settings: true });
   }
+  const withFacts = (mark, of) => { const l = factsOf(of); return l.length ? { mark: [...mark, ...l], right: true } : { mark }; };
   /** What was played in these questions, as the teacher has written it under another figure. */
   const heard = of => Object.assign({}, ...defs.map(d => Object.fromEntries(Object.entries(d.stimulus).filter(([k]) => of.some(x => x.split(/[.#]/)[0] === k.split(".")[0])))));
   /** Where the figure of a question belongs among the others: beside those of the questions with the same choices, else beside
@@ -194,7 +237,7 @@ export function createFigures({
   /** A figure for each of these questions, as many as there is room for; `more` may add something to each. */
   function makeEach(ids, more = d => d) {
     return ids.slice(0, Math.max(0, FIG_LIMITS.figs - defs.length)).map(id => {
-      const def = more(clean({ ...firstOf(id), stimulus: heard([id]), id: freshId() }));
+      const first1 = firstOf(id), def = more(clean({ ...first1, ...withFacts(first1.mark.filter(k => !isFact(k)), [id]), stimulus: heard([id]), id: freshId() }));
       ui.delete(def.id);
       defs.splice(placeOf(id), 0, def);
       return def;
@@ -220,11 +263,14 @@ export function createFigures({
   /**
    * What was played, and the right answers, for many questions at once, list: [{ id ("e1" | "g1.r0"), stimulus, answer: [option
    * id, …] }] (either may be left out): into the figures that show them and, with `make`, into a new one for each question that
-   * is in none. → { told: questions that got something, made: new figures, left: questions without room for one }
+   * is in none. The first right answers of a grid turn the figure of it alone into that of how many were right, whatever it was.
+   * stay: this tab is not brought to the front. → { told: questions that got something, made: new figures, left: questions
+   * without room for one }
    */
-  function tellAll(list, { make: some = true } = {}) {
+  function tellAll(list, { make: some = true, stay = false } = {}) {
     const was = [], qOf = x => x.id.split(".")[0], has = id => defs.some(d => drawnIn(d, id)), told = new Set();
     const none = !some ? [] : [...new Set(list.filter(x => (x.stimulus || (x.answer && x.answer.length)) && !has(x.id)).map(qOf))];
+    const fresh = [...new Set(list.filter(x => x.id.includes(".") && x.answer && x.answer.length).map(qOf))].filter(q => ![...rights()].some(([id, l]) => l.length && id.startsWith(q + ".")));
     for (const d of defs) {
       const next = withNotes(form, d, list, D.ctx);
       if (next === d) continue;
@@ -232,12 +278,17 @@ export function createFigures({
       Object.assign(d, next);
       for (const x of list) if (drawnIn(d, x.id)) told.add(qOf(x));
     }
+    for (const q of fresh) {
+      const mine = defs.filter(d => d.of.length === 1 && d.of[0] === q && !d.by && was.some(x => x.id === d.id));
+      if (mine.length && !mine.some(d => !d.kind)) mine[0].kind = "";
+    }
     const made = makeEach(none, def => withNotes(form, def, list, D.ctx)), left = none.length - made.length;
     for (const d of made) told.add(d.of[0].split(/[.#]/)[0]);
     if (!told.size) { if (left) toast(w("c.max", { max: FIG_LIMITS.figs })); return { told: 0, made: 0, left }; }
     redrawn();
-    if (made.length) showNew(made); else open();
-    say([w("c.tell.done", { n: told.size }), made.length ? w("c.tell.made", { n: made.length }) : "", noRoom(left)], "fig-untell", () => {
+    if (stay) listAgain(); else if (made.length) showNew(made); else open();
+    const n = told.size, one = n === 1 && list.some(x => x.id.includes(".") && x.answer && x.answer.length), texts = list.some(x => x.stimulus);
+    say([one ? w("c.tell.doneOf", { q: qName(questions(form).findIndex(q => told.has(q.id)) + 1) }) : w(texts ? "c.tell.done" : "c.tell.doneRight", { n }), made.length ? w("c.tell.made", { n: made.length }) : "", noRoom(left)], "fig-untell", () => {
       for (const x of was) { const d = defs.find(y => y.id === x.id); if (d) Object.assign(d, clean(x)); }
       if (made.length) takeOut(made);
       redrawn();
@@ -251,8 +302,10 @@ export function createFigures({
       if (c) { if (sizes) sizes.unobserve(c.pic); cards.delete(def.id); }
     }
     keep();
-    drawList();
+    listAgain();
   }
+  /** The list as it is now, or when the tab is opened. */
+  const listAgain = () => { if (on) drawList(); else stale = undrawn = true; };
   /** These figures in the style of `like`, a definition. What was there comes back at a press. */
   function restyle(ids, like, { items = false, said = "c.style.done" } = {}) {
     const style = styleOf(like, work(like).kind), was = [], stay = [];
@@ -270,7 +323,7 @@ export function createFigures({
       redrawn();
     } });
   }
-  const redrawn = () => { keep(); for (const c of cards.values()) c.update(); drawTop(); drawIdeas(); };
+  const redrawn = () => { keep(); if (!on) { stale = true; return; } for (const c of cards.values()) c.update(); drawTop(); drawIdeas(); };
   const freshId = () => newFigId(new Set([...defs.map(d => d.id), ...(gone ? [gone.def.id] : [])]));
   function add(def, i, { settings = false } = {}) {
     if (settings) for (const c of cards.values()) c.fold();         // one figure at a time is being worked on
@@ -305,6 +358,7 @@ export function createFigures({
 
   /** The cards in their order, and the lines between them. */
   function drawList() {
+    undrawn = false;
     const kids = defs.map(d => (cards.get(d.id) || card(d)).node);
     for (const c of cards.values()) c.number();
     if (gone) {
@@ -457,7 +511,8 @@ export function createFigures({
     }
     function reset() {
       const was = copyOf(def);
-      change({ ...clean({ id, of: def.of, by: def.by, mark: lit0(def.of) }), note: def.note });
+      // What was played and what was right is no matter of looks
+      change({ ...clean({ id, of: def.of, by: def.by, mark: [...lit0(def.of), ...facts(def)], right: facts(def).length > 0, stimulus: def.stimulus }), note: def.note });
       toast(w("c.resetDone"), 0, { label: w("c.undo"), testid: "fig-unreset", run: () => change(was) });
     }
     function duplicate() {
@@ -508,7 +563,9 @@ export function createFigures({
       keep();
     }
     function drawPlayed() {
-      const all = playedOf(form, def, R.vars, { all: true }), some = all.filter(x => x.text), rowOf = x => (x.v ? plain(x.v.row || "") : "");
+      // Of right answers, the names of the bars say what was played already, where it is short
+      const inName = R.kind === "rate" ? rateNames(R, def, t) : new Map(), shown = R.kind === "rate" ? R.all.filter(v => !def.hide.includes(v.id)) : R.vars;
+      const all = playedOf(form, def, shown, { all: true }), any = all.some(x => x.text), some = all.filter(x => x.text && !(inName.get(x.id) || {}).said), rowOf = x => (x.v ? plain(x.v.row || "") : "");
       played.hidden = !all.length || !def.parts.stimulus;
       if (played.hidden) { u.hear = false; put(played); return; }
       const which = all.map(x => x.id).join();
@@ -516,7 +573,8 @@ export function createFigures({
       const write = label => el("button", { type: "button", class: "btn quiet", "data-testid": "fig-played-edit", onclick: () => { u.hear = true; drawPlayed(); played.querySelector("textarea").focus(); } }, label);
       const mark = el("span", { class: "sv-fig-noteic", "aria-hidden": "true" });
       mark.innerHTML = `<svg viewBox="0 0 12 16">${noteMark(0, 0, 14.8, "currentColor")}</svg>`;
-      put(played, some.length ? [mark, el("div", { class: "sv-fig-heard ugc" }, some.map(x => el("p", {}, rowOf(x) ? [el("b", { text: breakJa(rowOf(x)) }), " "] : null, el("span", { text: breakJa(x.text) })))), write(w("c.played.edit"))] : write([mark, w("c.played.add")]));
+      const tellBtn = D.made ? null : rightButton(R, { class: "btn quiet", "data-testid": "fig-played-right" });
+      put(played, some.length ? [mark, el("div", { class: "sv-fig-heard ugc" }, some.map(x => el("p", {}, rowOf(x) ? [el("b", { text: breakJa(rowOf(x)) }), " "] : null, el("span", { text: breakJa(x.text) })))), write(w("c.played.edit"))] : write([mark, w(any ? "c.played.editAll" : "c.played.add")]), tellBtn);
     }
     function writePlayed(all, rowOf) {
       const done = () => { u.hear = false; drawPlayed(); const b = played.querySelector("button"); if (b) b.focus({ preventScroll: true }); };
@@ -575,7 +633,7 @@ export function createFigures({
       set.hidden = false;
       if (!parts) {
         parts = [
-          part("of", questionPart, { step: 1 }), part("kind", style.kind, { step: 2 }), part("by", groupPart, { step: 3, shown: () => def.of.length > 0 }),
+          part("of", questionPart, { step: 1 }), part("kind", () => [...style.kind(), rateHint()], { step: 2 }), part("by", groupPart, { step: 3, shown: () => def.of.length > 0 }),
           part("where", wherePart, { fold: true, shown: () => def.of.length > 0, sum: () => (def.where.length ? w("c.where.sum", { n: R.of, k: R.asked }) : "") }),
           part("how", () => style.how(), { fold: true, shown: () => style.how().length > 0 }),
           part("items", itemsPart, { fold: true, shown: () => !!R.kind && itemSets().length > 0 }),
@@ -585,6 +643,11 @@ export function createFigures({
       }
       for (const x of parts) x.draw(live);
       drawOthers();
+    }
+    /** Of a grid without right answers: with them there is one more kind, how many were right. */
+    function rateHint() {
+      const b = R.kind && !R.kinds.includes("rate") && !D.made ? rightButton(R, { class: "btn pill", "data-fk": "right-add", "data-testid": "fig-right-add" }) : null;
+      return b && !R.all.some(v => right(v.id).length) && R.vars.length > 1 ? el("p", { class: "hint sv-fig-ratehint" }, el("span", {}, w("c.right.hint")), " ", b) : null;
     }
     /** At the end of the settings: the same style for other figures. */
     const others1 = el("div", { class: "hint-band sv-fig-bar", "data-testid": "fig-others-" + id });
@@ -628,7 +691,8 @@ export function createFigures({
       const next = grid && !yes && def.of.includes(grid.id) ? { of: def.of.flatMap(x => (x === grid.id ? grid.vars.map(v => v.id).filter(v => v !== key) : [x])), by: def.by } : pick(sources, def, key, yes);
       // Every row of a table question: the question itself
       for (const s of sources) if (s.vars.length > 1 && s.vars.every(v => next.of.includes(v.id))) next.of = next.of.flatMap(x => (x === s.vars[0].id ? [s.id] : s.vars.some(v => v.id === x) ? [] : [x]));
-      change({ ...next, ...(same(def.mark, lit0(def.of)) ? { mark: lit0(next.of) } : {}) });
+      const style1 = def.mark.filter(k => !isFact(k)), mark = same(style1, lit0(def.of)) ? lit0(next.of) : style1, more = factsOf(next.of);
+      change({ ...next, mark: [...mark, ...more], ...(more.length ? { right: true } : {}) });
     }
 
     // 3  Which groups
@@ -672,11 +736,11 @@ export function createFigures({
     // Names, order, what is shown and what stands out
 
     /** Can one item of these have the colour alone? Only where the colours are theirs. */
-    const itemSets = () => itemsOf(form, def, D.rows, D.ctx).filter(s => s.what !== "answers" || FAMILY[R.kind] === "count" || s.items.some(x => def.hide.includes(x.keys[0])));        // elsewhere the answers are numbers
+    const itemSets = () => itemsOf(form, def, D.rows, D.ctx).filter(s => s.what !== "answers" || (FAMILY[R.kind] === "count" && R.kind !== "rate") || s.items.some(x => def.hide.includes(x.keys[0])));        // elsewhere the answers are numbers
     const lights = what => (what === "answers" ? ["donut", "stack", "likert"].includes(R.kind) || (["bar", "column"].includes(R.kind) && !R.group && R.vars.length < 2)
-      : what === "groups" ? !!R.group && ["bar", "column", "hist", "dots", "box", "violin", "mean", "scatter"].includes(R.kind) && R.group.levels.length <= SERIES * 2 : !R.group && ["bar", "column", "dots", "box", "violin", "mean"].includes(R.kind));
+      : what === "groups" ? !!R.group && ["bar", "column", "hist", "dots", "box", "violin", "mean", "scatter"].includes(R.kind) && R.group.levels.length <= SERIES * 2 : !R.group && ["bar", "column", "rate", "dots", "box", "violin", "mean"].includes(R.kind));
     function itemsPart() {
-      const sets = itemSets(), any = Object.keys(def.names).length + def.order.length + def.hide.length > 0 || !same(def.mark, lit0(def.of));
+      const sets = itemSets(), any = Object.keys(def.names).length + def.order.length + def.hide.length > 0 || !same(def.mark.filter(k => !isFact(k)), lit0(def.of));
       const row = (what, items, x, i, star) => {
         const ks = x.keys, k0 = ks[0], a = plain(x.v ? varName(x.v, null, t) : x.level ? levelText(x.level, R.group, t) : x.label), lit = def.mark.includes(k0);
         const step = (by, key, sign) => el("button", { type: "button", class: "sv-fig-mv", disabled: !items[i + by], "aria-label": p("c.items." + key, { a }), title: p("c.items." + key, { a }), "data-fk": `${key}:${k0}`, onclick: () => change({ order: moved(def, items, i, by), sort: "form" }) }, sign);
@@ -694,7 +758,7 @@ export function createFigures({
       return [el("p", { class: "hint" }, [sets.some(s => s.what !== "vars") ? w("c.items.note") : "", stars ? w("c.items.markNote") : ""].filter(Boolean).join(plain(t("svf.sp")))),
         tellRight ? flag("right", def.right, x => change({ right: x }), w("c.right")) : null,
         ...sets.map(({ what, items }) => el("div", { class: "sv-fig-items" }, sets.length > 1 ? el("h5", {}, w("c.items." + what)) : null, el("ol", { "data-top": what, "data-testid": "fig-items-" + what }, items.map((x, i) => row(what, items, x, i, lights(what)))))),
-        any ? el("div", { class: "row" }, el("button", { type: "button", class: "btn pill", "data-fk": "items-reset", "data-testid": "fig-items-reset", onclick: () => change({ names: {}, order: [], hide: [], mark: lit0(def.of) }) }, w("c.items.reset"))) : null];
+        any ? el("div", { class: "row" }, el("button", { type: "button", class: "btn pill", "data-fk": "items-reset", "data-testid": "fig-items-reset", onclick: () => change({ names: {}, order: [], hide: [], mark: [...lit0(def.of), ...facts(def)] }) }, w("c.items.reset"))) : null];
     }
 
     function draw() {
@@ -735,14 +799,16 @@ export function createFigures({
       el("div", { class: "sv-fig-bigbar" }, el("div", { class: "row" }, prev, at, next), el("div", { class: "row" }, tell, full, el("button", { type: "button", class: "btn", "data-testid": "fig-big-close", onclick: () => node2.close() }, w("c.big.close")))));
     full.hidden = typeof node2.requestFullscreen !== "function";
     function draw() {
-      const own1 = defs[i], R1 = work(own1), right = (R1.right || []).some(k => own1.mark.includes(k)), played = heardIn(R1, own1), quiet = !told && (right || played.length > 0);
-      const def = quiet && right ? { ...own1, mark: without(own1.mark, R1.right), right: false } : own1, R = def === own1 ? R1 : { ...work(def), right: [] };
+      // How many were right tells it, too: before the press, the answers themselves
+      const own1 = defs[i], R1 = work(own1), rate = R1.kind === "rate", right = rate || (R1.right || []).some(k => own1.mark.includes(k)), played = heardIn(R1, own1), quiet = !told && (right || played.length > 0);
+      const def = !quiet || !right ? own1 : rate ? { ...own1, kind: R1.kinds.find(k => k !== "rate") } : { ...own1, mark: without(own1.mark, R1.right), right: false }, R = def === own1 ? R1 : { ...work(def), right: [] };
+      const both = played.length > 0 || (rate && [...rateNames(R1, own1, t).values()].some(x => x.played));
       const W = { ...wordsFor(R, def), played: quiet ? [] : played }, wide = Math.max(280, stage.clientWidth), width = wide / between(wide / 780, 1, 2.6);
       // The lines that a press adds have their place from the start: the bars stay where they are
       stage.innerHTML = figSvg(R, def, { width, aspect: Math.max(0.3, stage.clientHeight / wide), pal: palette(), words: W, foot: footHeight(R1, own1, { width, words: { ...wordsFor(R1, own1), played } }) });
       stage.setAttribute("aria-label", [W.title, ...W.sub, W.made || "", ...W.played, ...(D.made || quiet ? [] : textOf(R, def, t))].filter(Boolean).join(" "));
       tell.hidden = !right && !played.length;
-      put(tell, w(told ? "c.big.hide" : right ? (played.length ? "c.big.tellBoth" : "c.big.tellRight") : "c.big.tellPlayed"));
+      put(tell, w(told ? "c.big.hide" : right ? (both ? "c.big.tellBoth" : "c.big.tellRight") : "c.big.tellPlayed"));
       put(at, w("c.big.at", { n: i + 1, all: defs.length }));
       prev.disabled = i === 0;
       next.disabled = i === defs.length - 1;
@@ -785,7 +851,7 @@ export function createFigures({
     stale = false;
     read();
     const had = [...cards.values()];
-    if (had.length !== defs.length || !list.childNodes.length) drawList(); else { drawTop(); drawIdeas(); }
+    if (undrawn || had.length !== defs.length || !list.childNodes.length) drawList(); else { drawTop(); drawIdeas(); }
     for (const c of had) c.update();                        // a new card is drawn from these answers already
     if (large) large.draw();
     if (tab.dlg) tab.dlg.update();
@@ -793,10 +859,11 @@ export function createFigures({
   const onTheme = () => { if (!on) { stale = true; return; } for (const c of cards.values()) c.repaint(); drawIdeas(); if (large) large.draw(); if (tab.dlg) tab.dlg.update(); };
   addEventListener("themechange", onTheme);
   read();
+  knew = JSON.stringify([...rights()]);
   // What the dialogs know of this page. It lives as long as the panel does, so that an open dialog goes on with the figures
   // of now when they are built anew (something came from another tab or another device)
   const src = tab.src || (tab.src = {});
-  Object.assign(src, { owner: node, form, data: () => D, defs: () => defs, about, get: () => state.sheet, set: x => { state.sheet = cleanSheet(x); save(); }, work, words: wordsFor, clean, restyle, hold, tellAll, ai });
+  Object.assign(src, { owner: node, form, data: () => D, defs: () => defs, about, get: () => state.sheet, set: x => { state.sheet = cleanSheet(x); save(); }, work, words: wordsFor, clean, restyle, hold, tellAll, right, ai });
   if (tab.dlg) setTimeout(() => { if (src.owner === node && tab.dlg) tab.dlg.update(); }, 0);
   return {
     node, button,
@@ -804,7 +871,16 @@ export function createFigures({
     /** The tab is open, or not: nothing is drawn while it is closed. */
     show(yes) { on = yes; if (on && stale) refresh(); },
     /** What was played and the right answers as they are now, and new ones for them (js/survey/results-agent.js). */
-    notes: () => notesNow(form, defs), drawn: id => defs.some(d => drawnIn(d, id)), tellAll,
+    notes: () => notesNow(form, defs, right), drawn: id => defs.some(d => drawnIn(d, id)), tellAll, right, tell,
+    /** 条件別に集計 below has changed: its right answers count for the figures, too. What the teacher looks at stays in its place. */
+    others() {
+      if (!knowAgain()) return;
+      if (!on) { stale = true; return; }
+      const at = others ? others.getBoundingClientRect().top : 0;
+      refresh();
+      const by = others ? others.getBoundingClientRect().top - at : 0;
+      if (Math.abs(by) > 1) scrollBy({ top: by, behavior: "instant" });
+    },
     /** The answers, the categories or the hidden words changed. */
     update() { stale = true; if (on) refresh(); },
     destroy() {

@@ -65,7 +65,7 @@
 - 教員の依頼やメモに、音の内容が書かれているときだけ書いてください。推測で補わないでください。
 - 行ごとに違う音を流すグリッドでは、`"stimulus": {"1番": "純音（1000 Hz）", "2番": "純音の途中に雑音を重ねたもの"}` のように、行の文字列ごとに書きます。
 - 質問の `description` は学生が回答中に読む文です。流す音の中身は、`description` ではなく `stimulus` に書いてください。
-- 配布した後は、結果の画面でも入力・修正できます（後の「音の説明の入力（結果の画面）」）。
+- 配布した後は、結果の画面でも入力・修正できます（後の「音の説明と正解の入力（結果の画面）」）。
 
 ## 質問の形式（type）
 
@@ -516,11 +516,11 @@ console.log("学生用：", SITE + "?s=" + r.sid);
 console.log("教員用（教員にだけ伝える）：", SITE + "share.html#s=" + r.sid + "&k=" + r.key);
 ```
 
-## 音の説明の入力（結果の画面）
+## 音の説明と正解の入力（結果の画面）
 
 アンケートを作るときに `stimulus` を書いていない場合や、書き直したい場合の手順です。結果の図には、「どんな音だったか」を設問ごとに1〜2行で添えられます。配布用の画像を見た学生が、どの音についての設問だったかを思い出せるようにするための説明です。図と配布用の画像にだけ出て、学生の回答画面には出ません。教員のスライドやメモをもとに、AI がまとめて入れられます。
 
-1. 教員が結果の画面の［統計の図］で、［音の説明をAIでまとめて入れる］を押します。
+1. 教員が結果の画面の［統計の図］で、［音の説明と正解をまとめて入れる］を押します。
 2. メモを貼り付け、［ほかのAIに頼む（依頼文をコピー）］を押します。設問の一覧・メモ・下の形式が入った依頼文がコピーされるので、AI に渡します（学生の回答は入りません）。
 3. 返答を貼り付けると、設問ごとの表に入ります。教員が確かめてから、［すべて反映］を押します。
 
@@ -531,7 +531,8 @@ console.log("教員用（教員にだけ伝える）：", SITE + "share.html#s="
   "stimuli": [
     { "q": "Q1", "row": "1番", "stimulus": "純音（1000 Hz）", "answer": "" },
     { "q": "Q1", "row": "2番", "stimulus": "純音（1000 Hz）の途中に、雑音を重ねたもの", "answer": "" },
-    { "q": "Q2", "row": "", "stimulus": "水を注ぐ音", "answer": "水を注ぐ" }
+    { "q": "Q2", "row": "", "stimulus": "水を注ぐ音", "answer": "水を注ぐ" },
+    { "q": "Q3", "row": "1番", "stimulus": "半音上がる2音", "answer": "上がった" }
   ]
 }
 ```
@@ -539,12 +540,19 @@ console.log("教員用（教員にだけ伝える）：", SITE + "share.html#s="
 | 項目 | 説明 |
 |---|---|
 | `q` | 設問の番号。結果の画面に出る番号（`"Q1"` など）です。 |
-| `row` | グリッドで、行ごとに音が違うときの行の名前。それ以外では `""` にします。 |
+| `row` | グリッドで、行ごとに音や正解が違うときの行の名前。それ以外では `""` にします。 |
 | `stimulus` | その設問で流した音の説明。学生が読むので、1〜2行に収めます（300字まで）。 |
-| `answer` | 正解。選択肢の文字列のとおりに書くと、図で正解に色がつきます。分からないときと、選択肢がない設問では `""` にします。 |
+| `answer` | 正解。選択肢の文字列のとおりに書くと、図で正解に色がつきます。グリッドでは、行ごとの正解を列の文字列のとおりに書くと、正答率の図になります。分からないときと、選択肢がない設問では `""` にします。 |
 
 - スライドやメモに書かれていることだけを使い、推測で補わないでください。
 - 人の名前など、個人が分かる内容は書かないでください。
+
+グリッドの行ごとの正解だけを入れるときは、AI を使わない方法もあります。［設問ごと］のカードの［正解を入れる］で、行ごとに選ぶか、次のように書いて貼り付けます。正解の行は、`正答：` のあとに行の順番どおりに並べます。ほかの名前の行（`音程のずれ：`）は、音の説明として読み取ります。
+
+```text
+音程のずれ：大 中 大 小
+正答：上がった 上がった 下がった 上がった
+```
 
 ### エージェントから直接入れる
 
@@ -553,7 +561,7 @@ console.log("教員用（教員にだけ伝える）：", SITE + "share.html#s="
 | 関数 | 内容 |
 |---|---|
 | `help()` | 関数の一覧と、守ること |
-| `getQuestions()` | 設問の一覧（`q`・`title`・`options`・`rows` など）、今の音の説明（`stimulus`）と正解（`answer`）、図があるか（`inFigure`） |
+| `getQuestions()` | 設問の一覧（`q`・`title`・`options`、グリッドでは `columns`・`rows` など）、今の音の説明（`stimulus`）と正解（`answer`。グリッドでは行ごと）、図があるか（`inFigure`） |
 | `setStimuli(stimuli, { make, replace })` | 音の説明と正解を、図にまとめて入れます。`stimuli` は上の形式の配列です。`make`（既定は `true`）：まだ図がない設問は、図も作ります。`replace`（既定は `false`）：すでに説明や正解がある設問も書き直します |
 
 ```js
@@ -711,7 +719,7 @@ What students hear in this question (played by the teacher in class, or by the p
 - Write it only when the teacher's request or notes say what is played. Never guess.
 - In a grid with another sound for each row, write it for each row by its text: `"stimulus": {"No. 1": "a pure tone (1000 Hz)", "No. 2": "a pure tone with a noise burst in the middle"}`.
 - `description` is read by students while they answer: say what is played in `stimulus`, never there.
-- Once the survey is handed out, it can still be filled in or changed on the results page ("What was played (the results page)" below).
+- Once the survey is handed out, it can still be filled in or changed on the results page ("What was played and what was right (the results page)" below).
 
 ### Answer checks (validation)
 
@@ -1069,11 +1077,11 @@ console.log("For students:", SITE + "?s=" + r.sid);
 console.log("For the teacher only:", SITE + "share.html#s=" + r.sid + "&k=" + r.key);
 ```
 
-### What was played (the results page)
+### What was played and what was right (the results page)
 
 This is for surveys made without `stimulus`, and for changing it later. Under each figure of the results stands what was played in that question, in one or two short lines, so that students who get the picture remember which sound it was about. It appears in the figures and in the pictures to hand out only, never on the students' answer page. An AI can fill it in for all questions at once from the teacher's slides or notes.
 
-1. On the results page, tab "Figures", the teacher presses "Fill in what was played with AI".
+1. On the results page, tab "Figures", the teacher presses "Enter what was played and the right answers".
 2. The teacher pastes the notes and presses "Ask another AI (copy the request)". The copied request has the questions, the notes and the form below (no answers of students); it goes to the AI.
 3. The reply, pasted back, goes into a table with one row for each question. The teacher checks it and presses "Apply all".
 
@@ -1082,7 +1090,8 @@ This is for surveys made without `stimulus`, and for changing it later. Under ea
   "stimuli": [
     { "q": "Q1", "row": "No. 1", "stimulus": "a pure tone (1000 Hz)", "answer": "" },
     { "q": "Q1", "row": "No. 2", "stimulus": "a pure tone (1000 Hz) with a noise burst added in the middle", "answer": "" },
-    { "q": "Q2", "row": "", "stimulus": "water being poured", "answer": "Pouring water" }
+    { "q": "Q2", "row": "", "stimulus": "water being poured", "answer": "Pouring water" },
+    { "q": "Q3", "row": "No. 1", "stimulus": "two tones, a semitone up", "answer": "Up" }
   ]
 }
 ```
@@ -1090,19 +1099,26 @@ This is for surveys made without `stimulus`, and for changing it later. Under ea
 | Field | What it is |
 |---|---|
 | `q` | The number of the question as the results page shows it (`"Q1"`) |
-| `row` | For a grid whose rows had sounds of their own: the name of the row. Otherwise `""` |
+| `row` | For a grid whose rows had sounds or right answers of their own: the name of the row. Otherwise `""` |
 | `stimulus` | What was played, for students: one or two short lines (300 characters at most) |
-| `answer` | The right answer in the exact words of the choices; the figure shows it in colour. `""` when the notes do not tell it, and for questions without choices |
+| `answer` | The right answer in the exact words of the choices; the figure shows it in colour. For the rows of a grid, the words of its column: the figure then shows how many were right. `""` when the notes do not tell it, and for questions without choices |
 
 - Use only what the slides or notes say. Do not guess.
 - Never write names of people or anything that could identify a person.
+
+The right answers of the rows of a grid can also be entered without an AI: "Enter the right answers" on the card of the question (tab "Questions"), by choosing one for each row or by pasting lines such as these. The line of right answers begins with `Answers:` and has one for each row, in their order; a line with another name (`Step:`) is taken as what was played.
+
+```text
+Step: large medium large small
+Answers: Up Up Down Up
+```
 
 **Directly, for agents.** An agent that runs scripts on the results page can call these functions of `window.psychoacousticsSurvey` (not those of the editor: here `page` is `"results"`).
 
 | Function | What it does |
 |---|---|
 | `help()` | The list of functions, and the rules |
-| `getQuestions()` | The questions (`q`, `title`, `options`, `rows` …), what was played (`stimulus`) and the right answer (`answer`) as they are now, and whether there is a figure (`inFigure`) |
+| `getQuestions()` | The questions (`q`, `title`, `options`, of a grid `columns` and `rows` …), what was played (`stimulus`) and the right answer (`answer`, of a grid for each row) as they are now, and whether there is a figure (`inFigure`) |
 | `setStimuli(stimuli, { make, replace })` | What was played, and the right answers, into the figures at once. `stimuli`: a list in the form above. `make` (default `true`): also makes a figure for questions that have none. `replace` (default `false`): also writes over what is there already |
 
 ```js

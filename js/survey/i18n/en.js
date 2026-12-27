@@ -85,6 +85,8 @@ export default {
   "res.more": "{n} more",
   "res.empty": "(no answer)",
   "res.gridRow": "Row",
+  "res.rate": "Correct",
+  "res.rateAll": "Correct, all rows together",
   "res.score": "Score",
   "res.scoreMean": "Class mean {v} (out of {max})",
 

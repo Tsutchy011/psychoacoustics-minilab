@@ -73,6 +73,11 @@ export default {
   "otherHead": "「その他」の記述（{n}）",
 
   // 小テスト
+  "rate.show": "正答率を表示",
+  "rate.hide": "正答率を隠す",
+  "right.show": "正解を表示",
+  "right.hide": "正解を隠す",
+
   "quiz.head": "小テストの得点",
   "quiz.dist": "得点の分布",
   "quiz.on": "● 正答と得点を公開中",

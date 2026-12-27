@@ -41,6 +41,7 @@ import { createAnalyses } from "./analysis-card.js";
 import { earlierDefs } from "./analysis.js";
 import { createFigures } from "./figure-card.js";
 import { earlierFigs, figForKeeping } from "./figure.js";
+import { keyFrom } from "./rights.js";
 import { offerResults } from "./results-agent.js";
 import { keptAn, keepAn, keptFigs, keepFigs } from "../kept.js";
 import { waitMark } from "../wait.js";
@@ -509,10 +510,17 @@ export function createPanel(root, ctx) {
       form: P.form, state: P.st, save: saveSoon, rows: () => P.rows, saveCsv: saveLines, open: () => setTab("figs"),
       about: () => ({ title: ((ctx.config && ctx.config()) || {}).title || "", survey: P.form.title || "", day: stamp().slice(0, 8) }),
     };
-    P.an = createAnalyses({ ...shared, ui: P.anUi, earlier: () => earlierDefs(P.form, sid, keptAn()) });
+    // Right answers that are given in one place hold in all: here, in the figures and in 条件別に集計 (js/survey/rights.js)
+    let inAn = false;
+    P.an = createAnalyses({
+      ...shared, ui: P.anUi, earlier: () => earlierDefs(P.form, sid, keptAn()),
+      save: () => { saveSoon(); inAn = true; try { if (P.figs) P.figs.others(); } finally { inAn = false; } },
+      known: id => (P.figs ? P.figs.right(id) : []), said: id => ((P.figs && P.figs.notes().get(id)) || {}).text || "",
+    });
     const analyses = el("div", { class: "sv-an-all" });
     P.figs = createFigures({
       ...shared, ui: P.figUi, anyone: () => P.all.length > 0, earlier: () => earlierFigs(P.form, sid, keptFigs()), others: analyses, counted: drawTabs,
+      righted: () => { for (const c of P.cards.values()) if (c.righted) c.righted(); if (P.an && !inAn) P.an.again(); },
       cats: id => { const c = P.cards.get(id); return c && c.tools ? c.tools.sorted() : null; }, hide: id => qs(id).hide, sample: () => sampleValue(P.form, studentLang()),
       offers: () => questions(P.form).map(q => P.an.button(q, "an-offer-")).filter(Boolean),
       ai: {
@@ -806,7 +814,8 @@ export function createPanel(root, ctx) {
         body.append(otherBox);
       }
     }
-    body.append(el("div", { class: "row sv-q-makes" }, ...keep([P.figs.button(q.id, plain(t("svp.qno", { n: no }))), P.an.button(q)])));
+    const rights = (q.type === "grid" || q.type === "checkgrid") && !(q.key && q.key.answer != null) ? rightTools(q, no, () => { if (P.agg) update(); }) : null;
+    body.append(el("div", { class: "row sv-q-makes" }, ...keep([P.figs.button(q.id, plain(t("svp.qno", { n: no }))), P.an.button(q), ...(rights ? rights.nodes : [])])));
 
     function drawVis() {
       const kids = [el("span", { class: "sv-vis " + q.vis, text: t("sv.visShort." + q.vis) })];
@@ -828,7 +837,7 @@ export function createPanel(root, ctx) {
         right.textContent = t("sv.res.rightRate", { n: r.right, p: pct(r.right, r.n) });
       } else right.hidden = true;
       if (result) {
-        const n = resultNode(q, r, { t, key: q.key, teacher: true });
+        const n = resultNode(q, r, { t, key: rights ? rights.key() : q.key, teacher: true });
         // The "Other" texts are listed by the text tools below, with search and grouping.
         if (tools) { const o = n.querySelector(".sv-others"); if (o) o.remove(); }
         growOn(result, n);
@@ -844,7 +853,27 @@ export function createPanel(root, ctx) {
       }
     }
 
-    return { q, node, tools, update, drawVis };
+    return { q, node, tools, update, drawVis, righted: rights ? () => { rights.draw(); if (P.agg) update(); } : null };
+  }
+
+  /**
+   * The right answers of the rows of a grid (1番, 2番 …), for its card: a button to give them, and one that shows them in the
+   * table, with how many were right. They are never there by themselves: this page may be on the projector while the class is
+   * still answering, or the right answers may be known from the year before.
+   */
+  function rightTools(q, no, again) {
+    const known = id => P.figs.right(id), some = () => q.rows.some(r => known(`${q.id}.${r.id}`).length), name = { q: plain(t("svp.qno", { n: no })) };
+    const tell = el("button", { type: "button", class: "btn pill", "data-testid": "res-right-" + q.id, onclick: () => P.figs.tell(q.id, { stay: true, applied: () => { qs(q.id).right = true; saveSoon(); } }) });
+    const show = el("button", { type: "button", class: "btn pill", "data-testid": "res-rate-" + q.id, onclick: () => { const s = qs(q.id); if (s.right) delete s.right; else s.right = true; saveSoon(); draw(); again(); } });
+    function draw() {
+      const on = qs(q.id).right === true, has = some(), what = q.type === "grid" ? "rate" : "right";
+      tell.textContent = t(has ? "svf.c.right.edit" : "svf.c.right.add");
+      tell.setAttribute("aria-label", plain(t(has ? "svf.c.right.editOf" : "svf.c.right.addOf", name)));
+      show.hidden = !has;
+      show.textContent = t(`svp.${what}.${on ? "hide" : "show"}`);
+    }
+    draw();
+    return { nodes: [show, tell], draw, key: () => (qs(q.id).right === true ? keyFrom(q, known) : null) };
   }
 
   // ---- the text tools of one question

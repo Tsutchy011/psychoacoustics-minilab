@@ -12,6 +12,7 @@ import { sourceWords, titleOf, figWords, resultText, howText, textOf, shortText,
 import { widthOf } from "../../js/svg-text.js";
 import { FORM, ROWS, QUIZ, QUIZ_ROWS, opt } from "./fixtures/figure-class.mjs";
 import * as SOUND from "./fixtures/sound-class.mjs";
+import * as PITCH from "./fixtures/pitch-class.mjs";
 import { wordsOf, ODD } from "./words.mjs";
 
 const T = { ja: await wordsOf("ja"), en: await wordsOf("en") };
@@ -154,6 +155,7 @@ test("every kind of figure can be drawn, in both languages, light and dark, smal
   for (const lang of ["ja", "en"]) {
     for (const raw of ALL) look(raw, lang, {}, JSON.stringify(raw));
     for (const raw of [{ of: ["$score"] }, { of: ["$right"] }]) look(raw, lang, { form: QUIZ, rows: QUIZ_ROWS }, JSON.stringify(raw));
+    for (const raw of [{}, { flip: "v" }, { share: true, sort: "asc" }, { unit: "n", line: 6 }]) for (const form of [PITCH.NAMED, PITCH.QUIZ]) look({ of: ["g1"], kind: "rate", ...raw }, lang, { form, rows: PITCH.ROWS }, `rate ${JSON.stringify(raw)}`);
     for (const raw of suggestions(FORM, { rows: ROWS, lang, words: sourceWords(T[lang]) })) look({ ...raw, size: "xl", ratio: "16:9" }, lang, {}, JSON.stringify(raw) + " xl");
     // One person, and nobody
     for (const raw of ALL) for (const rows of [ROWS.slice(0, 1), []]) look(raw, lang, { rows }, `${JSON.stringify(raw)} with ${rows.length}`);

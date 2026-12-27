@@ -184,12 +184,15 @@ test("what can have a note: every question and every row, with its section, its 
   const all = targetsOf(sound.FORM), at = id => all.find(x => x.id === id);
   assert.deepEqual(all.map(x => x.id), ["g1", "g1.r0", "g1.r1", "g1.r2", "g1.r3", "a1", "a2", "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"]);
   assert.deepEqual([at("e5").no, at("e5").title, at("e5").head, at("e5").sec.title, at("e5").opts.length], [8, "② 5番", "②（雑音駆動音声）", "環境音クイズ", 9]);
-  assert.deepEqual([at("g1.r2").no, at("g1.r2").row, at("g1.r2").names, at("g1.r2").opts], [1, "3番", ["雑音なし・途切れあり"], []], "a row, also by its name in the results");
+  assert.deepEqual([at("g1.r2").no, at("g1.r2").row, at("g1.r2").names], [1, "3番", ["雑音なし・途切れあり"]], "a row, also by its name in the results");
+  assert.deepEqual([at("g1").opts, at("g1.r2").opts.map(o => o.label), at("g1.r2").many, at("g1.r2").known], [[], ["途切れて聞こえた", "続いて聞こえた"], false, []], "a grid has a right answer in each of its rows");
   assert.deepEqual([at("a1").many, at("a2").opts], [false, []]);
   // a quiz has its answers; what the questionnaire says already is known
   const quiz = targetsOf(FORM), q = id => quiz.find(x => x.id === id);
   assert.deepEqual([q("a1").known, q("a3").known, q("a3").many, q("a4").known, q("a1").said], [["o0"], ["o0", "o1"], true, [], FORM.items.find(it => it.id === "a1").stimulus]);
-  assert.deepEqual(targetsOf({ ...FORM, quiz: { on: false } }).find(x => x.id === "a1").known, []);
+  assert.deepEqual([q("g1.o0").known, q("g1.o1").known, q("g2.o0").many, q("g2.o0").known, q("g2.o0").opts.length], [["o0"], ["o1"], true, [], 2], "and the rows of a grid");
+  const off = targetsOf({ ...FORM, quiz: { on: false } });
+  assert.deepEqual([off.find(x => x.id === "a1").known, off.find(x => x.id === "g1.o0").known], [[], []]);
 });
 
 test("the request has the questions as they stand on the page, the notes and the rules; no answers, and nothing twice", () => {

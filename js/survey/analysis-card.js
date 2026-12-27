@@ -4,13 +4,14 @@
 // table with one row per trial: the right answer, and the level of each condition. The levels can also be written or
 // pasted all at once (まとめて入力: text, a table from a spreadsheet, the reply of an AI chat), and the request for such a
 // chat can be copied (AIに頼む). Nothing leaves this browser.
-//   createAnalyses({ form, state, save, rows, ui, about, saveCsv, earlier, open }) → { button(q), slot(qid), update(), destroy() }
+//   createAnalyses({ form, state, save, rows, ui, about, saveCsv, earlier, open, known, said }) → { button(q), slot(qid), update(), again(), destroy() }
 //     state.an: the definitions (js/survey/analysis.js), kept by the panel; ui: a Map with what is open or typed, which
 //     lives as long as the panel (the cards are made anew when the language changes); rows(): [{ answers, at, no }];
 //     about(): { title, survey, day }, the class, the survey and today for the files; saveCsv(lines, name);
 //     earlier(): { defs, at } to start with when this browser has none for this handout yet, or null. state.anFrom is
 //     then the day of the handout they come from, until the teacher has read the line that says so; open(): bring the
-//     cards to the front
+//     cards to the front; known(id), said(id): the right answers and what was played, as the other cards of the page have
+//     them (js/survey/rights.js, 音の説明)
 // Styles: .sv-an-* in css/survey-panel.css.
 
 import { t, lang, plain } from "../i18n.js";
@@ -23,7 +24,7 @@ import { resultWords } from "../result-words.js";
 import { questions, cleanLine } from "./form.js";
 import {
   AN_LIMITS, AN_ERRS, AN_CHARTS, trialKind, candidates, trialsOf, vocabulary, groupings, alike, valuesFor, rightOf, newAnId, newDef, cleanDef,
-  relevel, splitLevels, analyse, readText, mergeText, readJson,
+  relevel, splitLevels, analyse, readText, mergeText, readJson, withKnown,
 } from "./analysis.js";
 import { anSvg, formOf } from "./analysis-chart.js";
 import {
@@ -42,7 +43,7 @@ const icon = html => { const s = el("span", { class: "sv-an-i" }); s.innerHTML =
 /** Buttons side by side show all levels at once; long or many ones go into a menu. */
 const asButtons = labels => labels.length <= 6 && labels.reduce((a, s) => a + [...s].length + 2, 0) <= 22;
 
-export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, earlier = () => null, open: front = () => {} }) {
+export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, earlier = () => null, open: front = () => {}, known = () => [], said = () => "" }) {
   if (!Array.isArray(state.an)) {
     const last = earlier();
     if (last && last.defs.length) {
@@ -85,7 +86,7 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
   function make(q) {
     if (defs.length >= AN_LIMITS.defs) { toast(w("max", { max: AN_LIMITS.defs })); return; }
     const of = alike(form, q), from = [...defs].reverse().find(d => d.of.join() === of.join()) || null;
-    add(newDef(form, q.id, { id: newAnId(new Set(defs.map(d => d.id))), from }), defs.length);
+    add(newDef(form, q.id, { id: newAnId(new Set(defs.map(d => d.id))), from, said }), defs.length);
   }
 
   /** Several trials start with one condition to fill in. */
@@ -149,6 +150,7 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
   function card(def) {
     const id = def.id, u = uiOf(id);
     let r = null, trials = trialsOf(form, def.of), width = 0;
+    const full = () => withKnown(form, def, known);
     const title = () => titleOf(r, def, t);
 
     const head = el("h3", { class: "sv-q-title ugc", id: "anT-" + id, tabindex: "-1" });
@@ -193,7 +195,7 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
     // ---- the result
 
     function drawOut() {
-      r = analyse(form, def, rows());
+      r = analyse(form, full(), rows());
       const has = r.people > 0 && r.used > 0, name = title();
       put(head, breakJa(name));
       put(which, def.of.length === 1 && trials.length < 2 ? w("ofOne", { qs: qsOf(def.of) }) : w("of", { qs: qsOf(def.of), n: trials.length }));
@@ -201,7 +203,7 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
       const how = howText(r, def, t), left = leftText(r, t);
       put(notes, how.length ? el("p", { class: "hint", text: breakJa(how.join(plain(t("share.sp")))) }) : null, left.map(s => el("p", { class: "hint", text: breakJa(s) })));
       words.draw();
-      const tb = tableOf(r, def, t);
+      const tb = tableOf(r, full(), t);
       put(table, el("table", { class: "tbl" },
         el("thead", {}, el("tr", {}, tb.head.map(h => el("th", { class: "ugc", text: breakJa(h) })))),
         el("tbody", {}, tb.rows.map(row => el("tr", {}, row.map(c => (typeof c === "object" ? el("td", {}, c.text, c.note ? el("span", { class: "stat", text: `(${c.note})` }) : null) : el("td", { class: "ugc", text: c }))))))));
@@ -228,11 +230,11 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
       return { eyebrow: [...new Set([a.title, a.survey].filter(Boolean))].join(gap),
         sub: [[daysText(rows().map(x => x.at), lang()), p("respondents", { n: r.people })].filter(Boolean).join(gap), q ? `Q${numberOf.get(q.id)} ${q.title}`.trim() : ""] };
     }
-    function saveReport() { return savePicture(analysisReport(form, def, rows(), t, lead()), file(p("file.report"), "png")); }
+    function saveReport() { return savePicture(analysisReport(form, full(), rows(), t, lead()), file(p("file.report"), "png")); }
     function saveChart() { return savePicture(anSvg(r, def, { width: 760, pal: LIGHT, words: chartWords(r, def, t, rows()), caption: howText(r, def, t)[0] || "" }), file(p("file.chart"), "png")); }
     function saveTable() {
       const a = about(), used = rows();
-      saveCsv(csvLines(r, def, t, { title: titleOf(r, def, t), text: textOf(r, def, t),
+      saveCsv(csvLines(r, full(), t, { title: titleOf(r, def, t), text: textOf(r, def, t),
         about: [[plain(t("svp.csv.survey")), a.survey], ...(a.title ? [[plain(t("svp.csv.title")), a.title]] : []), [p("day"), daysText(used.map(x => x.at), lang())], [plain(t("csv.n")), r.people]] }), file(p("file.table"), "csv"));
       saved();
     }
@@ -373,7 +375,7 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
     }
 
     function rightCell(tr) {
-      const now = rightOf(def, tr), label = p("cell", { trial: tr.label, name: p("right") }), i = trials.indexOf(tr);
+      const now = rightOf(full(), tr), label = p("cell", { trial: tr.label, name: p("right") }), i = trials.indexOf(tr);
       const setRight = v => { def.right[tr.id] = v; keep(); drawOut(); };
       if (tr.kind === "text") {
         const input = el("input", { type: "text", class: "ugc", "aria-label": label, placeholder: p("textPh"), "data-testid": `an-right-${i}`, maxlength: String(AN_LIMITS.right) });
@@ -501,19 +503,19 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
     const counted = (conds, rights) => [conds ? p("paste.conds", { n: conds }) : "", rights ? p("paste.rights", { n: rights }) : ""].filter(Boolean);
 
     function aiBox() {
-      const wish = el("textarea", { class: "sv-an-area", rows: "3", placeholder: p("ai.wishPh"), "aria-label": p("ai.wish"), "data-testid": "an-wish", oninput: () => { u.wish = wish.value; full.value = text(); } });
+      const wish = el("textarea", { class: "sv-an-area", rows: "3", placeholder: p("ai.wishPh"), "aria-label": p("ai.wish"), "data-testid": "an-wish", oninput: () => { u.wish = wish.value; request.value = text(); } });
       wish.value = u.wish;
-      const text = () => aiRequest(form, def, u.wish, lang());
-      const full = el("textarea", { class: "sv-an-area mono", rows: "10", readonly: true, "aria-label": p("ai.show"), "data-testid": "an-request" });
-      full.value = text();
-      const shown = el("details", { class: "more" }, el("summary", { text: w("ai.show") }), full);
+      const text = () => aiRequest(form, full(), u.wish, lang());
+      const request = el("textarea", { class: "sv-an-area mono", rows: "10", readonly: true, "aria-label": p("ai.show"), "data-testid": "an-request" });
+      request.value = text();
+      const shown = el("details", { class: "more" }, el("summary", { text: w("ai.show") }), request);
       const says = el("p", { class: "hint", role: "status" });
       return el("div", { class: "sv-an-in" },
         el("p", { class: "hint", text: w("ai.note") }),
         field(w("ai.wish"), wish),
         el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", "data-testid": "an-copy-request", onclick: async () => {
           const ok = await copyText(text());
-          if (!ok) { says.textContent = w("ai.byHand"); shown.open = true; full.focus(); full.select(); return; }
+          if (!ok) { says.textContent = w("ai.byHand"); shown.open = true; request.focus(); request.select(); return; }
           if (!u.pasteOpen) { u.pasteOpen = true; drawSettings(); }
           const line = set.querySelector(".sv-an-in [role=status]"), area = set.querySelector('[data-testid="an-paste"]');
           if (line) line.textContent = w("ai.copied");
@@ -565,6 +567,7 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
     const c = {
       node, box, title: () => titleOf(r, def, t), update: drawOut, repaint: drawChart,
       resized() { if (box.clientWidth && Math.abs(box.clientWidth - width) > 3) drawChart(); },
+      again: draw,
       show() { head.focus({ preventScroll: true }); node.scrollIntoView({ block: "start", behavior: "auto" }); },
     };
     cards.set(id, c);
@@ -579,6 +582,8 @@ export function createAnalyses({ form, state, save, rows, ui, about, saveCsv, ea
     button, slot,
     /** The answers changed: count again (the settings and a text being rewritten are left alone). */
     update() { for (const c of cards.values()) c.update(); },
+    /** Other right answers are known on this page than before: the tables of the settings show them, too. */
+    again() { for (const c of cards.values()) c.again(); },
     destroy() { removeEventListener("themechange", onTheme); if (sizes) sizes.disconnect(); },
   };
 }

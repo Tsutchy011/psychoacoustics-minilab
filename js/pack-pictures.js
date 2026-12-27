@@ -18,7 +18,7 @@ import { svgToPng } from "./charts.js";
 import { breakJa } from "./wrap-ja.js";
 import { classPicture, readClass } from "./class-report.js";
 import { noteOf, sentencesOf } from "./result-words.js";
-import { keptFigs } from "./kept.js";
+import { keptAn, keptFigs } from "./kept.js";
 import { withKey } from "./teacher-page.js";
 import { SURVEY } from "./survey/form.js";
 import { PANEL_KEY, resultsOf, stateOf } from "./survey/answers.js";
@@ -60,7 +60,7 @@ export function packPictures(node, { steps, pack, errorText }) {
   function look(x) {
     if (!x.data) {
       const state = stateOf(store.get(PANEL_KEY + x.sid, null));
-      x.data = { state, ...resultsOf(x.form, x.items, state, { sid: x.sid, kept: keptFigs(), lang: lang(), words: sourceWords(t) }) };
+      x.data = { state, ...resultsOf(x.form, x.items, state, { sid: x.sid, kept: keptFigs(), keptAn: keptAn(), lang: lang(), words: sourceWords(t) }) };
     }
     return x.data;
   }
