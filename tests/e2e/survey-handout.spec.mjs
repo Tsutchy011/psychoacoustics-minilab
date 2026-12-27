@@ -636,4 +636,7 @@ test("on a phone, in English: the dialogs fit the screen, and the button to save
   expect(await plainText(byId(page, "tell-apply"))).toBe("Apply all (8)");
   await byId(page, "tell-every").click();
   await noOverflow(page, '[data-testid="tell-dialog"]');
+  // The rows of a grid are set in; their fields end where all others do
+  await expect(textOf(page, "g1.r0")).toBeVisible();
+  expect(new Set(await byId(page, "tell-dialog").locator(".sv-tell-row > textarea").evaluateAll(all => all.map(n => Math.round(n.getBoundingClientRect().right)))).size).toBe(1);
 });

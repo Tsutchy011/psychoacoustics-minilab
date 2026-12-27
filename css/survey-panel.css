@@ -426,7 +426,7 @@
 @media (max-width: 38rem) {
   .sv-tell-top { display: none; }
   .sv-tell-row { grid-template-columns: minmax(0, 1fr); gap: 0.35rem; padding-block: 0.6rem 0.75rem; }
-  .sv-tell-row.in > * { margin-left: 1.4rem; }
+  .sv-tell-row.in { padding-left: 1.7rem; }
   .sv-tell-row.in .sv-tell-q { padding-left: 0; }
   .sv-tell-row.many .sv-tell-right, .sv-tell-more { grid-column: auto; }
   .sv-tell-q { padding-top: 0; }
