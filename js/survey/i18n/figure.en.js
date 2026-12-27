@@ -81,6 +81,7 @@ export default {
   "none.where": "No answers fit these conditions.",
   "none.answers": "No answers to this question yet.",
   "none.words": "No word has been written by two or more people yet.",
+  "none.noWord": "No words to show yet.",
 
   "how.likert": "The line in the middle runs through the neutral answer. The numbers at the ends are the sums of the answers to its left and right.",
   "how.cloud": "The larger a word, the more people wrote it.",
@@ -92,6 +93,7 @@ export default {
   "how.rateLeft": "Left out, without a right answer: {list}.",
   "how.multi": "Several answers could be chosen, so the shares do not add up to 100%.",
   "how.words": "Shares are those of the people who wrote the word.",
+  "how.two": "Only words that two or more people wrote are shown.",
   "how.share": "Thin lines: 95% confidence intervals of the shares.",
   "how.dots": "Each dot is one respondent.",
   "how.box": "Box: middle half of the answers; thick line: median; whiskers: last values within 1.5 box lengths.",
@@ -479,6 +481,7 @@ export default {
   "c.top": "How many to show",
   "c.top.all": "All",
   "c.top.n": "Top {n}",
+  "c.rare": "Also words that only one person wrote",
   "c.shape": "Means as",
   "c.shape.dot": "Points",
   "c.shape.bar": "Bars",

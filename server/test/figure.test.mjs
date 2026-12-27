@@ -72,10 +72,11 @@ test("choosing one more question: side by side when they are alike, two numbers 
 
 test("the kinds that fit: the usual one first, no pie of a scale by group, no kind that nothing can be drawn with", () => {
   const list = sourcesOf(FORM, ctx()), of = (...ids) => ids.flatMap(id => list.find(s => s.id === id).vars), first = (vars, g) => kindsFor(vars, g)[0];
-  assert.deepEqual(["q1", "q3", "q5", "q6", "q7", "q9"].map(id => first(of(id))), ["bar", "column", "bar", "likert", "hist", "bar"]);
+  assert.deepEqual(["q1", "q3", "q5", "q6", "q7", "q9"].map(id => first(of(id))), ["bar", "column", "bar", "likert", "hist", "cloud"]);
   assert.deepEqual([first(of("q2"), true), first(of("q3"), true), first(of("q7"), true), first(of("q3", "q4")), first(of("q3", "q7")), first(of("q3", "q4", "q7"))], ["stack", "stack", "box", "pair", "scatter", "corr"]);
   assert.ok(!kindsFor(of("q1"), true).includes("donut"));
-  assert.ok(kindsFor(of("q9")).includes("cloud") && !kindsFor(of("q5")).includes("cloud"));
+  assert.deepEqual(kindsFor(of("q9")), ["cloud", "bar", "column"], "written answers");
+  assert.ok(!kindsFor(of("q5")).includes("cloud"));
   assert.deepEqual(kindsFor(of("q1", "q3")), [], "a word and a number have no figure in common");
   assert.deepEqual(new Set(Object.keys(FAMILY)), new Set(KINDS));
 });
@@ -97,6 +98,27 @@ test("shares: counted by hand, with Other at the end; hidden answers leave the s
   const grid = make({ of: ["q6"] }).R;
   assert.deepEqual([grid.kind, counts(grid), grid.middle], ["likert", [[1, 1, 1, 4, 3], [1, 1, 4, 3, 1]], 3]);
   assert.deepEqual(make({ of: ["q6"], sort: "asc" }).R.bands.map(b => b.label), ["速さは適切だった", "説明は分かりやすかった"]);
+});
+
+test("written answers are a word cloud at first; the words of one person are in it where a few words are asked for, or as chosen", () => {
+  const form = cleanForm({ title: "音当て", items: [{ id: "s1", type: "short", title: "何の音？" }, { id: "s2", type: "paragraph", title: "感想" }] });
+  const rows = [["水の音", "水の音が大きかった"], ["水", "大きい音だった"], ["雨の音", "雨の音に似ていた"], ["川が流れる音", ""], ["", "面白かった"]].map(([s1, s2]) => ({ answers: { ...(s1 ? { s1 } : {}), ...(s2 ? { s2 } : {}) } }));
+  const words = (raw, more) => { const { R } = make(raw, { form, rows, more }); return [R.kind, R.cats.map((c, i) => c.label + R.bands[0].cells[i].k).join(" "), R.people]; };
+  assert.deepEqual(words({ of: ["s1"] }), ["cloud", "水2 雨1 川1 流れる1", 4]);
+  assert.deepEqual(words({ of: ["s1"], rare: "off" }), ["cloud", "水2", 4]);
+  assert.deepEqual(words({ of: ["s2"] }), ["cloud", "音3 大きい2", 4], "in sentences: what two people or more wrote");
+  assert.match(words({ of: ["s2"], rare: "on" })[1], /面白い1/);
+  // Bars have what two people or more wrote, whatever was chosen for the cloud
+  for (const rare of ["", "on"]) assert.deepEqual(words({ of: ["s1"], kind: "bar", rare }), ["bar", "水2", 4]);
+  assert.deepEqual(words({ of: ["s1"], top: 2 }), ["cloud", "水2 雨1", 4]);
+  // A word that the teacher took out on the other tab; no word is left
+  assert.deepEqual(words({ of: ["s1"] }, { hide: id => (id === "s1" ? ["水", "流れる"] : []) })[1], "雨1 川1");
+  const none = make({ of: ["s1"], rare: "off" }, { form, rows: rows.slice(2) }).R;
+  assert.deepEqual([none.people, none.answered], [0, 2]);
+  // Kept with the figure and part of its style; what is not known is left out
+  assert.deepEqual([{ rare: "on" }, { rare: "off" }, { rare: "?" }, {}].map(x => cleanFig(form, { of: ["s1"], ...x }, ctx(rows)).rare), ["on", "off", "", ""]);
+  const [s1, s2] = [{ of: ["s1"] }, { of: ["s2"], rare: "off" }].map(x => cleanFig(form, x, ctx(rows)));
+  assert.equal(withStyle(form, s1, styleOf(s2), ctx(rows)).def.rare, "off");
 });
 
 test("groups: by an answer, by an option that was chosen, by a number cut in two; and only some people", () => {

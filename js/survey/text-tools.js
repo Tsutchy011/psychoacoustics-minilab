@@ -121,6 +121,7 @@ const HIRAGANA = /^[\p{sc=Hiragana}ー]+$/u;
 // Particles and endings that close a word: the okurigana after a kanji stops before them.
 const CLOSE = new Set(["が", "を", "に", "の", "は", "へ", "と", "で", "も", "や", "ね", "よ", "わ", "だ", "な",
   "から", "まで", "より", "ので", "のに", "けど", "けれど", "です", "ます", "でした", "ました", "って"]);
+const APART = new Set([...CLOSE, "だけ", "など"]);           // 音|だけ
 // Kanji read with か before った in a verb (分かった ← 分かる), not an adjective (高かった ← 高い).
 const VERB_KA = "分助掛預授懸架浸";
 // An adjective with its okurigana split off: 大|きかった, 楽|しかった, 面白|かった, 小|さくて, 高|くて.
@@ -181,7 +182,7 @@ function segmentWords(s, seg) {
       // The kana pieces that follow (up to 4 characters), and those at their start that fit in 2 characters.
       // A piece that ends in a particle (ICU: 大|きさの, 思|っ|たより) is cut there, and the word ends.
       let h = "", j = i + 1, h1 = "", j1 = i + 1, short = true;
-      while (j < parts.length && parts[j].word && HIRAGANA.test(parts[j].w) && !CLOSE.has(parts[j].w) && !PARTICLE_START.test(parts[j].w)) {
+      while (j < parts.length && parts[j].word && HIRAGANA.test(parts[j].w) && !APART.has(parts[j].w) && !PARTICLE_START.test(parts[j].w)) {
         const cut = withoutParticle(parts[j].w);
         const p = cut || parts[j].w;
         if (h.length + p.length > 4) break;
@@ -256,19 +257,71 @@ function itemsOf(s) {
   return items.length === 1 || items.every(x => x.length <= 6) ? items.filter(x => /^[\p{L}\p{N}]{1,12}$/u.test(x)) : [];
 }
 
+// ---- what an answer comes to, where a few words are asked for: 「何の音？」
+
+const hiragana = s => s.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+// Words that nearly every such answer has, and that say nothing beside another one: 水の音, 雨に聞こえた
+const GIVEN = new Set(["音", "聞こえ", "聞こえる", "sound", "sounds", "sounded", "hear", "heard"]);
+// Those who could not tell, in one form
+const UNKNOWN = { ja: /^(?:よく|全然|全く|まったく)?(?:分か|解か|判か|わか)(?:らない|らん|んない|りません|らなかった|りませんでした)(?:です|でした)?$/u, en: /^(?:i )?(?:do not|don't|dont|did not|didn't) know$|^(?:i )?(?:have )?no idea$|^(?:i am |i'm )?not sure$|^idk$/ };
+// The ending of a verb whose stem browsers leave before った or って (洗|って), where it is not る; the verbs in いだ (注いだ) and
+// んだ (飛んだ, not 読んだ), and those of one syllable before た (見た)
+const BEFORE_TT = { う: "言買使習笑歌迷疑扱洗拾吸縫払違追舞争酔狂奪襲補占", つ: "待持立打勝育保放絶撃断", く: "行" };
+const VERB_GU = "注泳騒防脱急嗅継塞繋漕", VERB_BU = "飛呼遊叫並転運喜学結選", VERB_1 = "見出着寝似煮得経";
+const endingOf = k => (Object.entries(BEFORE_TT).find(([, list]) => list.includes(k)) || ["る"])[0];
+/** A verb as it stands in a dictionary, so that 割れた, 割れて and 割れる count as one: w is a word of this text as browsers cut
+ *  it (割れ|た, 開けた, 歩いて|いる, 閉ま|った), after: what follows it there. Other words stay as they are. */
+function verbOf(w, after) {
+  const [, head, kana0] = w.match(/^(.*\p{sc=Han})(\p{sc=Hiragana}*)$/u) || [], k = (head || "").slice(-1);
+  if (!head) return w;
+  if (kana0 === "か" && /^っ[たて]/.test(after) && !VERB_KA.includes(k)) return head + "い";       // 多か|った
+  const lasts = /[てで]い$/.test(kana0), kana = lasts ? kana0.slice(0, -1) : kana0;              // 似てい|た
+  if (kana.endsWith("た") && /^[いくけ]/.test(after)) return w + (after.startsWith("い") ? "い" : "");          // 聞きた|い
+  const next = lasts ? null : after.match(/^(?:[ただ](?![いくけっ])|[てで])/), cut = !next && /[ただてで]$/.test(kana);
+  const end = next ? next[0] : cut ? kana.slice(-1) : "", stem = cut ? kana.slice(0, -1) : kana, last = stem.slice(-1), but = head + stem.slice(0, -1);
+  if (end === "た" || end === "て") {
+    if (!stem) return VERB_1.includes(k) ? head + "る" : w;                                      // 寝て, not 全て
+    if (stem === "っ") return head + endingOf(k);                                                // 破った
+    if (last === "い") return /[用老報強]/.test(k) ? w : but + "く";                             // 歩いて, not 強いて
+    if (last === "し") return stem === "し" && /\p{sc=Han}{2}$/u.test(head) ? head : but + "す";   // 流した; 電話した
+    if (/[きぎちじびみりえけげせぜてでねべめれ]/.test(last)) return w.startsWith("初め") ? w : head + stem + "る";  // 落ちた, 割れた
+  } else if (end && last === "い" && VERB_GU.includes(k)) return but + "ぐ";                      // 注いだ, not 違いだ
+  else if (end && last === "ん" && !/[さくゃ]ん$/.test(stem)) return but + (VERB_BU.includes(k) ? "ぶ" : "む");   // 飛んだ, 楽しんで; not 皆さんで
+  if (/^っ[たて]/.test(after)) return kana ? (/[かがさたなばまらわ]$/.test(kana) ? w + "る" : w) : head + endingOf(k);   // 閉ま|った, 洗|って
+  if (/^し[たて]/.test(after) && /[かがさなまらわ]$/.test(kana)) return w + "す";                 // 鳴ら|した
+  return w;
+}
+// 上がった and 下がる, which browsers cut before がっ: taken out as they stand in a dictionary
+const VERB_GA = /(上|下|広|曲|繋|転|塞|挙)が(?:っ[たて]|る|り(?=ま))/gu;
+
 /**
- * The words of one answer as { k: key for counting (lower case), w: as written }, each once.
+ * The words of one answer as { k: key for counting (lower case), w: as written, was: the key of the word as it is cut out of the
+ * sentence }, each once.
  * short: it answers a question that asks for a few words. What it lists counts as it stands where there is no word in it by
  * the rules for sentences, or where it is numbered: 「じかん」 (browsers cut it into じ and かん), 「かね」, 「前」, "A", 「3番」.
+ * base: verbs have one form (verbOf). gist: also, only what tells one answer from another: 水の音 is 水, and にわとり is ニワトリ.
  */
-function terms(text, lang = "ja", { segmenter = true, short = false } = {}) {
+function terms(text, lang = "ja", { segmenter = true, short = false, gist = false, base = gist } = {}) {
   const s = String(text == null ? "" : text).normalize("NFKC"), seg = segmenter ? segmenterFor(lang) : null, out = new Map();
-  if (NOTHING.test(s.replace(/[^\p{L}\p{N}]+/gu, ""))) return [];
-  const items = short ? itemsOf(s) : [], add = w => { const k = w.toLowerCase(); if (!out.has(k)) out.set(k, { k, w }); };
-  for (const x of items) { const words = wordsIn(x, seg); (words.length && !/\p{N}/u.test(x) ? words : [x]).forEach(add); }
-  if (!items.length) wordsIn(s, seg).forEach(add);
+  const bare = s.replace(/[^\p{L}\p{N}]+/gu, "");
+  if (NOTHING.test(bare)) return [];
+  if (gist && (UNKNOWN.ja.test(bare) || UNKNOWN.en.test(s.toLowerCase().replace(/[^a-z' ]+/g, "").trim()))) { const w = /\p{sc=Han}|\p{sc=Hiragana}/u.test(bare) ? "わからない" : "not sure"; return [{ k: w, w, was: w }]; }
+  const add = (was, from) => {
+    const w = base ? verbOf(was, from.slice(from.indexOf(was) + was.length)) : was, k = wordKey(w, { gist });
+    if (!out.has(k)) out.set(k, { k, w, was: was.toLowerCase() });
+  };
+  const read = x => { const up = [], rest = base ? x.replace(VERB_GA, (_, a) => { up.push(a + "がる"); return " "; }) : x; return [...wordsIn(rest, seg), ...up]; };
+  const items = short ? itemsOf(s) : [];
+  for (const x of items) { const words = read(x); (words.length && !/\p{N}/u.test(x) ? words : [x]).forEach(w => add(w, x)); }
+  if (!items.length) read(s).forEach(w => add(w, s));
+  if (gist && [...out.keys()].some(k => !GIVEN.has(k))) for (const k of GIVEN) out.delete(k);
   return [...out.values()];
 }
+
+/** How the words of a question are counted on the results page and in its figures. brief: it asks for a few words. */
+export const counting = brief => ({ short: brief, gist: brief, base: true });
+/** The key of a word that keywords() gave, among those of wordsOf(), with the same counting. */
+export const wordKey = (w, { gist = false } = {}) => (gist ? hiragana(w.toLowerCase()) : w.toLowerCase());
 
 /** The words of one answer (keys in lower case, each once), as keywords() counts them. */
 export function wordsOf(text, lang = "ja", opts = {}) {
@@ -277,24 +330,33 @@ export function wordsOf(text, lang = "ja", opts = {}) {
 
 /**
  * Frequent words: [{ w, n }], n = how many answers use the word (each answer counts once), most first.
- * w is the word as written most often; compare it with wordsOf() in lower case.
- * opts: top (how many, default 30), segmenter (false: runs of kanji, katakana and letters only), short (terms()).
+ * w is the word as written most often; compare it with wordsOf() in lower case. With base or gist also k, its key in wordsOf(),
+ * and was: the keys that its forms have without them.
+ * opts: top (how many, default 30), segmenter (false: runs of kanji, katakana and letters only), short, base, gist (terms()).
  */
-export function keywords(texts, lang = "ja", { top = 30, segmenter = true, short = false } = {}) {
+export function keywords(texts, lang = "ja", { top = 30, segmenter = true, short = false, gist = false, base = gist } = {}) {
   const map = new Map();
   let order = 0;
   for (const text of texts || []) {
-    for (const { k, w } of terms(text, lang, { segmenter, short })) {
+    for (const { k, w, was } of terms(text, lang, { segmenter, short, gist, base })) {
       let e = map.get(k);
-      if (!e) map.set(k, (e = { n: 0, forms: new Map(), first: order++ }));
+      if (!e) map.set(k, (e = { k, n: 0, forms: new Map(), was: new Set(), first: order++ }));
       e.n++;
+      e.was.add(was);
       e.forms.set(w, (e.forms.get(w) || 0) + 1);
     }
   }
   return [...map.values()]
     .sort((a, b) => b.n - a.n || a.first - b.first)
     .slice(0, Math.max(0, top))
-    .map(e => ({ w: mostCommon(e.forms), n: e.n }));
+    .map(e => ({ w: mostCommon(e.forms), n: e.n, ...(base ? { k: e.k, was: [...e.was] } : {}) }));
+}
+
+/** Is a word of keywords() one of these (list: words as they were written, in lower case; those that a teacher took out)? → a
+ *  function that says it. Of a word with several forms, one of them is enough. */
+export function among(list) {
+  const low = new Set((list || []).map(x => String(x).toLowerCase())), plain1 = new Set([...low].map(hiragana));
+  return x => low.has(x.w.toLowerCase()) || (x.k != null && [x.k, ...(x.was || []).map(hiragana)].some(k => plain1.has(k)));
 }
 
 // ---------------------------------------------------------------- the teacher's categories

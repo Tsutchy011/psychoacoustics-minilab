@@ -88,6 +88,10 @@
 
 /* frequent words: press a word to narrow the list, × to leave it out */
 .sv-tt-words { display: flex; flex-direction: column; gap: 0.4rem; }
+/* The same words as a cloud, larger where more people wrote them; a word can be pressed like the ones in the list */
+.sv-tt-cloud svg { display: block; width: 100%; max-width: 47.5rem; height: auto; margin-inline: auto; }
+.sv-tt-cloud [data-word] { cursor: pointer; }
+.sv-tt-cloud [data-word].on text { text-decoration: underline; text-underline-offset: 0.18em; }
 .sv-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .sv-chip { display: inline-flex; align-items: stretch; border-radius: 999px; background: var(--navy-soft); color: var(--navy); }
 @media (hover: hover) { .sv-chip:hover { background: var(--navy-soft-hover); } }

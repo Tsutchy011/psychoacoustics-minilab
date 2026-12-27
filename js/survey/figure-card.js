@@ -55,7 +55,7 @@ const SAMPLE = 24;                       // made-up respondents
 
 let bubble = null;
 const hush = () => { if (bubble) { bubble.remove(); bubble = null; } };
-function tips(node) {
+export function tips(node) {
   const say = e => {
     const mark = e.target.closest && e.target.closest("[data-tip]");
     if (!mark) { hush(); return; }

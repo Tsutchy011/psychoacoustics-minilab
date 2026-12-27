@@ -101,6 +101,22 @@ test("the bars of one question start and end on the same lines, however long the
   await expect(chart.locator(".sv-bar-fill")).toHaveCount(2);
 });
 
+test("frequent words that the teacher shares: the more people wrote a word, the larger it is, with their number", async ({ page, baseURL }) => {
+  const FORM = { title: "音当て", items: [{ id: "w1", type: "paragraph", title: "何の音だと思いますか。", vis: "live" }] };
+  const sid = await makeSession(page, baseURL, FORM), served = await serveView(page);
+  await answerAndSend(page, sid);
+  const form = cleanForm(FORM), agg = aggregate(form, Array.from({ length: 9 }, () => ({ answers: { w1: "水" } })));
+  served.view = { ok: true, pub_at: Date.now(), open: true, pub: studentView(form, agg, { opened: {}, shown: { w1: { words: [{ w: "水", n: 8 }, { w: "注ぐ", n: 4 }, { w: "川", n: 2 }] } } }) };
+  const words = page.locator(".sva-class .sv-word");
+  await expect(words).toHaveCount(3, { timeout: 15_000 });
+  const list = await words.evaluateAll(all => all.map(n => [n.textContent, parseFloat(getComputedStyle(n).fontSize)]));
+  expect(list.map(x => x[0])).toEqual(["水8", "注ぐ4", "川2"]);
+  expect(list[0][1]).toBeGreaterThan(list[1][1] * 1.2);
+  expect(list[1][1]).toBeGreaterThan(list[2][1]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test("a quiz before its answers are released: the same calm wording for the score and the class average", async ({ page, baseURL }) => {
   const sid = await makeSession(page, baseURL, QUIZ);
   await serveView(page);

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  normText, groupSame, groupSimilar, similarity, wordsOf, keywords, splitKeywords, categorize,
+  normText, groupSame, groupSimilar, similarity, wordsOf, keywords, splitKeywords, categorize, counting, wordKey, among,
 } from "../../js/survey/text-tools.js";
 
 test("normText: width, case, kana, punctuation and spaces do not matter", () => {
@@ -130,7 +130,37 @@ test("no pieces of words: polite endings, adjectives in kana, a verb of two", ()
   all("脳が補っていると知って驚いた", ["脳", "補う", "知る", "驚いた"]);
   all("音って不思議", ["音", "不思議"]);
   all("雑音のほうが、何を言っているか分からない", ["雑音", "言う"]);
+  all("音だけだと、声などが聞こえた", ["音", "声", "聞こえ"]);
   assert.deepEqual(keywords(["おもしろかったです", "おもしろい！", "とてもおもしろくて"])[0], { w: "おもしろい", n: 3 });
+});
+
+test("何の音？ — what a short answer comes to: without 音, verbs in one form, hiragana and katakana together", () => {
+  const how = counting(true), is = (s, want, lang = "ja") => assert.deepEqual(wordsOf(s, lang, how).sort(), want.map(w => wordKey(w, how)).sort(), s);
+  for (const s of ["水", "水の音", "水だと思います", "水の音に聞こえた", "「水」の音。"]) is(s, ["水"]);
+  is("音", ["音"]);                                          // where nothing else is said, it stays
+  is("sound of water", ["water"], "en");
+  is("It sounds like rain", ["rain"], "en");
+  for (const s of ["ガラスが割れた音", "ガラスの割れる音", "ガラスが割れている"]) is(s, ["ガラス", "割れる"]);
+  const verbs = { "注いだ": "注ぐ", "飛んだ": "飛ぶ", "楽しんで": "楽しむ", "歩いている": "歩く", "閉めた": "閉める", "閉まった": "閉まる", "洗っている": "洗う", "流して": "流す", "見た": "見る", "似ていた": "似る", "上がりました": "上がる", "電話した": "電話", "多かった": "多い" };
+  for (const [s, want] of Object.entries(verbs)) is(s, [want]);
+  for (const s of ["全て", "皆さん", "右", "3番", "じかん"]) is(s, [s]);
+  // Those who could not tell are one word, however they say it
+  for (const s of ["分かりません", "わからなかったです。", "よく分からない"]) is(s, ["わからない"]);
+  for (const s of ["I don't know", "No idea.", "not sure"]) is(s, ["not sure"], "en");
+  // Counted together, and shown as most people wrote it
+  const list = ["にわとり", "ニワトリ", "ニワトリの声", "ガラスが割れた音", "お皿の割れる音", "割れた"], ws = keywords(list, "ja", how);
+  assert.deepEqual(ws.map(x => [x.w, x.n]), [["ニワトリ", 3], ["割れる", 3], ["声", 1], ["ガラス", 1], ["皿", 1]]);
+  for (const x of ws) assert.equal(list.filter(s => wordsOf(s, "ja", how).includes(x.k)).length, x.n, x.w);
+  // A word that the teacher took out, in any of its forms (also as an earlier version kept it)
+  for (const [out, left] of [[["ニワトリ"], 4], [["にわとり"], 4], [["割れ"], 4], [["割れる", "皿"], 3], [["割"], 5], [[], 5]]) assert.equal(ws.filter(x => !among(out)(x)).length, left, out.join());
+});
+
+test("sentences: verbs have one form, too; everything else is counted as it was", () => {
+  const how = counting(false);
+  assert.deepEqual(wordsOf("水を注いだ音が聞こえた", "ja", how), ["水", "注ぐ", "音", "聞こえる"]);
+  assert.deepEqual(wordsOf("にわとりとニワトリ", "ja", how), ["にわとり", "ニワトリ"]);
+  assert.deepEqual(wordsOf("分かりません", "ja", how), []);
+  assert.deepEqual(keywords(["音が割れた", "割れていた音"], "ja", how).map(x => [x.w, x.n]), [["音", 2], ["割れる", 2]]);
 });
 
 test("categorize: the teacher's categories by keyword", () => {

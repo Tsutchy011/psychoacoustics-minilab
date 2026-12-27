@@ -180,7 +180,7 @@ export function noneText(R, def, t) {
   if (!R.vars.length) return say(t, "none.hidden");
   if (!R.kind) return say(t, "none.kind");
   if (!R.of) return say(t, "none.people");
-  if (R.answered && R.vars[0].text) return say(t, "none.words");
+  if (R.answered && R.vars[0].text) return say(t, R.rare ? "none.noWord" : "none.words");
   if (R.vars.every(v => v.opts && v.opts.length && v.type !== "yes" && v.opts.every(o => def.hide.includes(keyOf(v, o))))) return say(t, "none.hidden");
   return say(t, def.where.length && !R.asked ? "none.where" : "none.answers");
 }
@@ -196,7 +196,8 @@ export function howText(R, def, t) {
     if (R.kind === "cloud") h("cloud");
     if (R.kind === "heat") h("heat");
     if (R.right && R.right.length && R.right.length === def.mark.length && R.right.every(k => def.mark.includes(k)) && R.kind !== "heat") h("right");
-    if (v.type === "multi") h(v.text ? "words" : "multi");
+    if (v.type === "multi" && R.kind !== "cloud") h(v.text ? "words" : "multi");
+    if (v.full && v.full.opts.length > v.opts.length) h("two");
     if (R.kind === "rate") {
       const all = [...rateNames(R, def, t).values()], list = [all.some(x => x.played) && "inPlayed", all.some(x => !x.told) && "inRight"].filter(Boolean);
       if (list.length) h("rate", { list: list.map(k => say(t, "how." + k)).join(say(t, "and")) });

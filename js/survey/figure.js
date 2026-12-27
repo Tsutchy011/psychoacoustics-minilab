@@ -16,6 +16,7 @@
 //   unit    "p" shares | "n" people                 sort   "" | "form" | "desc" | "asc"      top  the first n answers, 0 = all
 //   stat    the line in a histogram: "mean" | "med" | "none"          err   "sd" | "se" | "ci" | "none"
 //   shape   a mean as a "dot" | "bar"               dots   everybody's own value: "" (while few) | "on" | "off"
+//   rare    the words of a cloud that only one person wrote: "" (where a few words are asked for) | "on" | "off"
 //   join    lines between the means                 bins   the width of a histogram's classes, 0 = found by itself
 //   fit     the line through a scatter plot         share  the 95 % interval of a share
 //   line    a line at this value, or null           test   the difference with its interval and the usual test, in words
@@ -34,7 +35,7 @@
 
 import { questions, namedPages, isOther, isRight, scoreOf, isWhole, cleanLine, cleanBlock, cleanStimulus, normAnswer } from "./form.js";
 import { toNumber, isNumeric, isTextual } from "./aggregate.js";
-import { keywords, wordsOf } from "./text-tools.js";
+import { among, counting, keywords, wordsOf } from "./text-tools.js";
 import { asked } from "./analysis.js";
 import { describe, shareOf, twoGroups, samePeople, manyGroups, independence, together, quantile } from "./figure-stats.js";
 import { NONE, rightsFor, rightsOf } from "./rights.js";
@@ -42,7 +43,7 @@ import { NONE, rightsFor, rightsOf } from "./rights.js";
 export const FIG_LIMITS = { figs: 30, title: 120, name: 60, axis: 80, note: 1500, where: 4, of: 30, keys: 200, top: 40 };
 export const KINDS = ["bar", "column", "donut", "stack", "likert", "heat", "hist", "dots", "box", "violin", "mean", "pair", "scatter", "corr", "cloud", "rate"];
 export const SERIES = 6;                 // colours that stay apart
-const WORDS_TOP = 15, WORDS_MAX = 40;    // frequent words in a figure at first, and at most
+const WORDS_TOP = 15, CLOUD_TOP = 30, WORDS_MAX = 40;    // words in a figure of written answers at first (in a cloud), and at most
 const MINUTES = 1440;
 
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
@@ -162,15 +163,14 @@ export function sourcesOf(form, ctx = {}, score = "") {
       const cut = new Set(all.map(day)).size > 12 ? month : day, opts = [...new Set(all.map(cut))].sort().slice(0, 40).map(d => ({ id: d, label: d.replace(/-0?/g, "/").replace(/^0/, "") + (cut === month && !q.year ? "/–" : "") }));
       add([{ ...base, type: "cat", opts, pts: null, at: r => (r.answers[q.id] == null ? null : orNull(opts.findIndex(o => o.id === cut(r.answers[q.id])))) }]);
     } else if (isTextual(q)) {
-      const text = r => (r.answers[q.id] == null ? null : String(r.answers[q.id])), hide = new Set((ctx.hide ? ctx.hide(q.id) : []).map(s => s.toLowerCase())), short = q.type === "short";
-      const used = keywords(rows.map(text).filter(Boolean), ctx.lang || "ja", { top: WORDS_MAX + hide.size, short }).filter(x => x.n > 1 && !hide.has(x.w.toLowerCase())).slice(0, WORDS_MAX);
-      const opts = used.map(x => ({ id: x.w.toLowerCase(), label: x.w })), at = new Map(opts.map((o, k) => [o.id, k])), memo = new Map();
-      add([{ ...base, type: "multi", opts, text: true, at: r => {
-        const s = text(r);
-        if (s == null) return null;
-        if (!memo.has(s)) memo.set(s, [...wordsOf(s, ctx.lang || "ja", { short })].map(w => at.get(String(w).toLowerCase())).filter(k => k != null));
-        return memo.get(s);
-      } }], { what: "words" });
+      // The words that two people or more wrote. full: also those of one person, which a cloud can show (rareIn)
+      const text = r => (r.answers[q.id] == null ? null : String(r.answers[q.id])), brief = q.type === "short", how = counting(brief), lang = ctx.lang || "ja", out = ctx.hide ? ctx.hide(q.id) : [], off = among(out);
+      const used = keywords(rows.map(text).filter(Boolean), lang, { top: WORDS_MAX + out.length, ...how }).filter(x => !off(x)), said = new Map(), keysIn = s => { if (!said.has(s)) said.set(s, wordsOf(s, lang, how)); return said.get(s); };
+      const some = list => {
+        const at = new Map(list.map((x, k) => [x.k || x.w.toLowerCase(), k]));
+        return { ...base, type: "multi", opts: list.map(x => ({ id: x.w.toLowerCase(), label: x.w })), text: true, brief, at: r => { const s = text(r); return s == null ? null : keysIn(s).map(k => at.get(k)).filter(k => k != null); } };
+      };
+      add([{ ...some(used.filter(x => x.n > 1).slice(0, WORDS_MAX)), full: some(used.slice(0, WORDS_MAX)) }], { what: "words" });
       const c = ctx.cats && ctx.cats(q.id);
       if (c && c.list.length) {
         const list = [...c.list.map(x => ({ id: x.id, label: clean(x.name) || words.unnamed || "—" })), { id: "~", label: words.other || "~", other: true }];
@@ -269,7 +269,7 @@ export function kindsFor(vars, grouped = false, levels = 2) {
   if (v.type === "yes") return grouped ? some(side && "bar", side && "column", "heat") : ["bar", "column"];
   if (v.type === "multi") {
     if (!one) return some("heat", m <= SERIES && !grouped && "bar");
-    return grouped ? some(side && "bar", side && "column", "heat") : some("bar", v.text && "cloud", "column");
+    return grouped ? some(side && "bar", side && "column", "heat") : some(v.text && "cloud", "bar", "column");
   }
   if (v.type === "cat") {
     if (one) return grouped ? some(colours && "stack", side && "bar", side && "column", "heat") : some("bar", "column", n <= SERIES && "donut", colours && "stack");
@@ -287,6 +287,11 @@ export function kindsFor(vars, grouped = false, levels = 2) {
 }
 export const FAMILY = { bar: "count", column: "count", donut: "count", stack: "count", likert: "count", heat: "count", cloud: "count", rate: "count", hist: "dist", dots: "dist", box: "dist", violin: "dist", mean: "dist", pair: "pair", scatter: "xy", corr: "corr" };
 
+/** How many words a figure of written answers has, where the teacher has not said. */
+export const wordsAtFirst = kind => (kind === "cloud" ? CLOUD_TOP : WORDS_TOP);
+/** Whether a cloud has the words that only one person wrote, too: as chosen, or where the question asks for a few words (何の音？). */
+export const rareIn = (def, v) => (def.rare ? def.rare === "on" : !!v.brief);
+
 /** Whether each person is drawn as a dot beside a box or a mean: as chosen, or where they do not get in each other's way. */
 export function showsDots(R, def) {
   const own = R.cells.flat().filter(c => c.n);
@@ -298,7 +303,7 @@ export function showsDots(R, def) {
 export const newFigId = taken => { for (let i = 1; ; i++) if (!taken.has("g" + i)) return "g" + i; };
 const VALUES = {
   cut: ["", "half", "third"], kind: ["", ...KINDS], unit: ["p", "n"], sort: ["", "form", "desc", "asc"], stat: ["mean", "med", "none"], err: ["sd", "se", "ci", "none"],
-  shape: ["dot", "bar"], dots: ["", "on", "off"], score: ["", "up", "down", "off"], flip: ["", "h", "v"], size: ["m", "l", "xl"], ratio: ["", "16:9", "4:3", "1:1"], color: ["", "1", "2", "3", "4", "5", "6", "mono"],
+  shape: ["dot", "bar"], dots: ["", "on", "off"], rare: ["", "on", "off"], score: ["", "up", "down", "off"], flip: ["", "h", "v"], size: ["m", "l", "xl"], ratio: ["", "16:9", "4:3", "1:1"], color: ["", "1", "2", "3", "4", "5", "6", "mono"],
 };
 const FLAGS = { join: false, fit: true, share: false, test: false };
 const KEY = /^\$?[a-z0-9]{1,8}(?:\.[a-z0-9]{1,8})?#?(?:=.{1,60})?$/u;
@@ -536,6 +541,7 @@ export function figureOf(form, def, rows, ctx = {}) {
   const kind = kinds.includes(def.kind) ? def.kind : kinds[0] || "", R = { kind, kinds, vars, all, group: grouped ? group : null, sources, asked: who.length, of: rows.length, people: 0, test: null };
   if (!kind) return R;
   if (kind === "rate") Object.assign(R, { vars: marked, left: vars.filter(v => !marked.some(x => x.id === v.id)) });
+  if (kind === "cloud" && rareIn(def, vars[0])) { const full = list => list.map(v => v.full || v); Object.assign(R, { vars: full(vars), all: full(all), rare: true }); }
   return { count: counts, dist: spreads, pair: changes, xy: pairs, corr: matrix }[FAMILY[kind]](R, def, who, form, known);
 }
 
@@ -578,7 +584,7 @@ function counts(R, def, who, form, known) {
     const pts = list.map((c, i) => (c.pt == null ? i : c.pt)), score = i => { const own1 = bands.filter(b => b.v === i), n = sum(own1.map(b => b.n)); return n ? sum(own1.map(b => sum(b.cells.map((c, k) => c.k * pts[k])))) / n : -1; };
     rowsIn = byValue(R.vars.map((_, i) => i), score, sort).flatMap(i => bands.filter(b => b.v === i));
   } else if (R.group && !yes) rowsIn = bands;
-  const top = R.kind === "rate" ? 0 : def.top || (v.text ? WORDS_TOP : 0);
+  const top = R.kind === "rate" ? 0 : def.top || (v.text ? wordsAtFirst(R.kind) : 0);
   if (top && !perRow) order = order.slice(0, top);
   if (R.vars.length === 1) R.right = rightIn(form, def, v, known);
   // Answers, but nothing to show of them: no word that two people wrote, or every option hidden
@@ -801,7 +807,7 @@ export function seriesOf(form, { by = "section" } = {}) {
 }
 
 /** What makes the style of a figure, for others to take over; and what only means the same where the answers are the same. */
-const STYLE = ["unit", "sort", "top", "stat", "err", "shape", "dots", "join", "fit", "share", "test", "flip", "size", "ratio", "color"];
+const STYLE = ["unit", "sort", "top", "rare", "stat", "err", "shape", "dots", "join", "fit", "share", "test", "flip", "size", "ratio", "color"];
 const STYLE_ALIKE = ["bins", "line", "score", "xName", "yName"];
 /** The style of a figure. shown: the kind it is drawn as now, where the teacher has not chosen one (R.kind). */
 export const styleOf = (def, shown = "") => ({

@@ -12,7 +12,7 @@ import { el, put } from "../util.js";
 import { breakJa } from "../wrap-ja.js";
 import { palette } from "../charts.js";
 import { addPageWords } from "./words.js";
-import { FIG_LIMITS, FAMILY } from "./figure.js";
+import { FIG_LIMITS, FAMILY, wordsAtFirst, rareIn } from "./figure.js";
 import { figSvg } from "./figure-chart.js";
 import { valueText, titleOf, figWords } from "./figure-text.js";
 import ja from "./i18n/figure.ja.js";
@@ -29,7 +29,7 @@ const COLORS = ["", "1", "2", "3", "4", "5", "6", "mono"];
 /** What each kind of figure lets one choose, and in which order. */
 const USES = {
   bar: ["unit", "sort", "top", "line", "values", "share"], column: ["unit", "sort", "top", "line", "values", "share"],
-  donut: ["unit", "sort", "values"], stack: ["unit", "sort", "values"], likert: ["sort", "values"], heat: ["unit", "sort", "values"], cloud: ["top"], rate: ["unit", "sort", "flip", "line", "values", "share"],
+  donut: ["unit", "sort", "values"], stack: ["unit", "sort", "values"], likert: ["sort", "values"], heat: ["unit", "sort", "values"], cloud: ["top", "rare"], rate: ["unit", "sort", "flip", "line", "values", "share"],
   hist: ["unit", "stat", "bins", "line"], dots: ["sort", "stat", "line"], box: ["sort", "flip", "stat", "dots", "line"], violin: ["sort", "flip", "dots", "line"],
   mean: ["shape", "err", "sort", "flip", "dots", "line", "join", "values"], pair: ["stat", "line", "values"], scatter: ["fit"], corr: [],
 };
@@ -109,7 +109,7 @@ export function styleParts({ now, work, change, type }) {
         return one("sort", ["form", "desc", "asc"], def.sort || auto, x => (x === "form" ? (def.order.length ? "own" : "form") : number2 ? (x === "desc" ? "high" : "low") : x));
       },
       top: () => {
-        const v = R.vars[0], n = v.opts ? v.opts.length : 0, first = v.text ? Math.min(15, n) : 0;
+        const v = R.vars[0], n = v.opts ? v.opts.length : 0, first = v.text ? Math.min(wordsAtFirst(R.kind), n) : 0;
         if (n < 6 || R.yes) return null;
         return field(w("c.top"), menu("top", [...(v.text ? [] : [{ id: "0", label: p("c.top.all") }]), ...[...new Set([...TOPS, first, def.top])].filter(x => x > 0 && (x < n || x === def.top || x === first)).sort((a, b) => a - b).map(x => ({ id: String(x), label: p("c.top.n", { n: x }) }))], String(def.top || first), x => change({ top: Number(x) }), p("c.top")));
       },
@@ -122,8 +122,9 @@ export function styleParts({ now, work, change, type }) {
       line: () => field(w("c.line"), number("line", def.line, fam === "count" ? "" : unit, x => type({ line: x }), p("c.line"), p("c.line.none"))),
       values: () => flag("values", def.parts.values, x => change({ parts: { ...def.parts, values: x } }), w("c.values")),
       share: () => (def.unit === "p" ? yes("share") : null), join: () => (bands > 1 ? yes("join") : null), fit: () => yes("fit"),
+      rare: () => flag("rare", rareIn(def, R.vars[0]), x => change({ rare: x ? "on" : "off" }), w("c.rare")),
     };
-    const picks = uses.filter(only).map(k => [k, draw1[k]()]).filter(x => x[1]), isFlag = k => ["values", "share", "join", "fit"].includes(k);
+    const picks = uses.filter(only).map(k => [k, draw1[k]()]).filter(x => x[1]), isFlag = k => ["values", "share", "join", "fit", "rare"].includes(k);
     const worded = R.all.some(v => v.worded && v.opts.filter(o => !o.other).length > 2);
     const flags = [...picks.filter(x => isFlag(x[0])).map(x => x[1]), R.test && only("test") ? yes("test") : null].filter(Boolean);
     return [...picks.filter(x => !isFlag(x[0])).map(x => x[1]), flags.length ? el("div", { class: "stack tight" }, flags) : null,

@@ -200,6 +200,17 @@ test("written questions: offered to the teacher, and on the sheet once they are 
   assert.deepEqual([sheetsOf(form, [], x), sheetsOf(form, [], x, { offer: true }), sheetsOf(form, [], x, { take: ["q:b"] })].map(l => l.map(s => s.title)), [["T"], ["T", "感想"], ["T", "感想"]]);
 });
 
+test("a word cloud on a sheet: a word that only one person wrote is there where the teacher has said so, never by itself", () => {
+  const form = cleanForm({ title: "T", items: [{ id: "a", type: "short", title: "何の音？" }] }), rows = ["水の音", "水", "雨の音", "わたしだけの言葉"].map((a, i) => ({ dev: "d" + i, answers: { a } })), c = ctxOf(rows);
+  const on = (defs, take = []) => { const list = sheetsOf(form, defs.map((d, i) => cleanFig(form, { ...d, id: "g" + (i + 1) }, c)), c, { take }); return list.length ? wordsIn(sheetSvg(form, list[0], T.ja, { ctx: c, options: cleanSheet({ take, every: true, parts: { table: true } }) })) : ""; };
+  for (const words of [on([{ of: ["a"] }]), on([], ["q:a"]), on([{ of: ["a"], rare: "off" }])]) {
+    assert.ok(words.includes("水") && words.includes("2人以上が書いた言葉だけを示しています。"), words);
+    assert.ok(!/雨|わたし/.test(words), words);
+  }
+  const all = on([{ of: ["a"], rare: "on" }]);
+  assert.ok(all.includes("雨") && !all.includes("2人以上"), all);
+});
+
 test("one sheet per heading: those to save are the same, whether written questions are offered or not", () => {
   const head = (id, title) => ({ id, type: "text", title }), write = id => ({ id, type: "short", title: id }), pick = id => ({ id, type: "rating", title: id });
   const ids = (items, opts) => { const form = cleanForm({ title: "T", items }); return sheetsOf(form, [], ctxOf([]), { split: true, ...opts }).map(s => [s.title, s.figs.map(f => f.key).join(" "), (s.more || []).map(f => f.key).join(" "), s.heads.length, s.id]); };

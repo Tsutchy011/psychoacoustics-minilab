@@ -91,6 +91,8 @@ export default {
   "tt.search": "Search answers",
   "tt.words": "Frequent words",
   "tt.wordsNote": "Press a word to list only the answers with it. Use × to leave a word out.",
+  "tt.wordsBrief": "Press a word to list only the answers with it. Use × to leave a word out. \"The sound of water\" counts as \"water\".",
+  "tt.cloud": "Word cloud (the words and numbers are those under Frequent words, below)",
   "tt.noWords": "No words to count yet.",
   "tt.hideWord": "Leave \"{w}\" out of the frequent words",
   "tt.unhide": ({ n }) => `Bring back ${n} left-out ${plural(n, "word", "words")}`,

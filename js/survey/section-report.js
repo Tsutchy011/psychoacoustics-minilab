@@ -56,7 +56,8 @@ export function sheetsOf(form, defs, ctx, { split = false, take = [], offer = fa
   const work = def => figureOf(form, def, ctx.rows, ctx), out = [];
   secs.forEach((sec, i) => {
     const covered = new Set(own[i].flatMap(o => o.qs)), parts = [{ head: "", id: "", figs: [], more: [] }], part = () => parts[parts.length - 1], placed = new Set();
-    const fig = (key, def, no, made, written = false) => ({ key, def, R: work(def), no, made, written }), add = f => part().figs.push({ ...f, head: part().figs.length ? "" : part().head });
+    // A word that only one person wrote is on a sheet where the teacher has said so, not by itself
+    const fig = (key, def, no, made, written = false) => ({ key, def, R: work(def.rare ? def : { ...def, rare: "off" }), no, made, written }), add = f => part().figs.push({ ...f, head: part().figs.length ? "" : part().head });
     for (const it of sec.items) {
       if (it.type === "text" && plain(it.title || "").trim()) parts.push({ head: plain(it.title).trim(), id: it.id, figs: [], more: [] });
       for (const o of own[i]) if (!placed.has(o) && o.qs.includes(it.id)) { placed.add(o); add(fig("f:" + o.d.id, o.d, nos.get(it.id), true)); }

@@ -163,8 +163,9 @@ function textNode(q, r, { t }) {
     node.append(el("h4", { class: "sv-sub", text: t("sv.res.cats") }), bars(t, r.cats.map(c => ({ label: c.name || "—", k: c.n })), n));
   }
   if (r.words && r.words.length) {
+    const most = Math.max(...r.words.map(w => w.n));                 // the more people wrote a word, the larger it is
     node.append(el("h4", { class: "sv-sub", text: t("sv.res.words") }),
-      el("p", { class: "sv-words" }, r.words.map(w => el("span", { class: "sv-word ugc" }, w.w, el("b", { class: "num", text: String(w.n) })))));
+      el("p", { class: "sv-words" }, r.words.map(w => el("span", { class: "sv-word ugc", style: `--s:${(w.n / most).toFixed(2)}` }, w.w, el("b", { class: "num", text: String(w.n) })))));
   }
   if (r.picks && r.picks.length) {
     node.append(el("h4", { class: "sv-sub", text: t("sv.res.picks") }),

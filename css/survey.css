@@ -44,9 +44,9 @@
 .sv-summary { background: var(--soft); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; line-height: 1.8; }
 .sv-texts { list-style: none; padding: 0; gap: 0.35rem; }
 .sv-texts li { background: var(--soft); border-radius: var(--radius-sm); padding: 0.45rem 0.7rem; line-height: 1.7; }
-.sv-words { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.sv-word { display: inline-flex; align-items: baseline; gap: 0.35rem; padding: 0.1rem 0.6rem; border-radius: 999px; background: var(--navy-soft); color: var(--navy); font-size: var(--step--1); }
-.sv-word b { font-weight: 700; }
+.sv-words { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0.1rem 1.1rem; }
+.sv-word { display: inline-flex; align-items: baseline; gap: 0.3rem; color: var(--navy); font-size: calc(0.9rem + 1.35rem * var(--s, 0)); font-weight: 700; line-height: 1.45; }
+.sv-word b { font-size: var(--step--1); font-weight: 700; color: var(--muted); }
 .sv-others summary { cursor: pointer; color: var(--muted); font-size: var(--step--1); }
 
 /* grids: a table, each cell shaded by its share of the row */

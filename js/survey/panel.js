@@ -8,7 +8,7 @@
 //     many are whole, and 集計に含める回答 can leave the others out;
 //   - for free-text answers and the "Other" texts of choices, tools that work inside this browser
 //     (js/survey/text-tools.js): the answer list with a search box, the same and the similar answers,
-//     frequent words, the teacher's own categories, answers picked for students; and, only when the
+//     frequent words (as a cloud, too, where a few words are asked for), the teacher's own categories, answers picked for students; and, only when the
 //     teacher presses the button, an AI summary or grouping (Workers AI on the server);
 //   - 統計の図, a tab beside 設問ごと: figures that the teacher makes from the answers (js/survey/figure-card.js), and
 //     条件別の集計 for an experiment done as a survey, the trials grouped by condition, with means and SD
@@ -34,12 +34,14 @@ import {
 } from "./form.js";
 import { aggregate, studentView, studentSees, isTextual, PUB_MAX } from "./aggregate.js";
 import { resultNode, answerText, fmtNum, growOn } from "./charts.js";
+import { palette } from "../charts.js";
+import { cloudSvg } from "./figure-chart.js";
 import { addSurveyWords, addPageWords } from "./words.js";
-import { normText, groupSame, groupSimilar, keywords, wordsOf } from "./text-tools.js";
+import { among, counting, groupSame, groupSimilar, keywords, normText, wordKey, wordsOf } from "./text-tools.js";
 import { PANEL_KEY as STORE, catsOf, choicesOf, fingerprint, inOrder, rowsOf, sortInto, stateOf, textsOf } from "./answers.js";
 import { createAnalyses } from "./analysis-card.js";
 import { earlierDefs } from "./analysis.js";
-import { createFigures } from "./figure-card.js";
+import { createFigures, tips } from "./figure-card.js";
 import { earlierFigs, figForKeeping } from "./figure.js";
 import { keyFrom } from "./rights.js";
 import { offerResults } from "./results-agent.js";
@@ -259,6 +261,7 @@ export function createPanel(root, ctx) {
     st: loadState(sid),        // kept in this browser
     view: new Map(),           // this page only, per question: search, filter, "show all", AI messages
     cards: new Map(), waits: null, quiz: null, head: null, list: null, hiddenMsg: null,
+    sizes: typeof ResizeObserver === "function" ? new ResizeObserver(l => requestAnimationFrame(() => { for (const e of l) if (e.target.repaint) e.target.repaint(true); })) : null,       // of the word clouds
     an: null, anUi: new Map(), // 条件別の集計: its cards, and what is open or typed in them (this page only)
     figs: null, figUi: new Map(), figBox: null,   // 統計の図: the same, and the tab they are in
     pages: [],                 // the survey's pages: { node, sec, n (questions), label }
@@ -480,6 +483,7 @@ export function createPanel(root, ctx) {
   function build() {
     P.sig = "";
     P.cards = new Map();
+    if (P.sizes) P.sizes.disconnect();
     if (P.an) P.an.destroy();
     if (P.figs) P.figs.destroy();
     P.an = P.figs = P.figBox = null;
@@ -893,6 +897,13 @@ export function createPanel(root, ctx) {
       oninput: () => { v.q = search.value; v.all = false; drawView(); },
     });
     search.value = v.q;
+    // A few words are asked for (何の音？): 「じかん」 counts as it stands, and the words are first of all a cloud
+    const brief = other || q.type === "short", how = counting(brief);
+    const cloud = brief && !other ? tips(el("div", { class: "sv-tt-cloud", role: "img", "data-testid": "res-cloud-" + q.id, onclick: e => { const g = e.target.closest("[data-word]"); if (g) filterWord(g.dataset.word); } })) : null;
+    if (cloud) {
+      cloud.repaint = drawCloud;
+      if (P.sizes) P.sizes.observe(cloud);
+    }
     const wordsBox = el("div", { class: "sv-tt-words" });
     const viewBox = el("div", { class: "sv-tt-view" });
     const sumArea = el("textarea", {
@@ -906,6 +917,7 @@ export function createPanel(root, ctx) {
     const showBox = canShow ? el("fieldset", { class: "sv-show" }) : null;
 
     node.append(...keep([
+      cloud,
       el("div", { class: "sv-tt-top" }, seg, search),
       wordsBox,
       viewBox,
@@ -926,12 +938,12 @@ export function createPanel(root, ctx) {
 
     // worked out from the answers
     const texts = () => (memo.texts ||= list.map(a => a.text));
-    const short = other || q.type === "short";              // a few words are asked for: 「じかん」 counts as it stands
-    const tokens = () => (memo.tokens ||= list.map(a => wordsOf(a.text, studentLang(), { short })));
+    const tokens = () => (memo.tokens ||= list.map(a => wordsOf(a.text, studentLang(), how)));
+    const keyOf = w => wordKey(w, how);
     function words() {
       if (!memo.words) {
-        const hide = new Set(s().hide);
-        memo.words = keywords(texts(), studentLang(), { top: WORDS + hide.size, short }).filter(w => !hide.has(w.w.toLowerCase())).slice(0, WORDS);
+        const out = s().hide, off = among(out);
+        memo.words = keywords(texts(), studentLang(), { top: WORDS + out.length, ...how }).filter(x => !off(x)).slice(0, WORDS);
       }
       return memo.words;
     }
@@ -1000,28 +1012,42 @@ export function createPanel(root, ctx) {
     const viewNodes = () => (s().view === "same" ? sameView() : s().view === "similar" ? similarView() : listView());
 
     // frequent words
+    /** The cloud, as wide as its place (resized: only if that is another width now); the word that the list below is limited to
+     *  is marked. The list of words under it says the same with numbers. */
+    function drawCloud(resized = false) {
+      if (!cloud || P.dead) return;
+      const ws = words(), width = Math.min(cloud.clientWidth || cloud.drawn || 640, 760);
+      if (resized && Math.abs(width - cloud.drawn) < 3) return;
+      cloud.hidden = !ws.length;
+      cloud.drawn = width;
+      cloud.setAttribute("aria-label", plain(t("svp.tt.cloud")));
+      cloud.innerHTML = cloudSvg(ws, { width, pal: palette(), tip: x => `${plain(t("svf.n", { n: x.n }))}\n${x.w}` });
+      for (const g of cloud.querySelectorAll("[data-word]")) g.classList.toggle("on", !!v.word && g.dataset.word === keyOf(v.word));
+    }
     function drawWords() {
+      drawCloud();
       patch(wordsBox, () => {
         const st = s();
         const ws = words();
         const head = el("h4", { class: "sv-sub", text: t("svp.tt.words") });
         if (!ws.length) return [head, el("p", { class: "hint", text: t("svp.tt.noWords") })];
-        const on = v.word.toLowerCase();
+        const on = v.word && keyOf(v.word);
         const chips = el("div", { class: "sv-chips" }, ws.map(x => {
           const k = x.w.toLowerCase();
           const label = plain(t("svp.tt.hideWord", { w: x.w }));
-          return el("span", { class: "sv-chip" + (on === k ? " on" : "") },
-            el("button", { type: "button", class: "sv-chip-w", "aria-pressed": String(on === k), "data-fk": "w:" + k, onclick: () => filterWord(x.w) },
+          return el("span", { class: "sv-chip" + (on === x.k ? " on" : "") },
+            el("button", { type: "button", class: "sv-chip-w", "aria-pressed": String(on === x.k), "data-fk": "w:" + k, onclick: () => filterWord(x.w) },
               el("span", { class: "ugc", text: x.w }), el("b", { class: "num", text: String(x.n) })),
             el("button", { type: "button", class: "sv-chip-x", "aria-label": label, title: label, "data-fk": "x:" + k, text: "×", onclick: () => hideWord(k) }));
         }));
         return [head, chips, st.hide.length
           ? el("button", { type: "button", class: "btn quiet sv-unhide", text: t("svp.tt.unhide", { n: st.hide.length }), onclick: unhide })
-          : el("p", { class: "hint", text: t("svp.tt.wordsNote") })];
+          : el("p", { class: "hint", text: t(brief ? "svp.tt.wordsBrief" : "svp.tt.wordsNote") })];
       });
     }
     function filterWord(w) {
-      v.word = v.word.toLowerCase() === w.toLowerCase() ? "" : w;
+      const x = words().find(y => y.k === keyOf(w));
+      v.word = v.word && keyOf(v.word) === keyOf(w) ? "" : x ? x.w : w;
       v.cat = null;
       v.all = false;
       if (s().view !== "list") { s().view = "list"; saveSoon(); drawSeg(); }
@@ -1032,7 +1058,7 @@ export function createPanel(root, ctx) {
       const st = s();
       if (!st.hide.includes(k)) st.hide.push(k);
       st.only = null;
-      if (v.word.toLowerCase() === k) v.word = "";
+      if (v.word && keyOf(v.word) === keyOf(k)) v.word = "";
       touched();
       memo.words = null;
       drawWords();
@@ -1077,7 +1103,7 @@ export function createPanel(root, ctx) {
     // the answer list
     function filtered() {
       const qn = normText(v.q);
-      const w = v.word.toLowerCase();
+      const w = v.word && keyOf(v.word);
       const cs = v.cat != null ? cats() : null;
       const ids = s().cats.map(c => c.id);
       const out = [];
@@ -1456,7 +1482,7 @@ export function createPanel(root, ctx) {
         }
       }
       if (sh.words) {
-        const w = words().filter(x => x.n >= 2 && (!Array.isArray(st.only) || st.only.includes(x.w.toLowerCase()))).slice(0, WORDS_OUT);
+        const may = Array.isArray(st.only) ? among(st.only) : () => true, w = words().filter(x => x.n >= 2 && may(x)).slice(0, WORDS_OUT);
         if (w.length) o.words = w.map(x => ({ w: x.w, n: x.n }));
       }
       if (sh.summary && st.summary.trim()) o.summary = st.summary.trim();
@@ -1481,7 +1507,7 @@ export function createPanel(root, ctx) {
     }
 
     drawSeg();
-    return { node, other, update, redraw, drawShow, drawAi, shown, sorted };
+    return { node, other, update, redraw, drawCloud, drawShow, drawAi, shown, sorted };
   }
 
   /** Requests to the AI that are left today for this survey, as the server said last; null: not known. */
@@ -1705,6 +1731,9 @@ export function createPanel(root, ctx) {
 
   const onLang = () => { if (!P.dead && P.form) { build(); refresh(null, true); } };
   addEventListener("langchange", onLang);
+  // The word clouds are drawn in the colours of the page, as wide as their place
+  const onTheme = () => { for (const c of P.cards.values()) if (c.tools) c.tools.drawCloud(); };
+  addEventListener("themechange", onTheme);
 
   function destroy() {
     if (P.dead) return;
@@ -1715,6 +1744,8 @@ export function createPanel(root, ctx) {
     if (P.an) P.an.destroy();
     if (P.figs) P.figs.destroy();
     removeEventListener("langchange", onLang);
+    removeEventListener("themechange", onTheme);
+    if (P.sizes) P.sizes.disconnect();
     removeEventListener("pagehide", onLeave);
     removeEventListener("pc:flush", onLeave);
   }

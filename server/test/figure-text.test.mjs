@@ -54,6 +54,19 @@ test("the result in sentences: the most frequent answers, means of groups, and w
   assert.deepEqual(said({ of: ["q3"], by: "q7", kind: "mean" })[0], "平均は、2以下の人で 2.00（SD 0.82、4人）、2.5以上の人で 3.40（SD 1.14、5人）です。");
 });
 
+test("a word cloud: what the size of a word means, which words are in it, and what is said where there is none", () => {
+  const form = cleanForm({ title: "音当て", items: [{ id: "s1", type: "short", title: "何の音？" }, { id: "s2", type: "paragraph", title: "感想" }] });
+  const rows = [["水の音", "水の音がした"], ["水", "大きい音だった"], ["雨の音", "面白かった"]].map(([s1, s2]) => ({ answers: { s1, s2 } }));
+  const how = (raw, lang = "ja", data = rows) => { const { R, def, t } = make(raw, lang, { form, rows: data }); return R.people ? howText(R, def, t).map(asRead) : figWords(R, def, t).none; };
+  assert.deepEqual(how({ of: ["s1"] }), ["文字が大きい言葉ほど、多くの人が書いています。"]);
+  for (const raw of [{ of: ["s1"], rare: "off" }, { of: ["s2"] }]) assert.deepEqual(how(raw), ["文字が大きい言葉ほど、多くの人が書いています。", "2人以上が書いた言葉だけを示しています。"]);
+  assert.deepEqual(how({ of: ["s2"] }, "en"), ["The larger a word, the more people wrote it.", "Only words that two or more people wrote are shown."]);
+  assert.deepEqual(how({ of: ["s2"], kind: "bar" }), ["割合は、その言葉を書いた人の割合です。", "2人以上が書いた言葉だけを示しています。"]);
+  assert.deepEqual(said({ of: ["s1"] }, "ja", { form, rows }), ["回答者3人のうち、最も多くの人が書いた言葉は「水」（2人、67%）です。次に多いのは「雨」（1人、33%）です。"]);
+  // Nothing that two people wrote; nothing at all (特になし)
+  assert.deepEqual([how({ of: ["s1"], rare: "off" }, "ja", rows.slice(1)), how({ of: ["s1"] }, "ja", [{ answers: { s1: "特になし" } }])], [T.ja("svf.none.words"), T.ja("svf.none.noWord")]);
+});
+
 test("a test, when it is asked for, comes with the difference and its interval, and is not said twice", () => {
   const two = said({ of: ["q3"], by: "q1", kind: "mean", test: true });
   assert.deepEqual(two.slice(1), ["平均の差（ない − ある）は −1.00（95%信頼区間 −2.26〜0.26）です。Welch の t 検定の結果は、t(6.0) = −1.94、p = .101、d = −1.32 でした。"]);

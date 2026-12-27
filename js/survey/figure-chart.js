@@ -11,6 +11,7 @@
 //     words.made: a line that says that the numbers are made up, which every such figure carries
 //     words.played: what was played, [line], under the figure with a small ♪ (in pictures to save: the page has it as text)
 //   footHeight(result, def, { width, words, … }) → the room that the lines under the plot take
+//   cloudSvg(words, { width, pal, tip }) → a word cloud alone
 // A mark that says more under the pointer has it in data-tip.
 // No DOM code.
 
@@ -437,7 +438,8 @@ function cloud(g, want) {
     });
     if (!ok && big > (small ? 6 : 15)) continue;
     const y0 = Math.min(...placed.map(p => p.cy - p.h / 2)), y1 = Math.max(...placed.map(p => p.cy + p.h / 2)), up = want ? 0 : y0 - 8, h = want || y1 - y0 + 16;
-    return { h, html: placed.map(p => tipped(g, words.tipShare && words.tipShare(p.cat, b, p.cell), text(p.cx, p.cy - up + p.size * 0.36, words.cat ? words.cat(p.cat) : p.cat.label, { size: +p.size.toFixed(1), fill: c.lit(p.cat.key) ? tones[Math.min(3, Math.floor(p.share * 3.99))] : pal.dot, bold: true }))).join("") };
+    const word = p => tipped(g, words.tipShare && words.tipShare(p.cat, b, p.cell), text(p.cx, p.cy - up + p.size * 0.36, words.cat ? words.cat(p.cat) : p.cat.label, { size: +p.size.toFixed(1), fill: c.lit(p.cat.key) ? tones[Math.min(3, Math.floor(p.share * 3.99))] : pal.dot, bold: true }));
+    return { h, html: placed.map(p => (g.keyed ? `<g data-word="${esc(p.cat.id)}">${word(p)}</g>` : word(p))).join("") };
   }
 }
 
@@ -653,3 +655,12 @@ function matrix(g, want) {
 
 const DRAW = { bar: bars, column: columns, donut, stack: stacked, likert: stacked, heat, cloud, rate: (g, want) => (upright(g) ? columns : bars)(g, want), hist: panels, dots: panels, box: glyphs, violin: glyphs, mean: glyphs, pair: slopes, scatter, corr: matrix };
 const LEGEND = { bar: bandLegend, column: bandLegend, rate: bandLegend, stack: answerLegend, likert: answerLegend, box: seriesLegend, violin: seriesLegend, mean: seriesLegend, pair: moveLegend, scatter: pointLegend };
+
+/** The words of one question as a cloud alone, from their numbers: [{ w, k, n }] of keywords(). For the card of the question
+ *  (js/survey/panel.js): each word carries its key in data-word. tip(word): what it says under the pointer. */
+export function cloudSvg(list, { width = 720, pal = LIGHT, tip = null } = {}) {
+  if (!list.length) return "";
+  const R = { kind: "cloud", vars: [], all: [], cats: list.map((x, i) => ({ id: x.k || x.w.toLowerCase(), key: "", label: x.w, c: i })), bands: [{ cells: list.map(x => ({ k: x.n })) }] };
+  const def = { mark: [], color: "" }, W = Math.max(280, Math.round(width)), plot = cloud({ R, def, pal, W, small: false, keyed: true, words: tip ? { tipShare: c => tip(list[c.c]) } : {}, c: coloursOf(R, def, pal) }, 0), H = Math.ceil(plot.h);
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" aria-hidden="true">${plot.html}</svg>`;
+}
