@@ -407,7 +407,7 @@ function wordsFirst(line) {
 /** 「5〜8番」 → [5, 6, 7, 8] */
 const numbersOf = span => { const n = span.match(/[0-9]{1,3}/g); return upTo(n[1] ? n[0] : "", n[1] || n[0]); };
 /** Each with the word that says what they are: 「Q4、5」 → Q4, Q5; 「1、2」 → 1番, 2番. */
-function beside(spans) {
+function withWord(spans) {
   const [first] = spans[0].match(/^(?:Q|[Ｑ問]|No\.?|Sounds?|Trials?|Items?|[#＃])\s*|^/i);
   return spans.map(s => (/[^0-9\s]/.test(s.replace(/[〜～~–‐－-]|から|to/gi, "")) ? s : first ? first + s : s + "番"));
 }
@@ -424,7 +424,7 @@ function turnedRound(lines, is) {
   // Counts look the same (「上がった：7、下がった：5」): a list, or 番, has to be among them
   const picks = found.filter(f => f.choice), other = found.filter(f => !f.choice), ns = other.flatMap(f => f.ns), sure = l => l.filter(f => f.sure);
   const turn = [...(sure(picks).length ? picks : []), ...(new Set(ns).size < ns.length ? [] : sure(other).length > 1 ? other : sure(other).filter(f => sure(picks).some(p => p.at === f.at)))];
-  for (const f of turn.sort((a, b) => b.from - a.from)) { const l = out[f.at]; l.text = `${l.text.slice(0, f.from)} ${beside(f.spans).join("・")}：${f.words} ${l.text.slice(f.to)}`; }
+  for (const f of turn.sort((a, b) => b.from - a.from)) { const l = out[f.at]; l.text = `${l.text.slice(0, f.from)} ${withWord(f.spans).join("・")}：${f.words} ${l.text.slice(f.to)}`; }
   for (const l of out) {
     const ends = [...masked(l.text).matchAll(PART)].map(m => m.index + 1), parts = [0, ...ends].map((from, i) => l.text.slice(from, ends[i]));
     l.text = parts.filter(s => {
