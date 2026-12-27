@@ -236,7 +236,9 @@ test("what students wrote is in a picture only when the teacher chooses it: the 
   const box = byId(page, "sheet-fig").nth(1);
   await expect(box).not.toBeChecked();
   await reads(list.locator("label").nth(1), "Q3聞こえた文を書いてください。よく使われる言葉");
+  await expect(box).toBeVisible();                                                        // WebKit gives the focus to what has been drawn, and to nothing else
   await box.focus();
+  await expect(box).toBeFocused();
   await page.keyboard.press("Space");
   await reads(row, "音韻修復図2個");
   await expect(note).toHaveCount(0);
