@@ -6,9 +6,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIGHT } from "../../js/charts.js";
 import { cleanForm, namedPages, sectionsOf } from "../../js/survey/form.js";
-import { cleanFig, firstFig, seriesOf } from "../../js/survey/figure.js";
+import { cleanFig, cleanLook, firstFig, lookBeside, seriesOf, withLook } from "../../js/survey/figure.js";
 import { sourceWords } from "../../js/survey/figure-text.js";
-import { cleanSheet, colsOf, figsIn, sheetScale, sheetsOf, sheetSvg } from "../../js/survey/section-report.js";
+import { cleanSheet, colsOf, figsIn, sheetScale, sheetsOf, sheetSvg, withoutFig } from "../../js/survey/section-report.js";
 import { FORM, ROWS, RIGHT, PLAYED } from "./fixtures/sound-class.mjs";
 import { FORM as CLASS, ROWS as CLASS_ROWS, QUIZ, QUIZ_ROWS } from "./fixtures/figure-class.mjs";
 import { combineTemplates } from "../../survey/combine.js";
@@ -211,6 +211,56 @@ test("a word cloud on a sheet: a word that only one person wrote is there where 
   assert.ok(all.includes("雨") && !all.includes("2人以上"), all);
 });
 
+test("a figure can have a kind and a style of its own on the sheet: everything else goes on following the figure of the page", () => {
+  const made = figs([{ of: ["e2"], kind: "column", color: "3", title: "2番の音", mark: ["e2=o3"], right: true, stimulus: { e2: PLAYED.e2 } }]), was = JSON.stringify(made), c = ctxOf();
+  const looks = { "f:g1": { kind: "bar", unit: "n" }, "q:e1": { color: "5", values: false }, "q:g1": { kind: "heat" }, "q:a1": { kind: "donut" } }, list = sheetsOf(FORM, made, c, { looks }), at = k => list.flatMap(s => s.figs).find(f => f.key === k);
+  assert.deepEqual([at("f:g1"), at("q:e1"), at("q:e3"), at("q:g1"), at("q:a1")].map(f => [f.R.kind, f.def.unit, f.def.color, f.def.parts.values]), [["bar", "n", "3", true], ["column", "p", "5", false], ["column", "p", "3", true], ["heat", "p", "", true], ["donut", "p", "", true]]);
+  assert.deepEqual([at("f:g1").def.title, at("f:g1").def.mark, at("f:g1").def.right, at("f:g1").def.stimulus], ["2番の音", ["e2=o3"], true, { e2: PLAYED.e2 }], "what the figure says stays");
+  assert.equal(JSON.stringify(made), was, "the figure of the page is as it was");
+  assert.deepEqual([at("f:g1").own, at("q:e1").own.color], [made[0], "3"]);
+  const svg = draw(list[2], { looks });
+  wellFormed(svg);
+  assert.ok(/\d+人/.test(wordsIn(svg)) && !svg.includes("data-key"), "in people; and nothing to press in a picture that is saved");
+  // What cannot be drawn, and what is not there (any more), changes nothing
+  const usual = sheetsOf(FORM, made, c), odd = sheetsOf(FORM, made, c, { looks: { "q:e1": { kind: "scatter" }, "f:g9": { kind: "bar" }, "q:zz": { color: "2" }, "q:e2": { kind: "donut" } } });
+  assert.deepEqual(odd.map(s => draw(s)), usual.map(s => draw(s)));
+});
+
+test("a style for the sheet, as it is kept: only what was chosen, only what is known, nothing that the figure has anyway", () => {
+  assert.deepEqual(cleanLook({ kind: "donut", unit: "n", sort: "desc", top: 5, share: true, values: false, color: "3" }), { kind: "donut", unit: "n", sort: "desc", top: 5, share: true, values: false, color: "3" });
+  for (const raw of [null, 3, "x", [], { kind: "pie", unit: 1, top: "5", share: "yes", values: 0, color: "<b>", title: "T", note: "N", mark: ["e1=o1"], size: "xl", line: 3, of: ["e2"] }]) assert.deepEqual(cleanLook(raw), {});
+  const [def] = figs([{ of: ["e1"], color: "3" }]);
+  assert.deepEqual(lookBeside(def, { kind: "bar", unit: "n", color: "3", values: true, rare: "off" }, "bar"), { unit: "n" });
+  assert.deepEqual(lookBeside(def, { kind: "column", values: false, rare: "on" }, "bar"), { kind: "column", values: false, rare: "on" });
+  assert.deepEqual(withLook(FORM, def, {}, ctxOf()), def);
+  // A new figure has the number of one that is gone: what was chosen for that one is not for this one
+  const o = { cols: 2, skip: ["f:g1", "q:e1"], take: ["q:a2"], looks: { "f:g1": { kind: "donut" }, "f:g2": { unit: "n" } } };
+  assert.deepEqual(withoutFig(o, "f:g1"), cleanSheet({ ...o, skip: ["q:e1"], looks: { "f:g2": { unit: "n" } } }));
+});
+
+test("a style for the sheet and the words of students: those of one person only where the teacher has said so", () => {
+  const form = cleanForm({ title: "T", items: [{ id: "a", type: "short", title: "何の音？" }, { id: "b", type: "short", title: "これは？" }] }), rows = [["水の音", "鐘"], ["水", "ベル"], ["わたしだけの言葉", "チャイム"]].map(([a, b], i) => ({ dev: "d" + i, answers: { a, b } })), c = ctxOf(rows), take = ["q:a", "q:b"];
+  const on = looks => { const [s] = sheetsOf(form, [], c, { take, looks }), options = cleanSheet({ take, looks }); return [figsIn(s, options).map(f => [f.key, f.R.kind]), wordsIn(sheetSvg(form, s, T.ja, { ctx: c, options }))]; };
+  assert.deepEqual(on({})[0], [["q:a", "cloud"]], "no two people wrote the same about b");
+  const [kinds, bars] = on({ "q:a": { kind: "bar" } });
+  assert.deepEqual(kinds, [["q:a", "bar"]]);
+  assert.ok(bars.includes("水") && !bars.includes("わたし"), bars);
+  const [all, words] = on({ "q:b": { rare: "on" } });
+  assert.deepEqual(all, [["q:a", "cloud"], ["q:b", "cloud"]]);
+  assert.ok(["鐘", "ベル", "チャイム"].every(x => words.includes(x)) && !words.includes("わたし"), words);
+});
+
+test("for the dialog, the place of each figure can be pressed; bars that stand keep beside each other with four names", () => {
+  const looks = Object.fromEntries(Object.keys(RIGHT).map(id => ["q:" + id, { kind: "column" }])), [, , sheet] = sheetsOf(FORM, [], ctxOf(), { looks }), svg = draw(sheet, { looks }, { keyed: true });
+  wellFormed(svg);
+  const places = [...svg.matchAll(/<rect data-key="([^"]+)" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => [m[1], ...m.slice(2).map(Number)]);
+  assert.deepEqual(places.map(p => p[0]), sheet.figs.map(f => f.key));
+  const [w, h] = sizeOf(svg);
+  assert.ok(places.every(([, x, y, dx, dy]) => x >= 0 && y >= 0 && x + dx <= w && y + dy <= h && dx < w / 2), "all of them take one of the two columns");
+  for (const [k, x, y, dx, dy] of places) for (const [k2, x2, y2, dx2, dy2] of places) assert.ok(k === k2 || x + dx <= x2 || x2 + dx2 <= x || y + dy <= y2 || y2 + dy2 <= y, `${k} and ${k2} are apart`);
+  assert.equal(draw(sheet, { looks }, { keyed: true }).replace(/<rect data-key[^>]*>/g, ""), draw(sheet, { looks }));
+});
+
 test("one sheet per heading: those to save are the same, whether written questions are offered or not", () => {
   const head = (id, title) => ({ id, type: "text", title }), write = id => ({ id, type: "short", title: id }), pick = id => ({ id, type: "rating", title: id });
   const ids = (items, opts) => { const form = cleanForm({ title: "T", items }); return sheetsOf(form, [], ctxOf([]), { split: true, ...opts }).map(s => [s.title, s.figs.map(f => f.key).join(" "), (s.more || []).map(f => f.key).join(" "), s.heads.length, s.id]); };
@@ -243,10 +293,10 @@ test("made-up numbers are marked, and the picture is large enough without being 
 });
 
 test("the choices of the dialog, from storage: what is not known goes", () => {
-  const plain = { cols: 0, split: false, every: false, parts: { title: true, stimulus: true, text: true, table: false }, skip: [], take: [] };
+  const plain = { cols: 0, split: false, every: false, parts: { title: true, stimulus: true, text: true, table: false }, skip: [], take: [], looks: {} };
   for (const raw of [undefined, null, 3, "x", [], {}]) assert.deepEqual(cleanSheet(raw), plain);
   assert.deepEqual(cleanSheet({ cols: 3, split: "yes", parts: { title: 0, table: 1 }, skip: "f:g1", take: { 0: "q:a2" } }), plain);
-  const own = { cols: 2, split: true, every: true, parts: { title: false, stimulus: false, text: false, table: true }, skip: ["f:g1", "q:e1", "q:$score"], take: ["q:a2"] };
+  const own = { cols: 2, split: true, every: true, parts: { title: false, stimulus: false, text: false, table: true }, skip: ["f:g1", "q:e1", "q:$score"], take: ["q:a2"], looks: { "f:g1": { kind: "donut" }, "q:e1": { unit: "n", values: false } } };
   assert.deepEqual(cleanSheet({ ...own, more: 1, skip: [...own.skip, "f:g1", "<b>", 3, "x:g1"], take: [...own.take, "q:a2", "f:g1", "<b>", null] }), own);
   assert.deepEqual(cleanSheet(own), own);
 });

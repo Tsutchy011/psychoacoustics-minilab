@@ -228,7 +228,7 @@ test("what students wrote is in a picture only when the teacher chooses it: the 
   const pic = byId(page, "sheet-picture"), row = byId(page, "sheet-sections").locator("label").nth(1), list = byId(page, "sheet-figs"), note = byId(page, "sheet-written");
   await expect(note).toHaveCount(0);                                                      // (the first section has no written question)
   await row.click();
-  await reads(note, "記述式の設問は、選んだときだけ入ります。よく使われる言葉か分類の図になり、1人だけが書いた言葉は出ません。");
+  await reads(note, "記述式の設問は、選んだときだけ入ります。よく使われる言葉か分類の図になります。1人だけが書いた言葉は、図のスタイルで選ばない限り出ません。");
   await reads(list.locator("summary"), "入れる設問を選ぶ（2問中1問）");
   expect((await words(pic)).join("")).not.toMatch(/みかん|じかん|わたし/);
 

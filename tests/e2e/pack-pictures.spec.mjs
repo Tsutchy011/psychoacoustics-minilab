@@ -130,7 +130,7 @@ test("a written question that the teacher has chosen is in the picture of its se
   await expect.poll(() => rows(page, "survey")).toEqual(["①授業のふりかえり | 図1個 | 画像を保存"]);
   const before = await file(page, "pack-pic-1-1");
   await byId(page, "pack-pic-1-choose").click();
-  await reads(byId(page, "sheet-written"), "記述式の設問は、選んだときだけ入ります。よく使われる言葉か分類の図になり、1人だけが書いた言葉は出ません。");
+  await reads(byId(page, "sheet-written"), "記述式の設問は、選んだときだけ入ります。よく使われる言葉か分類の図になります。1人だけが書いた言葉は、図のスタイルで選ばない限り出ません。");
   await byId(page, "sheet-figs").locator("summary").click();
   await byId(page, "sheet-fig").nth(1).check();
   await expect.poll(() => picture(page)).toContain("残響");
@@ -157,7 +157,7 @@ test("a survey of written questions alone: what can be done is said, and its pic
   const form = cleanForm({ title: "リアクションペーパー", items: [{ id: "r1", type: "paragraph", title: "印象に残ったこと" }, { id: "r2", type: "short", title: "お名前" }] });
   const sv = await survey(page, baseURL, form, ["残響の話", "残響が印象に残りました", "聴力のこと"].map((r1, i) => ({ r1, r2: ["あおき", "いのうえ", "うえだ"][i] }))), steps = [sv];
   await openPack(page, await packOf(page, baseURL, steps), steps);
-  await reads(byId(page, "pack-pics-survey").locator(".hint"), "記述式の設問だけのため、画像はまだありません。「並べ方や内容を選ぶ」で、入れる設問を選べます。");
+  await reads(byId(page, "pack-pics-survey").locator(".hint"), "記述式の設問だけのため、画像はまだありません。「図のスタイルや内容を選ぶ」で、入れる設問を選べます。");
   expect(await rows(page, "survey")).toEqual([]);
   await byId(page, "pack-pic-1-choose").click();
   await expect(byId(page, "sheet-fig")).toHaveCount(2);                                    // the list is open: there is nothing in the picture yet
@@ -170,6 +170,35 @@ test("a survey of written questions alone: what can be done is said, and its pic
   await byId(page, "sheet-close").click();
   await expect.poll(() => rows(page, "survey")).toEqual(["①リアクションペーパー | 図1個 | 画像を保存"]);
   expect((await file(page, "pack-pic-1-1")).name).toMatch(/_リアクションペーパー_\d{8}\.png$/);
+});
+
+test("the kind of the figures is chosen here, too: one press saves them so, and the figures of the survey's own page stay", async ({ page, baseURL }) => {
+  const sv = await survey(page, baseURL, FORM, ROWS.map(r => r.answers)), steps = [sv], dlg = byId(page, "sheet-dialog"), kind = k => dlg.locator(`[data-testid="fig-kind-${k}"]`);
+  await openPack(page, await packOf(page, baseURL, steps), steps);
+  const bars = await file(page, "pack-pic-1-3");
+  await byId(page, "pack-pic-1-choose").click();
+  // A grid: its right answers are entered on the survey's own page, and that is said
+  await reads(dlg.locator(".sv-fig-ratehint"), "行ごとの正解を入れると、正答率の図も選べます。正解は、このアンケートの結果の画面で入れられます。");
+  await expect(byId(page, "sheet-right-add")).toHaveCount(0);
+  await dlg.locator('[data-testid="sheet-sections"] label').nth(2).click();
+  await expect(kind("bar")).toHaveAttribute("aria-pressed", "true");
+  await kind("column").click();
+  await expect(byId(page, "sheet-look-changed")).toBeVisible();
+  const here = await picture(page);
+  await byId(page, "sheet-close").click();
+  const columns = await file(page, "pack-pic-1-3");
+  expect([columns.name, columns.bytes.equals(bars.bytes)]).toEqual([bars.name, false]);
+
+  await byId(page, "pack-open-1").click();
+  await byId(page, "tab-figs").click();
+  await byId(page, "fig-sheets").click();
+  await dlg.locator('[data-testid="sheet-sections"] label').nth(2).click();
+  await expect(kind("column")).toHaveAttribute("aria-pressed", "true");
+  expect(await picture(page)).toBe(here);
+  await byId(page, "sheet-close").click();
+  await byId(page, "fig-bar-make").click();                                               // the figures made for this page are the usual ones
+  await byId(page, "fig-open-g1").click();
+  await expect(page.locator('[data-testid="fig-card-g1"] [data-testid="fig-kind-bar"]')).toHaveAttribute("aria-pressed", "true");
 });
 
 test("what the teacher sets on a step's own page counts here, and the layout chosen here counts there", async ({ page, baseURL }) => {

@@ -1,10 +1,11 @@
 // The controls of 統計の図, and the settings that make the style of a figure: its kind, how the numbers are shown, colours and
 // sizes. They stand in the card of a figure (js/survey/figure-card.js) and in スタイルをまとめて設定 (js/survey/style-card.js),
 // where they are for several figures at once. The words of the tab are added to the site's here (svf.).
-//   styleParts({ now, work, change, type }) → { kind(), how(only), names(), color(), shape() }: each gives the nodes of one part
+//   styleParts({ now, work, change, type, mixed }) → { kind(figs), how(only), names(), color(), shape() }: each gives the nodes of one part
 //     now(): { def, R }, the figure and its numbers (figureOf); work(def): the numbers of another definition, for the small
 //     pictures; change(values): some of the settings are to be others; type(values): the same while a text is being typed;
-//     only(key): which of the ways to show the numbers (unit, sort, top …)
+//     only(key): which of the ways to show the numbers (unit, sort, top …). For several figures at once: figs, all of them, and
+//     mixed(key): they differ in this setting, so that none of its choices is the one of now
 // Styles: .sv-fig-* in css/survey-panel.css.
 
 import { t, plain } from "../i18n.js";
@@ -84,14 +85,18 @@ export const thumb = (R, def, width) => { const s = el("span", { class: "sv-fig-
 
 // ---------------------------------------------------------------- the settings that make the style
 
-export function styleParts({ now, work, change, type }) {
-  function kind() {
-    const { def, R } = now();
-    if (!R.kinds.length) return [el("p", { class: "hint" }, def.of.length ? w("none.kind") : w("c.kind.note"))];
-    return [el("div", { class: "sv-fig-kinds", role: "group", "aria-label": p("c.kind"), "data-testid": "fig-kinds" }, R.kinds.map((k, i) => {
-      const d = { ...def, kind: k }, on = k === R.kind;
-      return el("button", { type: "button", "aria-pressed": String(on), "data-fk": "k:" + k, "data-testid": "fig-kind-" + k, onclick: () => { if (!on || def.kind !== k) change({ kind: k }); } },
-        thumb(on ? R : work(d), d, 104), el("span", {}, w("kind." + k)), i === 0 && R.kinds.length > 1 ? el("small", {}, w("c.kind.best")) : null);
+export function styleParts({ now, work, change, type, mixed = () => false }) {
+  /** The kinds that fit. figs: several figures, [{ def, R }], for which one is chosen together: also those that only some can be. */
+  function kind(figs = [now()]) {
+    const all = [...new Set(figs.flatMap(f => f.R.kinds))];
+    if (!all.length) return [el("p", { class: "hint" }, figs[0].def.of.length ? w("none.kind") : w("c.kind.note"))];
+    // The one with the most bars shows best what a kind looks like
+    const bars = f => Math.max(0, ...(f.R.bands || []).map(b => b.cells.filter(c => c.k).length)), order = figs.length > 1 ? [...figs].sort((a, b) => bars(b) - bars(a)) : figs;
+    return [el("div", { class: "sv-fig-kinds", role: "group", "aria-label": p("c.kind"), "data-testid": "fig-kinds" }, all.map((k, i) => {
+      const can = order.filter(f => f.R.kinds.includes(k)), on = can.every(f => f.R.kind === k), [{ def, R }] = can, d = { ...def, kind: k };
+      return el("button", { type: "button", "aria-pressed": String(on), "data-fk": "k:" + k, "data-testid": "fig-kind-" + k, onclick: () => { if (!on || can.some(f => f.def.kind !== k)) change({ kind: k }); } },
+        thumb(on ? R : work(d), d, 104), el("span", {}, w("kind." + k)),
+        can.length < figs.length ? el("small", {}, w("c.kind.some", { n: can.length })) : i === 0 && all.length > 1 ? el("small", {}, w("c.kind.best")) : null);
     }))];
   }
 
@@ -99,8 +104,9 @@ export function styleParts({ now, work, change, type }) {
   function how(only = () => true) {
     const { def, R } = now();
     const uses = USES[R.kind] || [], fam = FAMILY[R.kind], unit = R.axis ? R.axis.unit : "", bands = R.xs ? R.xs.length : 0;
-    const one = (key, ids, picked = def[key] || ids[0], word = x => x || "auto") => field(w("c." + key), seg(key, ids.map(x => ({ id: x, label: w(`c.${key}.${word(x)}`) })), picked, x => change({ [key]: x }), p("c." + key)));
-    const yes = key => flag(key, def[key], x => change({ [key]: x }), w("c." + key));
+    const one = (key, ids, picked = def[key] || ids[0], word = x => x || "auto") => field(w("c." + key), seg(key, ids.map(x => ({ id: x, label: w(`c.${key}.${word(x)}`) })), mixed(key) ? null : picked, x => change({ [key]: x }), p("c." + key)));
+    const some = (key, on, onPick) => { const node = flag(key, on && !mixed(key), onPick, w("c." + key)); node.querySelector("input").indeterminate = mixed(key); return node; };
+    const yes = key => some(key, def[key], x => change({ [key]: x }));
     const draw1 = {
       unit: () => (R.kind !== "hist" || R.group ? one("unit", ["p", "n"], def.unit) : null),
       sort: () => {
@@ -120,9 +126,9 @@ export function styleParts({ now, work, change, type }) {
       flip: () => one("flip", ["", "h", "v"], def.flip),
       bins: () => (R.axis && !R.axis.scale ? field(w("c.bins"), number("bins", def.bins || null, unit, x => type({ bins: x || 0 }), p("c.bins"), p("c.bins.auto"))) : null),
       line: () => field(w("c.line"), number("line", def.line, fam === "count" ? "" : unit, x => type({ line: x }), p("c.line"), p("c.line.none"))),
-      values: () => flag("values", def.parts.values, x => change({ parts: { ...def.parts, values: x } }), w("c.values")),
+      values: () => some("values", def.parts.values, x => change({ parts: { ...def.parts, values: x } })),
       share: () => (def.unit === "p" ? yes("share") : null), join: () => (bands > 1 ? yes("join") : null), fit: () => yes("fit"),
-      rare: () => flag("rare", rareIn(def, R.vars[0]), x => change({ rare: x ? "on" : "off" }), w("c.rare")),
+      rare: () => some("rare", rareIn(def, R.vars[0]), x => change({ rare: x ? "on" : "off" })),
     };
     const picks = uses.filter(only).map(k => [k, draw1[k]()]).filter(x => x[1]), isFlag = k => ["values", "share", "join", "fit", "rare"].includes(k);
     const worded = R.all.some(v => v.worded && v.opts.filter(o => !o.other).length > 2);
@@ -144,7 +150,7 @@ export function styleParts({ now, work, change, type }) {
 
   function color() {
     const { def, R } = now(), cs = palette().cats;
-    const swatch = x => el("button", { type: "button", class: "sv-fig-color", "aria-pressed": String(def.color === x), "aria-label": p("c.color." + (x || "auto")), title: p("c.color." + (x || "auto")), "data-value": x, "data-fk": "color:" + x, onclick: () => change({ color: x }) },
+    const swatch = x => el("button", { type: "button", class: "sv-fig-color", "aria-pressed": String(def.color === x && !mixed("color")), "aria-label": p("c.color." + (x || "auto")), title: p("c.color." + (x || "auto")), "data-value": x, "data-fk": "color:" + x, onclick: () => change({ color: x }) },
       el("span", { style: x === "" ? `background:conic-gradient(${[0, 1, 2, 3].map(i => `${cs[i]} ${i * 90}deg ${i * 90 + 90}deg`).join(",")})` : x === "mono" ? "background:var(--muted)" : `background:${cs[Number(x) - 1]}` }));
     return [field(w("c.color"), el("div", { class: "sv-fig-colors", role: "group", "aria-label": p("c.color"), "data-testid": "fig-color" }, COLORS.filter(x => R.kind !== "corr" || !Number(x)).map(swatch)))];
   }

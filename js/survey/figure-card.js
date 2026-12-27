@@ -35,14 +35,14 @@ import { growFrom, icon, menuButton, OUT_MS } from "../ui.js";
 import { FIGS_READ } from "../kept.js";
 import { LIMITS, parseValue, questions } from "./form.js";
 import {
-  FIG_LIMITS, FAMILY, SERIES, ctxOf, groupings, pick, figureOf, cleanFig, drawnIn, firstFig, newFigId, itemsOf, moved, notesNow, playedIn, playedOf, readFigs, swapped, rightOf, seriesOf, styleOf, suggestions,
+  FIG_LIMITS, FAMILY, SERIES, ctxOf, gridIn, groupings, pick, figureOf, cleanFig, drawnIn, firstFig, newFigId, itemsOf, moved, notesNow, playedIn, playedOf, readFigs, swapped, rightOf, seriesOf, styleOf, suggestions,
   withNotes, withStyle,
 } from "./figure.js";
 import { figSvg, footHeight } from "./figure-chart.js";
 import {
   sourceWords, varName, levelText, groupText, titleOf, figWords, resultText, textOf, tableOf, csvLines, figReport, playedText, rateNames,
 } from "./figure-text.js";
-import { cleanSheet } from "./section-report.js";
+import { cleanSheet, withoutFig } from "./section-report.js";
 import { openSheets } from "./section-card.js";
 import { alikeOf, figsOf, openStyle } from "./style-card.js";
 import { openPlayed } from "./stimulus-card.js";
@@ -171,28 +171,38 @@ export function createFigures({
   // ---------------------------------------------------------------- the tab
 
   // 結果を画像にして配る: what most teachers come for stands first, and works without a single figure of their own
-  const dialog = opened => { if (tab.dlg) tab.dlg.close(); tab.dlg = opened; };
+  /** One dialog at a time. closed: what comes when it has closed. */
+  function dialog(opens, closed = () => {}) {
+    const was = tab.dlg, now = opens(() => { if (tab.dlg === now) tab.dlg = null; closed(); });
+    tab.dlg = now;
+    if (was) was.close();
+  }
+  const sheets = (at = {}) => dialog(shut => openSheets(src, { ...at, closed: shut }));
   const parted = form.items.some(it => it.type === "section");
   const give = el("section", { class: "card sv-fig-give", "aria-labelledby": "figGive", "data-testid": "fig-give" },
     el("h3", { class: "h-sm", id: "figGive" }, w("c.give")), el("p", { class: "hint" }, w(parted ? "c.give.lead" : "c.give.leadOne")),
-    el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", "data-testid": "fig-sheets", onclick: () => dialog(openSheets(src, { closed: () => { tab.dlg = null; } })) }, w(parted ? "c.give.sheets" : "c.give.sheet")),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", "data-testid": "fig-sheets", onclick: () => sheets() }, w(parted ? "c.give.sheets" : "c.give.sheet")),
       ai ? el("button", { type: "button", class: "btn", "data-testid": "fig-tell", onclick: () => tell() }, w("c.tell")) : null));
   give.hidden = !questions(form).length;
   /** 音の説明と正解: of all questions, or of this one, a grid. stay: what comes of it is seen where the button was; applied():
-   *  called right before it is there. */
-  function tell(about1 = "", { stay = false, applied = () => {} } = {}) {
+   *  called right before it is there; closed(): when the dialog has closed. */
+  function tell(about1 = "", { stay = false, applied = () => {}, closed = () => {} } = {}) {
     const all = tab.tells || (tab.tells = {});
-    dialog(openPlayed(src, { kept: all[about1] || (all[about1] = {}), only: about1, stay, applied, closed: () => { tab.dlg = null; } }));
+    dialog(shut => openPlayed(src, { kept: all[about1] || (all[about1] = {}), only: about1, stay, applied, closed: shut }), closed);
   }
-  const gridOf = R => { const v = R.all[0]; return v && v.grid && !v.key.startsWith("$") && R.all.every(x => x.key === v.key) ? v : null; };
-  /** 正解を入れる, or 正解を直す, for the grid that a figure shows; null for other figures, and in a quiz, which has them. */
-  function rightButton(R, attrs) {
-    const v = gridOf(R);
-    if (!v || rightOfQuiz(v.key)) return null;
+  /** 正解を入れる, or 正解を直す, for the grid that a figure shows; null for other figures, and in a quiz, which has them. sheet: the
+   *  button is in the dialog of the pictures, which opens again there after it. */
+  function rightButton(R, attrs, sheet = null) {
+    const v = gridIn(form, R);
+    if (!v) return null;
     const some = R.all.some(x => right(x.id).length), q = qName(v.no);
-    return el("button", { type: "button", "aria-label": p(some ? "c.right.editOf" : "c.right.addOf", { q }), ...attrs, onclick: () => tell(v.key) }, w(some ? "c.right.edit" : "c.right.add"));
+    const press = () => {
+      if (!sheet) { tell(v.key); return; }
+      const next = tab.next = { ...sheet };
+      tell(v.key, { stay: true, closed: () => { tab.next = null; if (src.owner.isConnected) src.sheets(next); } });
+    };
+    return el("button", { type: "button", "aria-label": p(some ? "c.right.editOf" : "c.right.addOf", { q }), ...attrs, onclick: press }, w(some ? "c.right.edit" : "c.right.add"));
   }
-  const rightOfQuiz = id => { const q = form.quiz && form.quiz.on ? questions(form).find(x => x.id === id) : null; return !!q && !!q.key && q.key.answer != null; };
   const bars = el("div", { class: "sv-fig-bars", "data-testid": "fig-bars" });
   const newBtn = el("button", { type: "button", class: "btn", "data-testid": "fig-new", onclick: () => make({ of: [] }) }, w("c.new"));
   const allBtn = el("button", { type: "button", class: "btn", "data-testid": "fig-all", onclick: () => saveAll() }, w("c.all"));
@@ -250,7 +260,11 @@ export function createFigures({
     drawList();
     cards.get(defs.find(d => made.includes(d)).id).show();
   }
-  const say = (text, testid, run) => toast(text.filter(Boolean).join(plain(t("svf.sp"))), 0, { label: w("c.undo"), testid, run });
+  /** What has been done, with the way back: at the foot of the page, or in the dialog that comes next, which would be over it. */
+  function say(text, testid, run) {
+    const said = text.filter(Boolean).join(plain(t("svf.sp"))), act = { label: w("c.undo"), testid, run };
+    if (tab.next) tab.next.said = { text: said, act }; else toast(said, 0, act);
+  }
   const noRoom = left => (left ? w("c.madeLeft", { n: left, max: FIG_LIMITS.figs }) : "");
   /** The figures of several questions, one for each that has none yet, all in the same style. */
   function makeAll(ids) {
@@ -324,7 +338,12 @@ export function createFigures({
     } });
   }
   const redrawn = () => { keep(); if (!on) { stale = true; return; } for (const c of cards.values()) c.update(); drawTop(); drawIdeas(); };
-  const freshId = () => newFigId(new Set([...defs.map(d => d.id), ...(gone ? [gone.def.id] : [])]));
+  /** A number for a new figure. What was chosen for the pictures about an earlier one with this number does not go for it. */
+  function freshId() {
+    const id = newFigId(new Set([...defs.map(d => d.id), ...(gone ? [gone.def.id] : [])]));
+    if (state.sheet) state.sheet = withoutFig(state.sheet, "f:" + id);
+    return id;
+  }
   function add(def, i, { settings = false } = {}) {
     if (settings) for (const c of cards.values()) c.fold();         // one figure at a time is being worked on
     ui.delete(def.id);
@@ -404,7 +423,7 @@ export function createFigures({
         heads.length > 1 ? menuButton({ class: "btn pill", "data-testid": "fig-bar-heads" }, [w("c.alike.heads"), icon("chev", "dn")], () => heads.map(x => ({ label: w("c.alike.head", { head: x.h.head, n: x.ids.length }), run: () => makeAll(x.ids), testid: "fig-bar-head" }))) : null,
         figs.length > 1 ? el("button", { type: "button", class: "btn pill", "data-fk": "style:" + set.ids[0], "data-testid": "fig-bar-style", onclick: () => style1(figs[0], figs.map(d => d.id)) }, w("c.alike.style", { n: figs.length })) : null));
   }
-  const style1 = (base, ids) => dialog(openStyle(src, { base, ids, closed: () => { tab.dlg = null; } }));
+  const style1 = (base, ids) => dialog(shut => openStyle(src, { base, ids, closed: shut }));
   function drawBars() {
     const some = alike.filter(s => s.ids.some(id => !own(id)) || figsOf(defs, s.ids).length > 1), few = some.length > 3 && !tab.bars ? some.slice(0, 2) : some;
     fill(bars, () => [...few.map(bar), few.length < some.length ? el("div", { class: "row" }, el("button", { type: "button", class: "btn quiet", "data-testid": "fig-bars-more", onclick: () => { tab.bars = true; drawBars(); } }, w("c.alike.more", { n: some.length - few.length }))) : null].filter(Boolean));
@@ -863,7 +882,7 @@ export function createFigures({
   // What the dialogs know of this page. It lives as long as the panel does, so that an open dialog goes on with the figures
   // of now when they are built anew (something came from another tab or another device)
   const src = tab.src || (tab.src = {});
-  Object.assign(src, { owner: node, form, data: () => D, defs: () => defs, about, get: () => state.sheet, set: x => { state.sheet = cleanSheet(x); save(); }, work, words: wordsFor, clean, restyle, hold, tellAll, right, ai });
+  Object.assign(src, { owner: node, form, data: () => D, defs: () => defs, about, get: () => state.sheet, set: x => { state.sheet = cleanSheet(x); save(); }, work, words: wordsFor, clean, restyle, hold, tellAll, right, rightButton, sheets, ai });
   if (tab.dlg) setTimeout(() => { if (src.owner === node && tab.dlg) tab.dlg.update(); }, 0);
   return {
     node, button,

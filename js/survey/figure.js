@@ -766,6 +766,12 @@ export function rightOf(form, id) {
   const q = form.quiz && form.quiz.on ? questions(form).find(x => x.id === id) : null, a = q && q.key && ["radio", "dropdown", "checkbox"].includes(q.type) ? q.key.answer : null;
   return a == null ? [] : [].concat(a).map(o => `${id}=${o}`);
 }
+/** The grid that a figure shows, and nothing else (a variable of it), where the teacher can say which answer to each row is the
+ *  right one; null for other figures, and in a quiz, which has them. */
+export function gridIn(form, R) {
+  const v = R.all[0], q = v && v.grid && !v.key.startsWith("$") && R.all.every(x => x.key === v.key) ? questions(form).find(x => x.id === v.key) : null;
+  return q && !(form.quiz && form.quiz.on && q.key && q.key.answer != null) ? v : null;
+}
 /** The same for a figure of one question: what the quiz says, else the answers that the teacher has marked as the right ones; for
  *  one of one row, what is known of it. */
 function rightIn(form, def, v, known) {
@@ -814,6 +820,27 @@ export const styleOf = (def, shown = "") => ({
   of: def.of, kind: def.kind, shown: def.kind || shown, ...Object.fromEntries([...STYLE, ...STYLE_ALIKE].map(k => [k, def[k]])),
   parts: { ...def.parts }, names: def.names, hide: def.hide, order: def.order,
 });
+/**
+ * The look of a figure in the pictures to hand out, where it is not that of the figure itself (js/survey/section-report.js, looks):
+ * its kind and what belongs to its style. Only what was chosen is in it; everything else goes on following the figure.
+ */
+export const LOOK = ["kind", "unit", "sort", "top", "rare", "stat", "err", "shape", "dots", "join", "fit", "share", "flip", "color", "values"];
+export function cleanLook(raw) {
+  const r = isObj(raw) ? raw : {}, ok = (k, v) => (VALUES[k] ? VALUES[k].includes(v) : k === "top" ? finite(v) != null : typeof v === "boolean");
+  return Object.fromEntries(LOOK.filter(k => ok(k, r[k])).map(k => [k, r[k]]));
+}
+/** The same setting of a figure: the numbers in it are one of its parts. */
+export const lookOf = (def, k) => (k === "values" ? def.parts.values : def[k]);
+/** A figure with this look. */
+export function withLook(form, def, look, ctx = {}) {
+  const { values = def.parts.values, ...more } = cleanLook(look);
+  return cleanFig(form, { ...def, ...more, parts: { ...def.parts, values } }, ctx) || def;
+}
+/** What is left of a look without what the figure has anyway. shown: the kind that it is drawn as by itself. */
+export function lookBeside(def, look, shown = "") {
+  const has = (k, v) => v === lookOf(def, k) || (k === "kind" && v === shown) || (k === "rare" && v === "off" && !def.rare);
+  return Object.fromEntries(Object.entries(cleanLook(look)).filter(([k, v]) => !has(k, v)));
+}
 /** Do these figures show the same answers to choose from? → [the variable of one, those of the other], or null */
 function sameAnswers(form, sources, a, b) {
   const x = drawn(sources, a)[0], ys = drawn(sources, b), how = v => { const q = v.grid || v.text ? null : questions(form).find(z => z.id === v.key); return q ? choicesOf(q) : ""; };

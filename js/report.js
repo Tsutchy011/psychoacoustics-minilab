@@ -141,7 +141,7 @@ function grid(charts, cols, x0, y0, pal) {
     const wide = !!c.wide || cols === 1, w = chartRoom(cols, wide), n = c.svg ? nested(c.svg, w) : null, last = rows[rows.length - 1];
     if (!n) continue;
     const t = c.table && c.table.rows.length ? smallTable(c.table, w, pal) : { h: 0 };
-    const cell = { wide, w, n, parts: [
+    const cell = { wide, w, n, key: c.key || "", parts: [
       block([c.title || ""], { size: 16, lead: 23, fill: pal.ink, bold: true, max: w }), block(c.sub, { size: 12.5, lead: 18, fill: pal.muted, max: w }), n,
       block(c.played, { size: 14.5, lead: 22, fill: pal.ink, max: w - 2, mark: pal.accent }), block(c.text, { size: 13, lead: 20, fill: pal.muted, max: w - 4 }), t,
     ] };
@@ -162,6 +162,7 @@ function grid(charts, cols, x0, y0, pal) {
     const at = (c, i) => [x0 + (c.wide ? 0 : i * (c.w + gap)), c.parts];
     r.cells.forEach((c, i) => { const [x, p] = at(c, i); s += p[2].at(x + (c.wide ? (c.w - c.n.w) / 2 : 0), y1); });
     r.cells.forEach((c, i) => { const [x, p] = at(c, i); s += p[0].at(x, y) + p[1].at(x, y + title) + p[3].at(x, y2) + p[4].at(x + 2, y3) + (p[5].h ? p[5].at(x, y4) : ""); });
+    r.cells.forEach((c, i) => { if (c.key) s += `<rect data-key="${esc(c.key)}" x="${(at(c, i)[0] - 8).toFixed(1)}" y="${(y - 6).toFixed(1)}" width="${(c.w + 16).toFixed(1)}" height="${(y4 + table - y + 14).toFixed(1)}" rx="6" fill="transparent"/>`; });
     y = y4 + table + GAP;
   }
   return { s, h: y - y0 };

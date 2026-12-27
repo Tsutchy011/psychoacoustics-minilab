@@ -7,9 +7,9 @@
 //   - answers that arrive while students are still giving them (survey/live.js) count like the others; counts() says how
 //     many are whole, and 集計に含める回答 can leave the others out;
 //   - for free-text answers and the "Other" texts of choices, tools that work inside this browser
-//     (js/survey/text-tools.js): the answer list with a search box, the same and the similar answers,
-//     frequent words (as a cloud, too, where a few words are asked for), the teacher's own categories, answers picked for students; and, only when the
-//     teacher presses the button, an AI summary or grouping (Workers AI on the server);
+//     (js/survey/text-tools.js): the answer list with a search box, the same and the similar answers, frequent words (as a
+//     cloud, too, where a few words are asked for), the teacher's own categories, answers picked for students; and, only
+//     when the teacher presses the button, an AI summary or grouping (Workers AI on the server);
 //   - 統計の図, a tab beside 設問ごと: figures that the teacher makes from the answers (js/survey/figure-card.js), and
 //     条件別の集計 for an experiment done as a survey, the trials grouped by condition, with means and SD
 //     (js/survey/analysis-card.js). A button under each question leads there;

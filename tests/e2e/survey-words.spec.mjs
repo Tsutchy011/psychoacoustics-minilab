@@ -129,9 +129,10 @@ test("in the pictures to hand out, a word that one person wrote is there only if
   await expect.poll(() => only(picture)).toContain("注ぐ");
   expect(await only(picture)).not.toContain("川");
   await byId(page, "sheet-close").click();
-  await part(page, "how");
-  await byId(page, "fig-rare").uncheck();
-  await byId(page, "fig-rare").check();
+  const own = byId(page, "fig-card-g1");                                                  // (the dialog has the same setting, for its pictures alone)
+  await part(own, "how");
+  await byId(own, "fig-rare").uncheck();
+  await byId(own, "fig-rare").check();
   await byId(page, "fig-sheets").click();
   await expect.poll(() => only(picture)).toContain("川");
 });
