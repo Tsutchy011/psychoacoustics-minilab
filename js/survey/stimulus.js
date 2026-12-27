@@ -64,12 +64,13 @@ const W = {
       "メモに書かれていることだけを使ってください。書かれていないことは付け加えないでください。",
       "stimulus：その設問で流した音の説明です。学生向けに短く、日本語で書いてください（長くても80字）。設問の番号は入れないでください。例：「雨の音」「電話のベル（左耳だけ）」",
       "いくつかの設問に共通する説明は、周波数などの条件も省かずに、あてはまる設問すべての stimulus に入れてください。例：メモに「1番と2番は女性の声」「2番は逆再生」とあれば、2番は「女性の声（逆再生）」です。",
-      "answer：その設問（行のある設問では、その行）の正解です。メモから分かる場合だけ、選択肢の言葉を、訳さずにそのまま書いてください。分からない場合や、選択肢がない設問では \"\" にしてください。",
+      "answer：その設問の正解です。メモから分かる場合だけ、選択肢の言葉を、訳さずにそのまま書いてください。分からない場合や、選択肢がない設問では \"\" にしてください。",
       "q：設問の番号（\"Q1\" など）です。行のある設問で、行ごとに音が違う場合は、row に行の名前を書き、1行ずつ分けてください。それ以外では row を \"\" にしてください。",
       "メモの「3番」は、Q3 ではなく、名前に「3番」とある設問や行のことです（名前に番号がない場合は、順番で考えてください）。",
       "メモに出てこない設問は、入れないでください。設問の文や選択肢から推測して埋めないでください。",
       "人の名前など、個人が分かる内容は書かないでください。",
     ],
+    rowAnswer: "行のある設問の answer は、その行の正解です。聞こえ方だけをたずねるなど、正解が決まっていない設問では \"\" にしてください。",
     from: "from：根拠にしたメモの部分を、メモの言葉のまま短く書き写してください（番号があれば、番号も）。書き写せる部分がない設問は、入れないでください。",
     json: "次の形の JSON だけを返してください。", block: "次の形の JSON だけを、1つのコードブロックで返してください。", unsure: "どの設問のことか分からない部分がある場合は、JSON を作る前に質問してください。",
     sample: [{ q: "Q3", row: "", from: "3番 雨", stimulus: "雨の音", answer: "雨" }, { q: "Q5", row: "1番", from: "1番は1000 Hzの純音", stimulus: "純音（1000 Hz）", answer: "" }],
@@ -83,12 +84,13 @@ const W = {
       "Use only what the notes say. Do not add anything that is not in them.",
       "stimulus: what was played in that question, for students, short and in English (120 characters at most), without the number of the question. Examples: \"rain\", \"a telephone ringing (left ear only)\"",
       "What the notes say about several questions together belongs into the stimulus of each of them, with details such as frequencies. Example: with \"1 and 2 were a woman's voice\" and \"2 was played backwards\" in the notes, 2 is \"a woman's voice, played backwards\".",
-      "answer: the right answer to that question (or to that row of it), only if the notes tell it, in the exact words of its choices (not translated). Otherwise, and for questions without choices, \"\".",
+      "answer: the right answer to that question, only if the notes tell it, in the exact words of its choices (not translated). Otherwise, and for questions without choices, \"\".",
       "q: the number of the question (\"Q1\"). Where a question has rows and each row had its own sound, write the name of the row in row, one entry for each row; otherwise row is \"\".",
       "\"No. 3\" in the notes means the question or the row with this number in its name, not Q3. (Where the names have no numbers, go by the order.)",
       "Leave out the questions that the notes do not mention. Do not guess from the questions or their choices.",
       "Never write names of people or anything that could identify a person.",
     ],
+    rowAnswer: "Where a question has rows, answer is the right answer of that row. A question that has none, such as one that only asks how something sounded, gets \"\".",
     from: "from: the part of the notes that this rests on, copied word by word, short, with its number if there is one. Leave out a question for which there is nothing to copy.",
     json: "Reply with JSON of this form only.", block: "Reply with JSON of this form only, in one code block.", unsure: "If you cannot tell which question a part of the notes belongs to, ask me before writing the JSON.",
     sample: [{ q: "Q3", row: "", from: "3 rain", stimulus: "rain", answer: "Rain" }, { q: "Q5", row: "No. 1", from: "no. 1 was a 1000 Hz pure tone", stimulus: "a pure tone (1000 Hz)", answer: "" }],
@@ -97,10 +99,11 @@ const W = {
 const words = lang => W[lang === "en" ? "en" : "ja"];
 const cut = (s, n) => { const x = [...clean(s)]; return x.length > n ? x.slice(0, n - 1).join("") + "…" : x.join(""); };
 
-/** The questions as they stand on the results page (Q1, Q2 …), with their rows and choices. Choices that several questions share are written once. */
-function listText(form, w) {
+/** The questions as they stand on the results page (Q1, Q2 …), with their rows and choices. Choices that several questions share are written once.
+ *  cols: the columns of the grids, too, one of which may be the right answer of a row. */
+function listText(form, w, cols) {
   const all = targetsOf(form), under = x => all.filter(y => y.qid === x.qid && y !== x), sets = new Map(), out = [], shared = [];
-  const labels = x => (x.opts.length ? x : under(x)[0] || x).opts.map(o => cut(o.label, 40)).join(w.sep);
+  const labels = x => ((cols && under(x)[0]) || x).opts.map(o => cut(o.label, 40)).join(w.sep);
   for (const x of all) if (!x.row && labels(x)) sets.set(labels(x), (sets.get(labels(x)) || 0) + 1);
   const names = new Map([...sets].filter(([, n]) => n > 1).map(([l], i) => [l, w.set(i < 26 ? String.fromCharCode(65 + i) : String(i + 1))]));
   let sec = null, head = null;
@@ -117,12 +120,14 @@ function listText(form, w) {
 }
 /** quote: with the part of the notes that each proposal rests on. Asked of the model of this server, which tends to fill what it finds nothing about. */
 const shapeText = (w, quote) => `{\n  "stimuli": [\n${w.sample.map(({ from, ...x }) => (quote ? { q: x.q, row: x.row, from, ...x } : x)).map(x => "    " + JSON.stringify(x).replace(/":/g, "\": ").replace(/,"/g, ", \"").replace(/^\{/, "{ ").replace(/\}$/, " }")).join(",\n")}\n  ]\n}`;
-const request = (form, memo, w, lines, ...end) => [w.list, listText(form, w), "", w.memo, cleanMemo(memo) || w.none, "", w.rules, ...lines.map(l => "- " + l), "", w.shape, ...end].join("\n");
+const request = (list, memo, w, lines, ...end) => [w.list, list, "", w.memo, cleanMemo(memo) || w.none, "", w.rules, ...lines.map(l => "- " + l), "", w.shape, ...end].join("\n");
 
-/** For the model of this server: messages, and the form of the reply (response_format). */
+/** For the model of this server: messages, and the form of the reply (response_format). It is not asked for the right answers of
+ *  rows, and gets no columns of grids: with them it made some up where the notes have none (「短い純音」: 途切れて聞こえた), and
+ *  took less from the notes. Rows get theirs from the notes themselves (draftFrom), or where a text names one (answerSaid). */
 export function aiMessages(form, memo, lang) {
   const w = words(lang);
-  return [{ role: "system", content: w.role }, { role: "user", content: request(form, memo, w, [w.lines[0], w.from, ...w.lines.slice(1)], w.json, shapeText(w, true)) }];
+  return [{ role: "system", content: w.role }, { role: "user", content: request(listText(form, w), memo, w, [w.lines[0], w.from, ...w.lines.slice(1)], w.json, shapeText(w, true)) }];
 }
 export const REPLY = {
   type: "json_schema",
@@ -139,8 +144,8 @@ export const REPLY = {
 };
 /** For any other AI: the text that the teacher copies. */
 export function askText(form, memo, lang) {
-  const w = words(lang);
-  return [w.ask, "", request(form, memo, w, w.lines, w.block, "", "```json", shapeText(w), "```", "", w.unsure)].join("\n");
+  const w = words(lang), rows = targetsOf(form).some(x => x.row && x.opts.length), lines = rows ? [...w.lines.slice(0, 4), w.rowAnswer, ...w.lines.slice(4)] : w.lines;
+  return [w.ask, "", request(listText(form, w, true), memo, w, lines, w.block, "", "```json", shapeText(w), "```", "", w.unsure)].join("\n");
 }
 /** Has the request itself been pasted, in place of the reply? (It has an example in the form of a reply.) */
 export const isAsk = text => Object.values(W).some(w => [w.list, w.rules, w.shape].every(s => String(text).includes(s)));

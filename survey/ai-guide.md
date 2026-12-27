@@ -542,7 +542,7 @@ console.log("教員用（教員にだけ伝える）：", SITE + "share.html#s="
 | `q` | 設問の番号。結果の画面に出る番号（`"Q1"` など）です。 |
 | `row` | グリッドで、行ごとに音や正解が違うときの行の名前。それ以外では `""` にします。 |
 | `stimulus` | その設問で流した音の説明。学生が読むので、1〜2行に収めます（300字まで）。 |
-| `answer` | 正解。選択肢の文字列のとおりに書くと、図で正解に色がつきます。グリッドでは、行ごとの正解を列の文字列のとおりに書くと、正答率の図になります。分からないときと、選択肢がない設問では `""` にします。 |
+| `answer` | 正解。選択肢の文字列のとおりに書くと、図で正解に色がつきます。グリッドでは、行ごとの正解を列の文字列のとおりに書くと、正答率の図になります。分からないとき、選択肢がない設問、聞こえ方だけをたずねるなど正解が決まっていない設問では `""` にします。 |
 
 - スライドやメモに書かれていることだけを使い、推測で補わないでください。
 - 人の名前など、個人が分かる内容は書かないでください。
@@ -1101,7 +1101,7 @@ This is for surveys made without `stimulus`, and for changing it later. Under ea
 | `q` | The number of the question as the results page shows it (`"Q1"`) |
 | `row` | For a grid whose rows had sounds or right answers of their own: the name of the row. Otherwise `""` |
 | `stimulus` | What was played, for students: one or two short lines (300 characters at most) |
-| `answer` | The right answer in the exact words of the choices; the figure shows it in colour. For the rows of a grid, the words of its column: the figure then shows how many were right. `""` when the notes do not tell it, and for questions without choices |
+| `answer` | The right answer in the exact words of the choices; the figure shows it in colour. For the rows of a grid, the words of its column: the figure then shows how many were right. `""` when the notes do not tell it, for questions without choices, and for those that have no right answer, such as one that only asks how something sounded |
 
 - Use only what the slides or notes say. Do not guess.
 - Never write names of people or anything that could identify a person.

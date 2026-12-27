@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanForm, studentForm } from "../../js/survey/form.js";
 import { says, choiceSaid, rightsOf, rightsFor, keyFrom, NONE } from "../../js/survey/rights.js";
-import { answerSaid, askText, draftFrom, readReply, targetsOf } from "../../js/survey/stimulus.js";
+import { aiMessages, answerSaid, askText, draftFrom, readReply, targetsOf } from "../../js/survey/stimulus.js";
 import { analyse, listsIn, newDef, readText, mergeText, rightOf, trialsOf, withKnown } from "../../js/survey/analysis.js";
 import { cleanFig, ctxOf, figureOf, notesNow, withNotes, suggestions, figForKeeping, styleOf, withStyle } from "../../js/survey/figure.js";
 import { sourceWords, titleOf, resultText, shortText, howText, playedText, tableOf, csvLines, figWords, rateNames } from "../../js/survey/figure-text.js";
@@ -110,6 +110,14 @@ test("an AI's reply may have the right answer of a row; one that only says what 
   assert.deepEqual([answerSaid(row, "大・上がる"), answerSaid(row, "大"), answerSaid(targetsOf(QUIZ)[1], "大・上がる"), answerSaid(targetsOf(SOUND.FORM)[7], "水を注ぐ音")], [["up"], [], [], []], "only of a row, and not in a quiz");
   // The request shows which answers the rows have
   assert.match(askText(FORM, "", "ja"), /Q1：2つめの純音の高さはどう聞こえましたか？［選択肢：上がった ／ 下がった］\n　行：1番 ／ 2番/);
+  // A question that only asks how something sounded has no right answer, and another AI is told so. The small one of this server is
+  // not even asked: shown the columns, it made right answers up
+  for (const [lang, line] of [["ja", /^- 行のある設問の answer は、その行の正解です。.*正解が決まっていない設問では "" /m], ["en", /^- Where a question has rows, answer is the right answer of that row\. A question that has none.* gets ""/m]]) {
+    const own = aiMessages(FORM, "", lang)[1].content;
+    assert.match(askText(FORM, "", lang), line);
+    assert.ok(!line.test(own) && !own.includes("上がった") && own.includes("1番 ／ 2番".replaceAll("／", lang === "ja" ? "／" : "/")), "the rows, without their columns");
+    assert.doesNotMatch(askText({ ...FORM, items: FORM.items.filter(q => q.type !== "grid") }, "", lang), line, "no rows, no word about them");
+  }
 });
 
 test("条件別に集計 counts with the right answers of the page, and takes its conditions from what was played", () => {
