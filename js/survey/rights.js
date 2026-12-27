@@ -45,11 +45,25 @@ export function says(text, label) {
   return at >= 0 && NOT.test(start + rest) === not;
 }
 
+/** Do they say this choice, and nothing else? 「上がる音」 and 「上」 of 上がった, "up" of Went up; 「2半音上がる」 says more. */
+export function onlySays(text, label) {
+  const l = norm(label), s = norm(text).replace(/(.)(?:音|もの|方|ほう)$/, "$1"), start = startOf(l), words = lettersOf(label);
+  return !!s && (l.startsWith(s) || (/^[a-z\s]+$/i.test(clean(text)) && lettersOf(text).every(x => words.includes(x))) || (!!start && s.startsWith(start) && /^\p{sc=Hiragana}*$/u.test(s.slice(start.length)) && says(s, label)));
+}
+
+const UP = /^上|^高[いくま]|\bup\b|\bris|\bhigher\b/i, DOWN = /^下|^低[いくま]|\bdown\b|\bfall|\blower\b/i;
+/** Notes with ↑ and ↓ in the words of the choices (lists: those of each question), if one of them says up and one down: 「1番 ↑」 → 「1番 上がった」. */
+export function withoutArrows(text, lists) {
+  if (!/[↑↓↗↘]/.test(text)) return text;
+  const pairs = lists.map(opts => [UP, DOWN].map(re => opts.filter(o => re.test(clean(o.label))))).filter(p => p.every(l => l.length === 1) && p[0][0] !== p[1][0]).map(p => p.map(([o]) => clean(o.label)));
+  return new Set(pairs.map(p => p.join("\n"))).size === 1 ? text.replace(/[↑↗]/g, ` ${pairs[0][0]} `).replace(/[↓↘]/g, ` ${pairs[0][1]} `) : text;
+}
+
 /** The one of these choices that the words say, or "": also, in words of Latin letters, where only one of them tells it from
  *  the others ("large, up" of Went up and Went down). Of 上がった and 少し上がった, 「上がる」 may be either: "". */
 export function choiceSaid(text, opts) {
   const hit = opts.filter(o => says(text, o.label)), exact = hit.filter(o => partsOf(text).includes(norm(o.label)));
-  if (exact.length === 1) return exact[0].id;
+  if (exact.length === 1 && hit.every(o => o === exact[0] || says(exact[0].label, o.label))) return exact[0].id;         // 少し上がった says 上がった, too
   if (new Set(opts.map(o => startOf(norm(o.label))).filter(s => s && norm(text).includes(s))).size > 1) return "";       // 上がりも下がりもしない
   if (hit.length) return hit.length > 1 || opts.some(o => o !== hit[0] && says(o.label, hit[0].label)) ? "" : hit[0].id;
   if (/[^\p{sc=Latin}\p{sc=Common}]/u.test(clean(text))) return "";

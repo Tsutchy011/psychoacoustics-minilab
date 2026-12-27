@@ -101,6 +101,26 @@ test("two lines pasted under the question: how many were right in its table, its
   for (const x of ["の正答率", "10番（中・下がった）", ...new Set(RATE)]) expect(svg).toContain(x);
 });
 
+test("as a teacher would write it: 「上がったのは1、2、4番 …。ほかは下がった」, or a column of a spreadsheet; what is still open is said", async ({ page, baseURL }) => {
+  const sv = await handOut(page, baseURL), status = byId(page, "tell-status"), up = WAY.flatMap((x, i) => (x === "上" ? [i + 1] : [])), said = WAY.map(x => (x === "上" ? "上がった" : "下がった"));
+  const now = () => Promise.all(WAY.map((_, i) => pressed(page, i + 1).then(l => l.join())));
+  await openResults(page, sv);
+  await paste(page, `上がったのは${up.join("、")}番。`);
+  await reads(status, `${up.length}行を読み取りました。確かめてから反映してください。残りの${12 - up.length}行は、「ほかは下がった」と書き足すか、下で選んでください。`);
+  expect(await now()).toEqual(said.map(s => (s === "上がった" ? s : "")));               // never the other way round, and the rest is left open
+  await byId(page, "tell-memo").press("End");
+  await byId(page, "tell-memo").pressSequentially("ほかは下がった");
+  await reads(status, "12行を読み取りました。確かめてから反映してください。");
+  expect(await now()).toEqual(said);
+  await expect(byId(page, "tell-text-g1.r1")).toBeHidden();                               // nothing was said of the sounds
+  await byId(page, "tell-memo").fill("1番 下がった");                                       // another text takes the place of what was read before
+  await expect.poll(now).toEqual(["下がった", ...Array(11).fill("")]);
+  await byId(page, "tell-memo").fill(`正解\n${said.join("\n")}`);
+  await expect.poll(now).toEqual(said);
+  await apply(page);
+  expect([await rates(page), await green(page)]).toEqual([RATE, 12]);
+});
+
 test("nothing is shown by itself: hidden at a press, and after a reload it stays as it was", async ({ page, baseURL }) => {
   const sv = await handOut(page, baseURL);
   await openResults(page, sv);

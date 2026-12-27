@@ -22,7 +22,8 @@
 import { questions, isOther, isRight, normAnswer, cleanLine, cleanBlock } from "./form.js";
 import { toNumber, isNumeric } from "./aggregate.js";
 import { tCrit } from "../stats.js";
-import { choiceSaid } from "./rights.js";
+import { choiceSaid, withoutArrows } from "./rights.js";
+import { draftFrom } from "./stimulus.js";
 
 export const AN_FORMAT = "psychoacoustics-minilab/analysis";
 export const AN_LIMITS = { defs: 20, conds: 4, levels: 12, name: 60, title: 100, right: 200, note: 1500 };
@@ -564,6 +565,19 @@ export function readText(text, trials) {
   return { conds, right, problems };
 }
 
+/** 「正答：上 上 下 …」, 「正解　上上下…」, 「1番から順に、上、上、下 …」: [, name, the list] */
+const LISTS = [/^[\s■●・*#\-]*([^：:=＝]{1,60}?)\s*[：:=＝]\s*(.+)$/, /^\s*(正答|正解|答え|こたえ|answers?)\s+(.+)$/i, /^.{0,20}?(順)番?(?:に|は|で)?[、,\s]\s*(.+?)(?:の順)?(?:です|でした)?。?$/];
+/** Columns copied from a spreadsheet, one line for each trial (or one more, the names), as lists in one line: 「正解：上がった⇥下がった⇥…」. */
+function columnsIn(lines, sizes) {
+  const out = [], blocks = lines.reduce((all, l) => { if (!l.trim()) all.push([]); else all[all.length - 1].push(l.trim().split(/\t|\u3000+| {2,}/).map(s => s.trim())); return all; }, [[]]);
+  for (const rows of blocks) {
+    const width = rows.length ? rows[0].length : 0, head = sizes.includes(rows.length) ? null : sizes.includes(rows.length - 1) ? rows[0] : undefined;
+    if (head === undefined || rows.some(r => r.length !== width)) continue;
+    for (let c = 0; c < width; c++) out.push(`${head && head[c] ? head[c] + "：" : ""}${rows.slice(head ? 1 : 0).map(r => r[c]).join("\t")}`);
+  }
+  return out;
+}
+
 /**
  * Lists in a teacher's notes that have a word for each row of a grid, or for each of several questions with the same choices,
  * in their order: 「正答：上 上 下 …」 (or 上上下…, also without its name) the right answers, 「音程のずれ：大 中 大 …」 what was
@@ -582,14 +596,18 @@ export function listsIn(form, text, only = "") {
   const found = new Map(), at = id => { if (!found.has(id)) found.set(id, { id, said: [], answer: [] }); return found.get(id); };
   const choice = (word, tr) => { const o = /^\s*\d+\s*$/.test(word) ? null : optionFrom(word, tr.opts); return o || choiceSaid(word, tr.opts) || (o === "" ? "" : null); };
   const numbered = (word, tr) => { const o = choice(word, tr); return o == null ? optionFrom(word, tr.opts) : o; };
-  for (const line of String(text || "").split(/\r?\n/).map(plain)) {
-    const m = line.match(/^[\s■●・*#\-]*([^：:=＝]{1,60}?)\s*[：:=＝]\s*(.+)$/), q = m && m[1].match(/^[QＱ問]\s*(\d+)\s*の?\s*(.*)$/i), name = (q ? q[2] : m ? m[1] : "").trim(), rest = m ? m[2] : line;
+  const lines = withoutArrows(String(text || ""), sets.flatMap(s => s.trials.map(tr => tr.opts))).split(/\r?\n/).map(l => plain(l).trim());
+  for (const line of [...lines, ...columnsIn(lines, sets.map(s => s.trials.length))]) {
+    const m = LISTS.map(re => line.match(re)).find(Boolean), q = m && m[1].match(/^[QＱ問]\s*(\d+)\s*の?\s*(.*)$/i), name = (q ? q[2] : m ? m[1] : "").trim(), rest = m ? m[2] : line;
     if (/[①-⑳]|\d\s*番|[QＱ問]\s*\d/i.test(name)) continue;                             // 「1〜4番：…」: draftFrom() reads these
-    const right = !m || !name || RIGHT_NAME.test(name), here = sets.filter(s => !q || s.no === Number(q[1]));
+    const right = !m || !name || name === "順" || RIGHT_NAME.test(name.replace(/^.*の/, "")), here = sets.filter(s => !q || s.no === Number(q[1]));
+    if (!right && here.some(({ trials }) => choice(name, trials[0]))) continue;        // 「上がった：12、7、1 …」: how many said so
     const long = rest.trim().split(/[\s、,，;；・／/|｜]+/), apart = long.length > 1 && long.some(x => [...x].length > 1);
     const fits = here.flatMap(({ trials }) => {
       const words = cut(rest, trials.length);
       if (!words || (apart && words.every(x => [...x].length < 2))) return [];           // 「なし あり なし あり」 is four words, not eight
+      // 「上がった：1番・2番／下がった：3番」, 「大：1、2、3」: the numbers of the rows, and not a word for each. draftFrom() reads these
+      if (words.some(x => /\d\s*番|[:：=＝]/.test(x)) || (!right && new Set(words).size === words.length && words.every(x => /^\d+$/.test(x) && Number(x) <= trials.length))) return [];
       if (right) { const found1 = words.map((x, i) => (m ? numbered : choice)(x, trials[i])); return found1.every(o => o != null) && found1.some(Boolean) ? [{ trials, answers: found1 }] : []; }
       // The levels of a condition come again; a list for one grid, with a word for each of its rows, may name a sound for each
       const levels = new Set(words.map(same)).size;
@@ -602,6 +620,15 @@ export function listsIn(form, text, only = "") {
   return [...found.values()].map(x => ({ id: x.id, stimulus: x.said.join("・"), answer: x.answer, fresh: [] })).filter(x => x.stimulus || x.answer.length);
 }
 
+/** All that a teacher's notes say by themselves, without an AI: by the numbers in them (draftFrom), and by lists in the order of the rows. */
+export function notesSay(form, memo, only = "") {
+  const items = new Map(draftFrom(form, memo, only).map(i => [i.id, i]));
+  for (const i of listsIn(form, memo, only)) {
+    const had = items.get(i.id);
+    items.set(i.id, had ? { ...had, stimulus: had.stimulus || i.stimulus, answer: had.answer.length ? had.answer : i.answer } : i);
+  }
+  return [...items.values()];
+}
 /** Put what readText found into a definition: a condition of the same name takes the new levels, one without a name an
  *  empty place, the others come after. → { def, conds, rights (how many came in), full (some had no room) } */
 export function mergeText(form, def, got) {

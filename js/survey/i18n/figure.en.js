@@ -361,6 +361,7 @@ export default {
   "c.right.got": ({ n }) => `${n} ${plural(n, "row was", "rows were")} read. Please check before you apply.`,
   "c.right.same": "It says the same as what is there already.",
   "c.right.stay": ({ n }) => `${n} ${plural(n, "row that you chose here was", "rows that you chose here were")} left as before. What was pasted is below the row.`,
+  "c.right.left": ({ n, a }) => `${n} ${plural(n, "row has", "rows have")} no right answer yet: add “Others: ${a}”, or choose below.`,
   "c.right.none": "No right answers could be read. Write the number of each row (“{a}”), or the answers in the order of the rows (“Answers: {b}”).",
   "c.right.apply": ({ n }) => `Apply (${n} ${plural(n, "row", "rows")})`,
   "c.right.apply0": "Apply",

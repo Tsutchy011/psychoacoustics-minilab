@@ -12,7 +12,7 @@
 // No DOM code: the Worker, the trial server, the page and the tests use it.
 
 import { cleanBlock, cleanStimulus, namedPages, normAnswer, questions } from "./form.js";
-import { choiceSaid } from "./rights.js";
+import { choiceSaid, onlySays, withoutArrows } from "./rights.js";
 
 export const MEMO_MAX = 4000;                               // characters of the notes in one request
 
@@ -176,10 +176,16 @@ function choiceIn(opts, s) {
   const part = (k.length > 1 || /^[一-龯]$/.test(k)) && !plainWord(k) ? only(some.filter(o => norm(o.label).includes(k))) : null;
   return part ? part.id : null;
 }
+/** 「大　上」, 「中（下）」: the start of only one of the choices, as a word of its own. */
+function shortOf(opts, s) {
+  const some = sure(opts), begins = p => ((p.length > 1 || /^[一-龯]$/.test(p)) && !plainWord(p) ? some.filter(o => norm(o.label) !== p && norm(o.label).startsWith(p)) : []);
+  const hits = s.split(/[\s・、,，/／（）()]+/).map(p => begins(norm(p))).filter(h => h.length);
+  return hits.length && hits.every(h => h.length === 1 && h[0] === hits[0][0]) ? hits[0][0].id : null;
+}
 function answersIn(x, v) {
   if (!x.opts.length || x.known.length) return [];
   const list = (Array.isArray(v) ? v : [v]).map(textOf).filter(Boolean);
-  if (!x.many) return list.slice(0, 1).map(s => choiceIn(x.opts, s) || choiceSaid(s, sure(x.opts))).filter(Boolean);
+  if (!x.many) return list.slice(0, 1).map(s => choiceIn(x.opts, s) || choiceSaid(s, sure(x.opts)) || (x.row ? shortOf(x.opts, s) : null)).filter(Boolean);
   const parts = list.flatMap(s => (x.opts.some(o => norm(o.label) === norm(s)) ? [s] : s.split(/[、,，;；/／]/)));
   return [...new Set(parts.flatMap(s => { const one = choiceIn(x.opts, s); return one ? [one] : insideOf(x.opts, s).map(o => o.id); }))];           // 「ピアノとフルート」: both
 }
@@ -320,18 +326,114 @@ function saidIn(line) {
     const [all, q0, q, a, b, word, c, d, ring] = m;
     marks.push({ from: m.index, to: m.index + all.length, kind: q ? "q" : ring ? "ring" : "no", ns: ring ? [ringIn(ring)] : upTo(q0 || a || c, q || b || d), with: b ? "番" : wordIn(word), hyphen: /[‐－−-]/.test(all) });
   }
+  const after = i => line.slice(marks[i].to, marks[i + 1] ? marks[i + 1].from : undefined), alike = i => !!marks[i + 1] && marks[i + 1].kind === marks[i].kind && marks[i].kind !== "ring";
+  const JOIN = /^\s*(?:と|や|・|&|＆|and|および|及び)\s*$/i, COMMA = /^\s*[、,，]\s*(?:(?:と|and\s)\s*)?$/i;
+  /** 「1番、2番は…」: joined by a comma, too, if something is said of the last one as of its subject. Not in 「1番、2番 缶」. */
+  const all = i => { while (alike(i) && (JOIN.test(after(i)) || COMMA.test(after(i)))) i++; return OF.test(after(i)); };
   let also = null;                                          // 「1番と」: what follows the next number is said of this one, too
   marks.forEach((m, i) => {
-    const next = marks[i + 1], rest = line.slice(m.to, next ? next.from : undefined), here = also ? { ...m, from: also.from, ns: [...also.ns, ...m.ns] } : m;
-    const both = !!next && next.kind === m.kind && m.kind !== "ring" && /^\s*(?:と|や|・|&|＆|and|および|及び)\s*$/i.test(rest);
+    const next = marks[i + 1], here = also ? { ...m, from: also.from, ns: [...also.ns, ...m.ns] } : m;
+    const both = alike(i) && (JOIN.test(after(i)) || (COMMA.test(after(i)) && all(i)));
+    let rest = after(i);
+    // 「3番 雑音、後半：5番 鐘」: the words with a colon right before a number are the heading of what comes, and not about the 3番
+    if (next && m.kind !== "ring") rest = rest.replace(/(^|[、,，。;；／/|｜\s])[^、,，。;；／/|｜\s]*[:：=＝→]\s*$/, (s, before, i) => (i || !OF.test(rest) ? "" : s));
     also = both ? here : null;
     if (!both) out.push({ ...here, rest });
   });
   return out;
 }
+/** Something is said of the number before it: 「は純音」, 「：純音」, "was a tone". */
+const OF = /^\s*[)）]?\s*(?:[はがも：:=＝→]|(?:is|are|was|were|went|had|has|have)\b)/i;
+
+// Lists of numbers, with or without 番: 「1、2、4番」, 「1番・2番と5〜7番」, "1, 2, 4 and 8"
+const ONE = "(?:(?:\\bQ|[Ｑ問]|\\bNo\\.?|\\bSounds?|\\bTrials?|\\bItems?|[#＃])\\s*)?[0-9]{1,3}(?:\\s*番目?)?", SPAN = `${ONE}(?:\\s*(?:[〜～~–‐－-]|から|\\bto\\b)\\s*${ONE})?`;
+const SPANS = new RegExp(SPAN, "gi"), RUNS = new RegExp(`${SPAN}(?:(?:\\s*[、,，・&＆]\\s*(?:(?:と|and\\s)\\s*)?|\\s*(?:と|や|および|及び|\\band\\b)\\s*|\\s+)${SPAN})*`, "gi");
+/** Digits of the full width as the others; every place in the text stays where it was. */
+const half = s => s.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+/** Numbers that say how much, and not which one: 2半音, 1/4, 4分の1, 440 Hz, 第12回. The same text, with something else in their place. */
+const HOW_MUCH = /第\s*[0-9]+|[0-9]+\s*分の\s*[0-9]+|[0-9]+\s*\/\s*[0-9]+|[0-9]{4,}|(?:[0-9.]+\s*[、,，・〜～~–-]\s*)*(?:[0-9]*\.[0-9]+|[0-9]+(?=\s?(?:k?hz|dbs?|ms|sec|min|ch|cents?|semitones?|octaves?|bits?)\b|[%％°つ]|(?!番)[\p{sc=Han}\p{sc=Katakana}]))/giu;
+const masked = s => half(s).replace(HOW_MUCH, m => "＊".repeat(m.length));
+/** 「上がったのは」, 「大：」, "went up in trials": words that wait for numbers. */
+const WAITS = /\s*(?:[:：=＝→]|は|[（(]|\b(?:in|on|for|are|were|is|was)(?:\s+(?:trials?|items?|sounds?|tones?|rows?|numbers?))?)\s*$/i;
+const PART = /[、,，。;；／/|｜]|\.(?=\s+[A-Z]|\s*$)/g, IS = /^\s*[)）]?\s*(?:でした|です|で|だった|だ|である)?\s*$/;
+/** 「ほかは下がる音」, 「下がったのは残り」, "and down in the others": what is said of all that have not been named. */
+const REST = "(?:その)?(?:(?:それ)?(?:ほか|他|以外)|残り|のこり)(?:の(?:音|番号|もの|行|設問|試行)|すべて|全て|全部)*", OTHERS = [
+  new RegExp(`^\\s*(?:${REST}|あと)\\s*(?:[はがも：:=＝→]|\\s)\\s*(?:すべて|全て|全部|みな)?\\s*(\\S.*)$`), new RegExp(`^\\s*(\\S.*?)(?:の|もの|ほう|方)?\\s*[はが：:=＝→]\\s*${REST}\\s*(?:です|でした)?\\s*$`),
+  /^\s*(?:and\s+)?(?:all\s+)?(?:the\s+)?(?:others?|rest)\b\s*(?:[:=]|\b(?:are|were|is|was)\b)?\s*(\S.*)$/i, /^\s*(?:and\s+)?(\S.*?)\s+(?:in|for|on)\s+(?:all\s+)?(?:the\s+)?(?:others?|rest)[\s.]*$/i,
+];
+/** … and what says nothing about them. */
+const LATER = /^(?:以下)?(?:省略|略|同じ|同様|同上|未定|不明|なし|無し|後日|次回|あとで|the same|omitted|unknown|tba)$/i;
+/** Before them, where only a space stands (「上がった：1、2　下がった：その他」), and between numbers without one (「1番2番4番」). */
+const APART = new RegExp(`(番目?)(?=[0-9０-９]{1,3}\\s*番)|(番目?|[0-9０-９])\\s+(?=(?:[^\\s0-9０-９、,，。;；／/|｜]+\\s*[はが：:=＝→]\\s*)?${REST})`, "g");
+/** What is said of the class, and not of what was played: 「上がったと答えた人が多かった」, 「間違えやすい」. */
+const OF_CLASS = /と(?:答え|回答|感じ)|(?:人|学生|間違い|誤答|正答)[がはも]|(?:正答|誤答)率|間違え|難し|迷[いっう]|\b(?:people|students?|answered|said|chose|wrong(?:ly)?|mistakes?|errors?|hard|difficult|confus\w*)\b/i;
+/** Words that say that answers follow, and name none. */
+const ANSWER = /^(?:の)?(?:正解|正答|答え?|こたえ|解答|正しい答え|(?:right|correct)?\s*answers?|key)$/i;
+
+/** 「1、2、4番」, "Trials 1, 2 and 4", 「Q4、5、6は」: the word that says what the numbers are beside each of them (「1番、2番、4番」). */
+const LIST_NO = "[0-9０-９]{1,3}(?:\\s*(?:to|[〜～~–-])\\s*[0-9０-９]{1,3})?", BESIDE = new RegExp(`(\\b(?:Trial|Sound|Item)s?\\s+|\\bQ|[Ｑ問])((?:${LIST_NO}\\s*(?:[、,，・&＆]\\s*(?:and\\s+)?|and\\s+))+${LIST_NO})(?=\\s*(?:[はがも：:=＝→]|(?:is|are|was|were|went|had|has|have)\\b))`, "gi");
+const spelled = line => line.replace(/(?:[0-9０-９]{1,3}\s*[、,，・]\s*)+(?=[0-9０-９]{1,3}\s*番)/g, m => m.replace(/[0-9０-９]+/g, "$&番"))
+  .replace(BESIDE, (_, word, list) => list.replace(new RegExp(LIST_NO, "gi"), n => word.replace(/s?\s+$/, " ") + n));
+const NO = "[0-9]{1,3}(?:\\s*[〜～~–-]\\s*[0-9]{1,3})?", TURNS = new RegExp(`(?:[(（]?(${NO}(?:\\s*[・、,，&＆]\\s*${NO})*)\\s*[)）.．:：=＝→-]?|([①-⑳]))\\s*([^0-9①-⑳、,，;；／/]{1,20}?)\\s*(?:[、,，;；／/。]+\\s*|\\s(?=[(（]?[0-9①-⑳])|$)`, "g");
+const rising = ns => ns.every((n, i) => !i || n > ns[i - 1]);
+/** 「1.上 2.上 3.下」, 「①上 ②上」, 「正答 1〜2 上、3 下」: numbers and answers in turn, and nothing else → 「1番：上、2番：上、3番：下」, or "".
+ *  Counts (「7 上がった、5 下がった」) are not in the order of the rows. */
+function inTurn(line, { names, there, rings }) {
+  const text = half(line).replace(/^\s*(?:正解|正答|答え?|こたえ|解答|(?:right|correct)?\s*answers?|key)(?:\s*[は：:=＝]\s*|\s+)[、,，]?\s*/i, "").trim();
+  const pairs = [...text.matchAll(TURNS)].map(m => ({ all: m[0], ns: m[1] ? m[1].split(/[・、,，&＆]/).flatMap(numbersOf) : [rings ? ringIn(m[2]) : 0], word: m[3] })), ns = pairs.flatMap(p => p.ns);
+  if (/番/.test(text) || ns.length < (pairs.length > 1 ? 3 : 2) || pairs.map(p => p.all).join("") !== text || !ns.every(there)) return "";
+  return (rising(ns) || (pairs.some(p => p.ns.length > 1) && pairs.every(p => rising(p.ns)) && new Set(ns).size === ns.length)) && pairs.every(p => names(p.word)) ? pairs.map(p => `${p.ns.map(n => n + "番").join("・")}：${p.word}`).join("、") : "";
+}
+/** The words of a line that have their numbers after them: [{ from, to: their place in the line, words, ns, spans }] */
+function wordsFirst(line) {
+  const flat = masked(line), runs = [...flat.matchAll(RUNS)].map(m => ({ from: m.index, to: m.index + m[0].length, spans: m[0].match(SPANS) }));
+  return runs.flatMap((r, i) => {
+    const start = i ? runs[i - 1].to : 0, next = runs[i + 1], ns = r.spans.flatMap(numbersOf), plain = r.spans.every(s => /^[0-9\s〜～~–‐－-]+$/.test(s));
+    const alone = plain && ns.length > 1 && /\S/.test(flat.slice(0, runs[0].from)), waits = s => s.match(WAITS) || (alone ? s.match(/\s+$/) : null);           // alone: 「上がった 1 2 4」
+    const wait = waits(flat.slice(start, r.from)), after = flat.slice(r.to, next ? next.from : undefined), first = after.split(PART)[0];
+    // Nothing may be said of the numbers after them: 「上がった：1番 水の音」. (What stands before the next numbers may be the words of those.)
+    // 「上がった：12、7、1、7」: how many it were in each row, and not which rows
+    if (!wait || (plain && !rising(ns)) || !(IS.test(first) || (first === after && next && waits(after)))) return [];
+    const end = start + wait.index, from = Math.max(start, ...[...flat.slice(start, end).matchAll(/[、,，。;；／/|｜:：=＝→()（）]/g)].map(m => start + m.index + 1));
+    const all = line.slice(from, end), words = all.trim().replace(/(.)(?:の|もの)$/, "$1").replace(/^.*[ぁ-ヶー一-龯々]\s+(?=[ぁ-ヶー一-龯々])/, "");           // 「音程のずれ 大：」: 大
+    return words ? [{ from: from + all.length - all.trimStart().length, to: r.to + after.match(/^\s*[)）]?\s*(?:でした|です|だった|だ|である|で(?=\s*(?:$|[、,，。])))?/)[0].length, words, spans: r.spans, ns, alone: !WAITS.test(flat.slice(start, r.from)) }] : [];
+  });
+}
+/** 「5〜8番」 → [5, 6, 7, 8] */
+const numbersOf = span => { const n = span.match(/[0-9]{1,3}/g); return upTo(n[1] ? n[0] : "", n[1] || n[0]); };
+/** Each with the word that says what they are: 「Q4、5」 → Q4, Q5; 「1、2」 → 1番, 2番. */
+function beside(spans) {
+  const [first] = spans[0].match(/^(?:Q|[Ｑ問]|No\.?|Sounds?|Trials?|Items?|[#＃])\s*|^/i);
+  return spans.map(s => (/[^0-9\s]/.test(s.replace(/[〜～~–‐－-]|から|to/gi, "")) ? s : first ? first + s : s + "番"));
+}
+/**
+ * Notes may have the words first and their numbers after them: 「上がった：1、2、4　下がった：3、5」, 「純音は1番と3番、雑音は2番」. Here such
+ * lines are turned round, 「1番・2番・4番：上がった　3番・5番：下がった」, and the rest of them stays as it is. Words that name a choice (names)
+ * are enough; others, which are not headings (skip), only beside such words or where two of them have their numbers this way.
+ * there: is it a number of the questionnaire? rings: ①, ② … are such numbers, too.
+ * → [{ text: the line, others: [what it says of all the others] }]
+ */
+function turnedRound(lines, is) {
+  const out = lines.map(l => { const line = l.replace(APART, "$1$2、"); return { text: inTurn(line, is) || line, others: [] }; });
+  const found = out.flatMap((l, at) => wordsFirst(l.text).filter(f => !is.skip(f.words) && f.ns.every(is.there) && (!f.alone || is.names(f.words))).map(f => ({ ...f, at, choice: is.names(f.words), sure: f.ns.length > 1 || f.spans.some(s => /[^0-9\s]/.test(s)) })));
+  // Counts look the same (「上がった：7、下がった：5」): a list, or 番, has to be among them
+  const picks = found.filter(f => f.choice), other = found.filter(f => !f.choice), ns = other.flatMap(f => f.ns), sure = l => l.filter(f => f.sure);
+  const turn = [...(sure(picks).length ? picks : []), ...(new Set(ns).size < ns.length ? [] : sure(other).length > 1 ? other : sure(other).filter(f => sure(picks).some(p => p.at === f.at)))];
+  for (const f of turn.sort((a, b) => b.from - a.from)) { const l = out[f.at]; l.text = `${l.text.slice(0, f.from)} ${beside(f.spans).join("・")}：${f.words} ${l.text.slice(f.to)}`; }
+  for (const l of out) {
+    const ends = [...masked(l.text).matchAll(PART)].map(m => m.index + 1), parts = [0, ...ends].map((from, i) => l.text.slice(from, ends[i]));
+    l.text = parts.filter(s => {
+      const m = !/[0-9０-９①-⑳]\s*番/.test(s) && OTHERS.map(re => s.replace(/[、,，。;；／/|｜]$/, "").match(re)).find(Boolean), text = m ? bare(m[1]).replace(/(?:でした|です|だった|だ|である|で)$/, "").trim() : "";
+      if (!text || (/^\s*あと/.test(s) && !is.names(text))) return true;
+      if (!LATER.test(text)) l.others.push(text);
+      return false;
+    }).join("");
+  }
+  return out;
+}
 /** What stands after a number, without what joins them. A bracket that opens or closes outside is not part of it. */
 function bare(s) {
-  let x = s.replace(/^[\s:：=＝→・、,，.．)）–-]+/, "").replace(/[\s、,，;；/／。・|｜….]+$/, "").replace(/^「([^「」]*)」$/, "$1");
+  let x = s.replace(/^[\s:：=＝→・、,，.．)）／/|｜–-]+/, "").replace(/[\s、,，;；/／。・|｜….：:=＝→]+$/, "").replace(/^「([^「」]*)」$/, "$1");
   const n = c => x.split(c).length - 1;
   if (n("（") + n("(") > n("）") + n(")")) x = x.replace(/[（(][^（(]*$/, m => (m.length > 1 ? m : ""));
   if (n("（") + n("(") < n("）") + n(")")) x = x.replace(/[）)]$/, "");
@@ -345,10 +447,10 @@ function bare(s) {
 function listIn(s, n, named) {
   if (n < 2) return null;
   const over = s.match(/^([^：:]{2,40})[：:]\s*(.+)$/), text = (over ? over[2] : s).replace(/の順(?:番|に|です)?$/, "");
-  for (const mark of [/\s*[、，,]\s*/, /\s*[・／/→]\s*/]) for (const t of [text, text.replace(/,?\s+and\s+(?=[^,]*$)/i, ", ")]) {
+  for (const mark of [/\s*[、，,]\s*/, /\s*[・／/→]\s*/, /\s+/, ""]) for (const t of [text, text.replace(/,?\s+and\s+(?=[^,]*$)/i, ", ")]) {
     const parts = t.split(mark).map(bare), first = !over && parts.length === n + 1 && /.で$/.test(parts[0]) ? parts.shift().slice(0, -1) : "";
-    if (parts.length !== n || parts.some(p => !p || p.length > 30)) continue;
-    if (parts.every(named) || (n > 2 && !parts.some(p => /[0-9０-９]|[をにがはでへもて]$/.test(p)))) return { list: parts, lead: over ? bare(over[1]) : first };
+    if (parts.length !== n || parts.some(p => !p || p.length > 30 || /^[0-9]/.test(masked(p)))) continue;          // 「1番と2番は上、3 下」: the 3 is another number
+    if (parts.every(named) || (n > 2 && mark && !mark.test(" ") && !parts.some(p => /[0-9０-９]|[をにがはでへもて]$/.test(p)))) return { list: parts, lead: over ? bare(over[1]) : first };
   }
   return null;
 }
@@ -385,8 +487,8 @@ function numbered(form, memo, about = "") {
     beside.set(setOf(x), (beside.get(setOf(x)) || new Set()).add(x.by.no));
   }
   const isChoice = s => all.some(x => x.opts.some(o => norm(o.label) === norm(s))), named = s => all.some(x => choiceIn(x.opts, s));
-  const remarks = new Map();
-  let sec = null, head = null, group = 0, nos = new Set(), last = null;                 // where we are in the questionnaire; nos: the numbers of this list
+  const remarks = new Map(), rests = [];                    // rests: 「ほかは…」, { text, but: what was said before it }
+  let sec = null, head = null, group = 0, nos = new Set(), last = null, list = [];      // where we are in the questionnaire; nos: the numbers of this list; list: what was said in it
   /** The part of it that these words name (whole: and nothing else), by the longest of its names; with the same name, the one we are in. */
   function placeOf(s, whole) {
     const k = norm(s);
@@ -394,17 +496,17 @@ function numbered(form, memo, about = "") {
     for (const p of places.values()) for (const name of p.names) if (whole ? k === name : k.includes(name)) if (name.length > n || (name.length === n && p.sec === sec && best.sec !== sec)) { best = p; n = name.length; }
     return best;
   }
-  const go = p => { sec = p.sec; head = p.head; group = ringIn(p.head); nos = new Set(); };
+  const go = p => { sec = p.sec; head = p.head; group = ringIn(p.head); nos = new Set(); list = []; };
   /** 「は純音です」, 「の音は純音」 → 「純音」; but 「1番 はと」 is a pigeon. 「1番だけ…」, 「1番の…を」: a sentence, and nothing to take over. */
   function textIn(rest, several) {
     let s = rest.replace(/^\s*[)）]/, "").replace(/^の(?:音|音声|刺激|正解|答え)?(?=[は:：])/, "");
-    if (/^(?:だけ|の|で|に|を|と|も|へ|から|まで|より)/.test(s) && !isChoice(bare(s))) return "";
-    s = bare(s.replace(/^\s*[はが](?=\s)/, "").replace(/^は(?=.{2})/, m => (isChoice(bare(s)) ? m : "")).replace(/^\s*(?:is|are|was|were)\s+/i, "")).replace(/(?:です|でした)$/, "");
-    if (/を$|^[はが]?$/.test(s)) return "";
+    if (/^\s*(?:。|(?:and|or)\b)|^(?:だけ|以外|の|で|に|を|と|も|へ|から|まで|より)/i.test(s) && !isChoice(bare(s))) return "";
+    s = bare(s.replace(/^\s*[はが](?=\s)/, "").replace(/^[はが](?=[^\p{sc=Hiragana}\s])|^は(?=.{2})/u, m => (isChoice(bare(s)) ? m : "")).replace(/^\s*(?:is|are|was|were)\s+/i, "")).replace(/(?:です|でした)$/, "");
+    if (/を$|^[はが]?$/.test(s) || OF_CLASS.test(s)) return "";
     return several ? s.replace(/^(?:すべて|全て|全部|どちらも|どれも|いずれも|両方とも|all|both)\s*/i, "") : s;
   }
   function hear(m, rest = m.rest) {
-    const several = m.ns.length > 1, text = textIn(rest, several || m.kind === "ring"), of = /^\s*[)）]?\s*(?:[はが:：=＝]|(?:is|are|was|were)\b)/i.test(rest);
+    const several = m.ns.length > 1, text = textIn(rest, several || m.kind === "ring"), of = OF.test(rest);
     if (m.kind === "ring") {
       group = m.ns[0];
       if (!all.some(x => x.by.ring === group && !x.by.no)) {                            // the name of a group: 「① 1番 …」, or a remark on it
@@ -420,8 +522,14 @@ function numbered(form, memo, about = "") {
     if (m.kind === "no" && !several) nos = nos.has(m.ns[0]) ? new Set(m.ns) : nos.add(m.ns[0]);        // the same number again: another list
     m.ns.forEach((n, i) => said.push({ kind: m.kind, n, with: m.with, text: set ? set.list[i] : text, lead: set ? set.lead : "", several: several && !set, sec, head, group, nos: several ? new Set(m.ns) : nos }));
   }
-  const lines = cleanMemo(typeof memo === "string" ? memo.replace(/^([ \u3000]*[0-9０-９]{1,3})\t/gm, "$1. ") : "").split("\n");       // (from a table)
-  for (const line of lines) {
+  const lines = withoutArrows(cleanMemo(typeof memo === "string" ? memo.replace(/^([ \u3000]*[0-9０-９]{1,3})\t/gm, "$1. ") : ""), all.map(x => x.opts)).split("\n")          // (from a table)
+    .map(spelled);
+  const names = w => all.some(x => answersIn({ ...x, known: [] }, w).length);
+  for (const { text: line, others } of turnedRound(lines, {
+    names, skip: w => ANSWER.test(w) || OF_CLASS.test(w) || !!placeOf(w, true) || all.some(x => norm(x.title) === norm(w)),
+    there: n => n > 0 && all.some(x => x.by.no === n || (x.no === n && !x.row)), rings: !all.some(x => x.by.group),
+  })) {
+    const start = said.length;
     const parts = saidIn(line), end = parts[parts.length - 1], over = parts.length > 1 && !parts.some(m => m !== end && ENDS.test(m.rest)) ? end.rest.match(ENDS) : null;
     if (over) end.rest = end.rest.slice(0, over.index);     // 「… 4番 時計。すべて合成音です。」: a new sentence, about more than the last one
     const here = placeOf(parts.length ? line.slice(0, parts[0].from) : line, !!last && !parts.length);
@@ -434,6 +542,13 @@ function numbered(form, memo, about = "") {
       if (m === end && !text) last = m;                     // its text is on the next line
     }
     if (over && end.kind !== "ring" && /^(?:すべて|全て|全部|どれも|いずれも|all\b)/i.test(over[1])) hear({ ...end, ns: [...new Set(parts.filter(m => m.kind === end.kind).flatMap(m => m.ns))], hyphen: false, rest: over[1] });
+    list = line.trim() || others.length ? [...list, ...said.slice(start)] : [];             // (an empty line: something else begins)
+    for (const text of others) {
+      // 「大：1、3　ほかは小」 after 「上がった：1、2　ほかは下がった」: the others of its kind
+      const kind = list.filter(m => names(m.text) === names(text));
+      rests.push({ text, but: kind.length ? kind : list });
+      list = list.filter(m => !kind.includes(m));
+    }
   }
   for (const m of said.filter(x => !x.at)) {
     const fits = x => !!choiceIn(x.opts, m.text) || x.names.some(n => norm(n) === norm(m.text));
@@ -447,6 +562,13 @@ function numbered(form, memo, about = "") {
     ]) if (some.length > 1 && some.some(ok)) some = some.filter(ok);
     m.at = only(some);
   }
+  // All others: those of the same grid, or the questions with the same choices of the same page (under the same ring, if one was named)
+  for (const { text, but } of rests) {
+    const at = new Set(but.map(m => m.at)), [one] = at, like = x => x.opts.map(o => norm(o.label)).join("|"), rings = new Set(but.map(m => m.group || 0)), [ring] = rings;
+    if (!one || at.has(null) || at.has(undefined) || new Set([...at].map(setOf)).size > 1 || rings.size > 1) continue;
+    const some = all.filter(x => setOf(x) === setOf(one) && !!x.row === !!one.row && !at.has(x) && !!x.by.no && (!ring || x.by.group === ring) && (one.row || (one.opts.length && like(x) === like(one))));
+    for (const x of some) said.push({ kind: "no", n: x.by.no, with: x.by.with, text, lead: "", several: true, at: x });
+  }
   return { all, said, remarks };
 }
 /** Proposals from such notes, without an AI. Only what can belong to one question alone; what is said of several goes to each,
@@ -454,14 +576,21 @@ function numbered(form, memo, about = "") {
 export function draftFrom(form, memo, about = "") {
   const { all, said, remarks } = numbered(form, memo, about), own = new Map(), shared = new Map();
   const share = (x, s) => shared.set(x.id, [...(shared.get(x.id) || []), s]);
+  /** 「1番 上がった」, 「1番は上がる音」, 「1〜4番：上、下、下、上」: only which answer to this row was right, and nothing on what was played. */
+  const onlyRight = (x, s) => { const a = x.row ? answersIn(x, s) : []; return a.length === 1 && onlySays(s, x.opts.find(o => o.id === a[0]).label); };
   for (const { at, text, several, lead } of said) {
     if (!at || (several && !at.many && insideOf(at.opts, text).length > 1)) continue;
-    if (several) share(at, text);
-    else if (!own.has(at.id)) { own.set(at.id, text); if (lead) share(at, lead); }
+    if (several || onlyRight(at, text)) share(at, text);
+    else if (own.has(at.id)) continue;
+    else own.set(at.id, text);
+    if (lead) share(at, lead);
   }
   return all.map(x => {
-    const both = shared.get(x.id) || [], text = own.get(x.id) || both[0] || "", more = [...new Set([...both, remarks.get(x.by.group)])].filter(s => s && !norm(text).includes(norm(s)));
-    const answer = text ? answersIn(x, text) : [], only1 = x.row && answer.length === 1 && !more.length && norm(x.opts.find(o => o.id === answer[0]).label).startsWith(norm(text));
-    return { id: x.id, stimulus: only1 ? "" : cleanStimulus(text && more.reduce(withRemark, text)), answer, fresh: [] };        // 「1番 上がった」, 「1〜4番：上、下、下、上」: only the right answers
+    const both = shared.get(x.id) || [], said1 = [own.get(x.id) || both[0] || ""], text = said1[0];
+    if (text) for (const s of [...both, remarks.get(x.by.group)]) if (s && !said1.some(t => norm(t).includes(norm(s)))) said1.push(s);
+    const answers = said1.map(s => answersIn(x, s)), told = answers.filter(a => a.length);
+    const answer = !x.row ? answers[0] : told.length && told.every(a => a.join() === told[0].join()) ? told[0] : [];              // (not where the notes say both)
+    const played = said1.filter(s => !onlyRight(x, s));
+    return { id: x.id, stimulus: cleanStimulus(played.length ? played.reduce((a, s) => withRemark(a, s)) : ""), answer, fresh: [] };
   }).filter(i => i.stimulus || i.answer.length);
 }

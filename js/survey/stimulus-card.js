@@ -20,8 +20,8 @@ import { breakJa } from "../wrap-ja.js";
 import { sheet } from "../ui.js";
 import { LIMITS, cleanStimulus } from "./form.js";
 import { drawnIn, notesNow } from "./figure.js";
-import { MEMO_MAX, answerSaid, askText, cleanMemo, draftFrom, isAsk, readReply, targetsOf } from "./stimulus.js";
-import { listsIn } from "./analysis.js";
+import { MEMO_MAX, answerSaid, askText, cleanMemo, isAsk, readReply, targetsOf } from "./stimulus.js";
+import { notesSay } from "./analysis.js";
 import { w, p, flag } from "./figure-set.js";
 
 const GROWS = typeof CSS !== "undefined" && CSS.supports("field-sizing", "content");
@@ -67,7 +67,7 @@ export function openPlayed(src, { kept, only = "", stay = false, applied = () =>
 
   /** Put proposals into the rows that have no words of the teacher; → the questions that got one, and those that kept theirs
    *  (offers: with the proposal under them). */
-  function take(items, by, offers = true) {
+  function take(items, by, { offers = true } = {}) {
     const got = [], stay = [];
     for (const i of items) {
       const x = at.get(i.id), r = x && rows.get(i.id);
@@ -86,21 +86,12 @@ export function openPlayed(src, { kept, only = "", stay = false, applied = () =>
     }
     return { got, stay, all: items.length };
   }
-  /** What the numbers in the notes say, and the lists that have a word for each row. */
-  function fromNotes() {
-    const items = new Map(draftFrom(form, memo.value, only).map(i => [i.id, i]));
-    for (const i of listsIn(form, memo.value, only)) {
-      const had = items.get(i.id);
-      items.set(i.id, had ? { ...had, stimulus: had.stimulus || i.stimulus, answer: had.answer.length ? had.answer : i.answer } : i);
-    }
-    return [...items.values()];
-  }
   /** Notes that have been used already only fill what is still empty. */
   let read1 = null;                                         // the notes that were read last, and whether there was anything in them: { text, some }
   function draft(whole = false) {
     for (const r of rows.values()) back(r);
     read();
-    const r = take(fromNotes(), "draft", memo.value !== kept.used);
+    const r = take(notesSay(form, memo.value, only), "draft", { offers: memo.value !== kept.used });
     read1 = { text: memo.value, some: r.got.length + r.stay.length > 0 };
     if (read1.some) tell("draft", r); else if (said === "draft") say("");
     if (whole) unread();
@@ -120,8 +111,11 @@ export function openPlayed(src, { kept, only = "", stay = false, applied = () =>
   }
   function tell(as, { got, stay, all: n, unknown = [] }) {
     if (only) {
-      const news = got.filter(x => newText(x) || newAnswer(x));
-      say([news.length ? w("c.right.got", { n: news.length }) : !stay.length ? w("c.right.same") : "", stay.length ? w("c.right.stay", { n: stay.length }) : ""].filter(Boolean).join(plain(t("svf.sp"))), { as });
+      const news = got.filter(x => newText(x) || newAnswer(x)), some = new Set(all.flatMap(x => rows.get(x.id).answer)), open = all.filter(x => x.opts.length && !rows.get(x.id).answer.length);
+      // 「上がったのは1、2、4番」, and nothing on the others: how to go on, in words that can be read here
+      const rest = some.size && open.length ? open[0].opts.filter(o => plain(o.label).trim() && !/[、,，。;；／/|｜]/.test(plain(o.label))).sort((a, b) => some.has(a.id) - some.has(b.id))[0] : null;
+      say([news.length ? w("c.right.got", { n: news.length }) : !stay.length ? w("c.right.same") : "", stay.length ? w("c.right.stay", { n: stay.length }) : "",
+        rest ? w("c.right.left", { n: open.length, a: plain(rest.label) }) : ""].filter(Boolean).join(plain(t("svf.sp"))), { as });
       return;
     }
     const some = [...rows.values()].some(r => r.byText === "draft");

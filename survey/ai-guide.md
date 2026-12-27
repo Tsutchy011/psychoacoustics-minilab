@@ -547,7 +547,7 @@ console.log("教員用（教員にだけ伝える）：", SITE + "share.html#s="
 - スライドやメモに書かれていることだけを使い、推測で補わないでください。
 - 人の名前など、個人が分かる内容は書かないでください。
 
-グリッドの行ごとの正解だけを入れるときは、AI を使わない方法もあります。［設問ごと］のカードの［正解を入れる］で、行ごとに選ぶか、次のように書いて貼り付けます。正解の行は、`正答：` のあとに行の順番どおりに並べます。ほかの名前の行（`音程のずれ：`）は、音の説明として読み取ります。
+グリッドの行ごとの正解だけを入れるときは、AI を使わない方法もあります。［設問ごと］のカードの［正解を入れる］で、行ごとに選ぶか、次のように書いて貼り付けます。正解の行は、`正答：` のあとに行の順番どおりに並べます。ほかの名前の行（`音程のずれ：`）は、音の説明として読み取ります。行の番号を使った文（`上がったのは1、2、4番。ほかは下がった。`）や、表計算ソフトからコピーした列も読み取ります。メモから分からない行は空けておくので、表で選んでください。
 
 ```text
 音程のずれ：大 中 大 小
@@ -1106,7 +1106,7 @@ This is for surveys made without `stimulus`, and for changing it later. Under ea
 - Use only what the slides or notes say. Do not guess.
 - Never write names of people or anything that could identify a person.
 
-The right answers of the rows of a grid can also be entered without an AI: "Enter the right answers" on the card of the question (tab "Questions"), by choosing one for each row or by pasting lines such as these. The line of right answers begins with `Answers:` and has one for each row, in their order; a line with another name (`Step:`) is taken as what was played.
+The right answers of the rows of a grid can also be entered without an AI: "Enter the right answers" on the card of the question (tab "Questions"), by choosing one for each row or by pasting lines such as these. The line of right answers begins with `Answers:` and has one for each row, in their order; a line with another name (`Step:`) is taken as what was played. Sentences with the numbers of the rows (`Up in 1, 2 and 4, down in the others.`) and a column copied from a spreadsheet are read, too. Rows that the notes leave open stay open, to be chosen in the table.
 
 ```text
 Step: large medium large small
