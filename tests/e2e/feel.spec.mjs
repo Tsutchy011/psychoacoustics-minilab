@@ -122,6 +122,7 @@ test("a dialog goes from its place with what was in it, and the page behind it t
 test("the large figure and the QR code come out of the button that was pressed, and go back there", async ({ page, baseURL }) => {
   await results(page, baseURL);
   await byId(page, "fig-make-q3").click();
+  await settled(page);                                   // a new figure is drawn once more when it knows its width
   const from = await byId(page, "fig-chart-g1").evaluate(n => { const b = n.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
   await byId(page, "fig-big-g1").evaluate(b => b.click());
   const origin = await page.locator(".sv-fig-large").evaluate(n => getComputedStyle(n).transformOrigin.split(" ").map(parseFloat));
