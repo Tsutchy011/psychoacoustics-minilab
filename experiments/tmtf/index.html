@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script>try{if(localStorage.getItem("pc.theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>時間変調伝達関数（TMTF）の測定 | MiniLab（聴覚心理学 ミニ実験サイト）</title>
+<link rel="icon" type="image/svg+xml" href="../../favicon.svg">
+<link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+<meta name="theme-color" content="#1E3A8A">
+<link rel="stylesheet" href="../../css/tokens.css">
+<link rel="stylesheet" href="../../css/base.css">
+<link rel="stylesheet" href="../../css/pages.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body class="student">
+<div class="wrap narrow">
+  <header class="bar">
+    <a class="crumb" href="../../" data-i18n="nav.list"></a>
+    <div class="seg" role="group" aria-label="Language / 言語">
+      <button type="button" data-lang-btn="ja">日本語</button>
+      <button type="button" data-lang-btn="en">English</button>
+    </div>
+  </header>
+  <p id="demoBanner" class="banner demo" hidden><span data-i18n="demo.bannerStudent"></span> <span id="demoBack"></span></p>
+  <p id="classBanner" class="banner class" hidden></p>
+
+  <section class="xhead">
+    <p class="eyebrow" data-i18n="topic.time"></p>
+    <h1 data-i18n="exp.tmtf.title"></h1>
+    <p class="lead" data-i18n="exp.tmtf.lead"></p>
+    <p data-i18n-html="tmtf.page.how"></p>
+    <p class="hint" data-i18n="tmtf.page.note"></p>
+    <p class="note-warn" data-i18n-html="tmtf.page.warn"></p>
+  </section>
+
+  <section class="step" id="step1">
+    <h2><span class="no">1</span><span data-i18n="tmtf.step1.title"></span></h2>
+    <p data-i18n-html="tmtf.step1.text"></p>
+    <div class="row"><button class="btn" id="testBtn" type="button" data-testid="test-sound"></button></div>
+    <p class="status" id="testStatus" aria-live="polite"></p>
+  </section>
+
+  <section class="step" id="step2">
+    <h2><span class="no">2</span><span data-i18n="tmtf.step2.title"></span></h2>
+    <p data-i18n-html="tmtf.step2.text"></p>
+    <ol>
+      <li data-i18n="tmtf.step2.first"></li>
+      <li data-i18n="tmtf.step2.second"></li>
+    </ol>
+    <div class="listen">
+      <p class="axis" data-i18n="tmtf.map.depth"></p>
+      <div class="map" id="map" role="group" data-i18n-attr="aria-label:tmtf.map.aria"></div>
+      <p class="axis rate" data-i18n="tmtf.map.rate"></p>
+      <div class="waves" aria-hidden="true">
+        <div class="wave" id="wave0"><span data-i18n="tmtf.wave.off"></span><svg></svg></div>
+        <div class="wave" id="wave1"><span data-i18n="tmtf.wave.on"></span><svg></svg></div>
+      </div>
+      <p class="chosen" id="chosen"></p>
+      <p class="status two" id="mapStatus" aria-live="polite"></p>
+    </div>
+    <p data-i18n="tmtf.step2.after"></p>
+  </section>
+
+  <section class="step" id="step3">
+    <h2><span class="no">3</span><span data-i18n="tmtf.step3.title"></span></h2>
+    <p data-i18n-html="tmtf.step3.text"></p>
+    <p data-i18n-html="tmtf.step3.text2"></p>
+    <p class="label" id="ratesLabel" data-i18n="tmtf.rates"></p>
+    <div class="fcs" id="rates" role="group" aria-labelledby="ratesLabel"></div>
+    <div class="run">
+      <button class="btn primary" id="startBtn" type="button" data-testid="start"></button>
+      <button class="btn" id="abortBtn" type="button" data-testid="abort" data-i18n="tmtf.abort" disabled></button>
+    </div>
+    <p class="status two" id="status" aria-live="polite"></p>
+    <div class="ans" id="answers" role="group" data-i18n-attr="aria-label:tmtf.ans"></div>
+    <p class="feedback" id="feedback" aria-live="polite"></p>
+    <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+    <p class="progress" id="progress"></p>
+  </section>
+
+  <section class="step" id="step4">
+    <h2><span class="no">4</span><span data-i18n="tmtf.step4.title"></span></h2>
+    <p data-i18n="tmtf.step4.text"></p>
+    <div id="plot" class="chart" role="img"></div>
+    <p class="key" id="key" aria-hidden="true"></p>
+    <div id="doneNote" class="stack" hidden>
+      <p class="mine" id="mine"></p>
+      <ul>
+        <li data-i18n-html="tmtf.read.point"></li>
+        <li data-i18n-html="tmtf.read.line"></li>
+        <li data-i18n-html="tmtf.read.shape"></li>
+        <li data-i18n-html="tmtf.read.name"></li>
+      </ul>
+      <p class="hint" data-i18n="tmtf.read.note"></p>
+      <div class="row"><button class="btn" id="mapBtn" type="button" data-testid="to-map" data-i18n="tmtf.toMap"></button></div>
+    </div>
+    <div class="tablewrap">
+      <table class="tbl" id="table">
+        <thead><tr><th data-i18n="tmtf.th.rate"></th><th data-i18n="tmtf.th.depth"></th><th data-i18n="tmtf.th.db"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="status" id="todo" hidden></p>
+    <div id="send"></div>
+    <div class="row"><button class="btn" id="clearBtn" type="button" data-testid="clear" data-i18n="tmtf.clear"></button></div>
+    <div id="clearAsk" class="confirm" hidden>
+      <span data-i18n="tmtf.clearAsk"></span>
+      <button id="clearYes" class="btn danger solid" type="button" data-testid="clear-yes" data-i18n="tmtf.clearYes"></button>
+      <button id="clearNo" class="btn" type="button" data-testid="clear-no" data-i18n="share.cancel"></button>
+    </div>
+    <p class="status" id="note" aria-live="polite"></p>
+  </section>
+
+  <p class="hint" data-i18n-html="tmtf.about"></p>
+  <p class="hint" data-i18n-html="tmtf.ref"></p>
+  <footer class="site"><p data-i18n="exp.footer"></p></footer>
+</div>
+</body>
+</html>

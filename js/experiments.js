@@ -25,6 +25,8 @@ export const EXPERIMENTS = [
     kw: "結合音 歪み 差音 2f1-f2 2f₁−f₂ 非線形 耳音響放射 DPOAE distortion product" },
   { id: "gap_detection", topic: "time", minutes: 15, needs: "earphones", method: "afc2", collect: true, ready: true,
     kw: "ギャップ検知 時間分解能 無音区間 2AFC 上下法 gap detection temporal resolution" },
+  { id: "tmtf", topic: "time", minutes: 15, needs: "earphones", method: "afc3", collect: true, ready: true,
+    kw: "TMTF 時間変調伝達関数 振幅変調 AM 変調検知閾 変調周波数 変調深度 時間分解能 3AFC 上下法 強制選択 temporal modulation transfer function amplitude modulation detection Viemeister" },
   { id: "localization", topic: "space", minutes: 20, needs: "earphones", method: "afc6", collect: true, ready: true,
     kw: "音源定位 方向 前後誤判定 前後の混同 ITD ILD HRTF 頭部伝達関数 ダミーヘッド KU100 SADIE 両耳 front-back confusion" },
   { id: "srm", topic: "space", minutes: 20, needs: "earphones", method: "speech", collect: true, ready: true,

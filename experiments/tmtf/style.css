@@ -1,0 +1,67 @@
+/* TMTF page: the map of sounds (rate across, depth down, shallow on top), the two waveforms, the rates to measure, the
+   three answer buttons and the student's own TMTF. Colours from css/tokens.css: a sound is blue, what sounds now and what
+   the student measured is orange. */
+.listen { display: flex; flex-direction: column; gap: 0.35rem; width: 100%; max-width: 32.5rem; align-self: center; }
+.axis { font-size: var(--step--1); color: var(--muted); }
+.axis.rate { text-align: center; padding-left: 3rem; }
+.map { position: relative; display: grid; grid-template-columns: 2.75rem repeat(4, minmax(0, 1fr)); gap: 4px; font-variant-numeric: tabular-nums; }
+.map .lab { align-self: center; padding-right: 0.2rem; font-size: var(--step--1); line-height: 1.3; text-align: right; color: var(--muted); white-space: nowrap; }
+.map .col { font-size: var(--step--1); line-height: 1.4; text-align: center; color: var(--muted); white-space: nowrap; }
+.map small { display: block; font-size: 0.75rem; }
+.cell {
+  appearance: none; height: 2.9rem; margin: 0; padding: 0 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper);
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) { .cell:hover { border-color: var(--navy); } }
+.cell svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+.cell path { fill: var(--blue); fill-opacity: 0.55; }
+.cell.heard { background: var(--soft); }
+.cell[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+/* The student's own line over the map, once all rates are measured */
+.over { position: absolute; inset: 0; grid-area: 1 / 2 / 7 / 6; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.over path { fill: none; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.over .halo { stroke: var(--paper); }
+.over .own { stroke: var(--accent); }
+
+.waves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-top: 0.4rem; }
+.wave { min-width: 0; padding: 0.2rem 0.4rem 0.4rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--chart-bg); color: var(--muted); font-size: var(--step--1); text-align: center; }
+.wave.on { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 700; }
+.wave svg { display: block; width: 100%; height: 4.75rem; }
+.wave path { fill: none; stroke: var(--dot); stroke-width: 0.7; }
+.wave path.env { stroke: var(--blue); stroke-width: 1.5; }
+.wave path.env.fine { stroke-width: 0.8; }
+.chosen { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.status.two { min-height: 3.2em; }
+
+.step .label { margin-bottom: -0.35rem; font-size: var(--step--1); color: var(--muted); }
+.fcs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.fc { flex-direction: column; gap: 0; padding: 0.3rem 0.2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fc[aria-pressed="true"] { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); font-weight: 700; }
+.fc .mark { font-size: var(--step--1); font-weight: 400; color: var(--muted); }
+.fc.done .mark { color: var(--ok); font-weight: 700; }
+
+/* The answer buttons keep their place from question to question: what stands above them has a fixed height */
+.run { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; width: 100%; max-width: 24rem; align-self: center; }
+.run .btn { padding-inline: 0.2rem; }
+.ans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; }
+.ans .btn { flex-direction: column; gap: 0.1rem; min-height: 5.25rem; padding-inline: 0.2rem; font-size: 1.5rem; font-weight: 700; }
+.ans .btn small { font-size: var(--step--1); font-weight: 400; color: var(--muted); }
+/* The interval that sounds now, the answer given, and the right one: clear although the buttons cannot be pressed */
+.ans .btn.playing { opacity: 1; background: var(--accent-soft); border-color: var(--accent); }
+.ans .btn.picked { opacity: 1; border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.ans .btn.right { opacity: 1; background: var(--ok-soft); border-color: var(--ok); }
+.feedback { min-height: 1.75em; text-align: center; font-weight: 700; }
+.meter { width: 100%; max-width: 24rem; height: 6px; align-self: center; border-radius: 999px; background: var(--pill); overflow: hidden; }
+.meter i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s; }
+.progress { min-height: 1.5em; text-align: center; font-size: var(--step--1); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.key { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.15rem 1rem; font-size: var(--step--1); color: var(--muted); }
+.key span { display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
+.key svg { flex: none; }
+.mine { font-weight: 700; }
+
+/* The result string: lines end between the values, not inside a number */
+.sendbox .value { word-break: normal; overflow-wrap: anywhere; }
+/* On a narrow screen the headings take two lines, rather than the table a scroll bar */
+#table th { white-space: normal; }
+@media (max-width: 23rem) { #table :is(th, td) { padding-inline: 0.45rem; } }

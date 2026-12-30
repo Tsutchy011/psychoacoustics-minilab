@@ -22,7 +22,7 @@ Short hearing experiments for class. Students use their own phones; the class re
 - **Hand out again next year:** the teacher's browser keeps a copy of what was handed out (questions, the settings of figures and analyses by condition, the steps of lesson packs; no answers, no keys). *Hand out again* on *My classes* fills in the form as last time and makes new class codes. All copies can be saved to one file and read on another computer.
 - **The same list on your other computers and phones** (teacher code, `teacher.html`): make a code of 20 characters, type it once on another device, and *My classes* (what you handed out, saved surveys, copies, settings of the results pages) is the same on all of them. No sign-up and no email address. The list is encrypted in the browser before it is stored; the code is never sent to the server. Everything goes on without a connection and is joined when there is one again; a survey that was changed on two devices stays in both versions. On a shared classroom computer the list is in one tab only, and is gone when you press *Finish*, close the tab, or do not use it for 2 hours. Nobody can restore a lost code, so write it down.
 
-All 12 experiments are ready. Sound localization uses SADIE II HRIRs; SRM and the reverberation experiment have Japanese and English words.
+All 13 experiments are ready. Sound localization uses SADIE II HRIRs; SRM and the reverberation experiment have Japanese and English words.
 
 ## Try it on your computer
 

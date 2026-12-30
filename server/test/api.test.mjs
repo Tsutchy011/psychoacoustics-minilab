@@ -175,6 +175,7 @@ test("submit: wrong shapes are 400 for several experiments", async () => {
   const cases = {
     magnitude: ["8,12,16,20,14,10,8,22,15", "a,b,c", "8,12,16,20,14,10,8,22,15,11,3", "未実施"],
     gap_detection: [MAG, "wide: 3.5 ms", "wide:3.5"],
+    tmtf: [MAG, "4Hz:-25.1", "4Hz:3dB", "4Hz:-25.1dB 16Hz:-24.8dB"],
     localization: ["wide:72/12/2/123456123456123457", "wide:72/12", "front:1"],
     reverb: ["steady_dry:40, mod_dry:80", "mod_rev:45, steady_dry:40, mod_dry:80"],
     equal_loudness: ["125:12"],
@@ -186,7 +187,7 @@ test("submit: wrong shapes are 400 for several experiments", async () => {
       assert.equal(r.status, 400, `${exp}: ${value}`);
     }
   }
-  const ok = { gap_detection: "wide: 3.5ms, nb500: 12.0ms", localization: "wide:72/12/2/112233445566111222,low:50/18/40", reverb: "steady_dry:40, mod_dry:80, mod_rev:45" };
+  const ok = { gap_detection: "wide: 3.5ms, nb500: 12.0ms", tmtf: "4Hz:-25.1dB, 16Hz:-24.8dB, 64Hz:-20.2dB, 256Hz:0dB", localization: "wide:72/12/2/112233445566111222,low:50/18/40", reverb: "steady_dry:40, mod_dry:80, mod_rev:45" };
   for (const [exp, value] of Object.entries(ok)) {
     const s = await newSession(env, { exp });
     const r = await post(env, `/v1/sessions/${s.sid}/submit`, { device: dev(2), value });

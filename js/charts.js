@@ -122,7 +122,7 @@ export function chartSvg(recs, st, spec, { width = 700, t, pal = LIGHT } = {}) {
   if (!vals.length) vals = log ? [1, 10] : [0, 10];
   const niceStep = span => [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(k => span / k <= 8) || 2000;
   let lo, hi, step;
-  if (ch.yRange) { [lo, hi] = ch.yRange; step = niceStep(hi - lo); }
+  if (ch.yRange) { [lo, hi] = ch.yRange; step = ch.yStep || niceStep(hi - lo); }
   else if (log) {
     lo = Math.pow(10, Math.floor(Math.log10(Math.min(...vals)) * 2) / 2);
     hi = Math.pow(10, Math.ceil(Math.log10(Math.max(...vals)) * 2) / 2);
@@ -143,7 +143,8 @@ export function chartSvg(recs, st, spec, { width = 700, t, pal = LIGHT } = {}) {
     const [a, b] = ch.xScale === "erb" ? ch.xRange : ch.xRange.map(tf);
     cPos = x => (tf(x) - a) / (b - a);
   }
-  const vPos = v => (vT(v) - vT(lo)) / (vT(hi) - vT(lo));
+  // flip: the smallest value on top (thresholds that are better the smaller they are, drawn like a transfer function)
+  const vPos = v => { const p = (vT(v) - vT(lo)) / (vT(hi) - vT(lo)); return ch.flip ? 1 - p : p; };
   const clampV = v => Math.min(hi, Math.max(lo, v));
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
   const P = (c, v) => (ch.swap ? [m.l + vPos(v) * pw, m.t + (1 - cPos(c)) * ph] : [m.l + cPos(c) * pw, m.t + (1 - vPos(v)) * ph]);
@@ -267,7 +268,8 @@ export function chartSvg(recs, st, spec, { width = 700, t, pal = LIGHT } = {}) {
         const [x, y] = P(r.x, r.v);
         s += `<circle cx="${x}" cy="${y}" r="${r.fixed ? 4.5 : 6}" fill="${r.fixed ? c : pal.chartBg}" stroke="${c}" stroke-width="2.5"/>`;
         if (!r.fixed && plotS.length === 1) {
-          s += `<text x="${x + 9}" y="${y + 4}" font-size="${fN + 1}" fill="${pal.ink}" font-weight="700" paint-order="stroke" stroke="${pal.chartBg}" stroke-width="3">${log ? fmt(r.v) : signed(Math.round(r.v))}</text>`;
+          const ty = ch.flip ? Math.max(m.t + fN, y - 7) : y + 4;    // above a line that falls to the right
+          s += `<text x="${x + 9}" y="${ty}" font-size="${fN + 1}" fill="${pal.ink}" font-weight="700" paint-order="stroke" stroke="${pal.chartBg}" stroke-width="3">${log ? fmt(r.v) : signed(Math.round(r.v))}</text>`;
         }
       }
     });

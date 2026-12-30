@@ -14,6 +14,8 @@ export const FORMATS = {
   ptc: String.raw`\d+:-?\d+(?:\s*,\s*\d+:-?\d+){6}`,
   combination_tone: String.raw`\d+/\d+:(?:${NUM}|-)(?:\s*,\s*\d+/\d+:(?:${NUM}|-)){3}`,
   gap_detection: String.raw`\w+:\s*${NUM}ms(?:\s*,\s*\w+:\s*${NUM}ms)?`,
+  // rate: 20 log m (100% = 0 dB); one to four rates
+  tmtf: String.raw`\d+Hz:(?:-${NUM}|0)dB(?:\s*,\s*\d+Hz:(?:-${NUM}|0)dB){0,3}`,
   // wide/low/high: hit% / left-right error (deg) / front-back confusions (%) [/ 18 answer digits]
   localization: String.raw`\w+:\d+/\d+/\d+(?:/[1-6]{18})?(?:\s*,\s*\w+:\d+/\d+/\d+(?:/[1-6]{18})?){0,2}`,
   srm: String.raw`az\d+[+-]?\d+:\d+(?:\s*,\s*az\d+[+-]?\d+:\d+)*(?:\s*,\s*SRM:-?${NUM})?`,
