@@ -13,7 +13,9 @@ const chromium = process.env.PW_CHANNEL ? { ...devices["Desktop Chrome"], channe
 
 export default defineConfig({
   testDir: "tests/e2e",
-  timeout: 30_000,
+  // One test, from its start to its end. GitHub's machines need up to ten times as long for WebKit as a Mac (the longest
+  // tests took 18 to 31 s there, depending on the machine of the day); what a test expects has its own limits.
+  timeout: process.env.CI ? 60_000 : 30_000,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: { baseURL: `http://127.0.0.1:${PORT}/`, locale: "ja-JP", trace: "retain-on-failure" },
