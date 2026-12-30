@@ -250,6 +250,22 @@ test("what the teacher sets on a step's own page counts here, and the layout cho
   expect(told.bytes.equals(plainExp.bytes)).toBe(false);
 });
 
+test("a button pressed right after another one, and held down for a moment, does its work", async ({ page, baseURL }) => {
+  // The card is drawn anew when the press that closes the dialog is over: not under the next press, which would be lost
+  const sv = await survey(page, baseURL, FORM, ROWS.map(r => r.answers)), steps = [sv];
+  await openPack(page, await packOf(page, baseURL, steps), steps);
+  await byId(page, "pack-pic-1-choose").click();
+  await byId(page, "sheet-close").click({ trial: true });                                  // the dialog has opened, and is at rest
+  const middle = b => [b.x + b.width / 2, b.y + b.height / 2], next = middle(await byId(page, "pack-pic-1-3").boundingBox());
+  await page.mouse.click(...middle(await byId(page, "sheet-close").boundingBox()));
+  await page.mouse.move(...next);
+  await page.mouse.down();
+  await expect(byId(page, "sheet-dialog")).toHaveCount(0);
+  await page.waitForTimeout(250);
+  const [f] = await Promise.all([page.waitForEvent("download"), page.mouse.up()]);
+  expect(f.suggestedFilename().normalize("NFC")).toContain("環境音クイズ");
+});
+
 test("before anybody has answered, one sentence; what comes in is there without a reload", async ({ page, baseURL }) => {
   const sv = await survey(page, baseURL, FORM, []), ex = await experiment(page, baseURL, "streaming", 0), steps = [sv, ex];
   await openPack(page, await packOf(page, baseURL, steps), steps);

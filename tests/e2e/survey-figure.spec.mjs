@@ -225,6 +225,24 @@ test("answers that arrive are drawn at once, and nobody's typing is disturbed", 
   expect(await label(page, "g1")).toContain("回答者 12人");
 });
 
+test("a button pressed right after another press, and held down while an answer comes in, does its work", async ({ page, baseURL }) => {
+  // The figures are drawn anew when nothing is pressed any more: not under the second press, which would be lost
+  const sv = await handOut(page, baseURL);
+  await openResults(page, sv);
+  await byId(page, "tab-figs").click();
+  const idea = byId(page, "fig-idea").first(), middle = b => [b.x + b.width / 2, b.y + b.height / 2];
+  await idea.click({ trial: true });                                                       // in its place, and at rest
+  const next = middle(await idea.boundingBox());
+  await page.mouse.click(...middle(await byId(page, "fig-ideas").locator("p.hint").first().boundingBox()));
+  await page.mouse.move(...next);
+  await page.mouse.down();
+  await answer(page, baseURL, sv, 20, { q1: "o0", q3: 5 });
+  await expect(page.locator("#countN")).toHaveText(String(ROWS.length + 1), { timeout: 12_000 });
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await expect(byId(page, "fig-card-g1")).toBeVisible();
+});
+
 test("the result in one's own words, and the files: pictures, a drawing, numbers, everything in one", async ({ page, baseURL }) => {
   await openResults(page, await handOut(page, baseURL));
   await byId(page, "fig-make-q3").click();

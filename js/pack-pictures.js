@@ -34,8 +34,9 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}${pad2(d.g
 export function packPictures(node, { steps, pack, errorText }) {
   // items: the answers, null until they are here; n: how many had answered then; data: what the figures are made from
   const list = steps.map((s, i) => ({ ...s, no: i + 1, items: null, n: -1, at: 0, config: {}, form: null, spec: null, data: null, src: null, why: "", gone: false, reading: null }));
-  let dlg = null, held = false, stale = false, closed = false;
-  const hold = () => { held = true; };                      // no button is replaced between press and release
+  let dlg = null, held = false, stale = false, closed = false, freeing = 0;
+  // No button is replaced between press and release; the end of the press before does not end this one
+  const hold = () => { clearTimeout(freeing); held = true; };
 
   // ---------------------------------------------------------------- the answers
 
@@ -178,7 +179,7 @@ export function packPictures(node, { steps, pack, errorText }) {
     ]));
   }
   node.addEventListener("pointerdown", hold);
-  const letGo = () => { if (held) setTimeout(() => { held = false; if (stale) redraw(); }, 80); };
+  const letGo = () => { if (!held) return; clearTimeout(freeing); freeing = setTimeout(() => { held = false; if (stale) redraw(); }, 80); };
   addEventListener("pointerup", letGo, true);
   addEventListener("pointercancel", letGo, true);
 

@@ -214,10 +214,12 @@ export function createFigures({
     trials.length ? el("div", { class: "stack tight" }, el("p", { class: "hint" }, w("c.ideas.trials")), el("div", { class: "row" }, trials)) : null));
   ideas.addEventListener("toggle", () => { if (ideas.open && on) drawIdeas(); });
   const node = el("div", { class: "sv-figtab", "data-testid": "figures" }, give, el("div", { class: "sv-fig-top" }, lead, el("div", { class: "row" }, newBtn, allBtn)), madeNote, bars, list, others, ideas);
-  // A control must not be replaced between press and release: new answers wait until then
-  const hold = () => { held = true; };
+  // A control must not be replaced between press and release: new answers wait until then, and the end of the press before
+  // does not end this one
+  let freeing = 0;
+  const hold = () => { clearTimeout(freeing); held = true; };
   node.addEventListener("pointerdown", hold);
-  const letGo = () => { if (held) setTimeout(() => { held = false; if (stale && on) refresh(); }, 80); };
+  const letGo = () => { if (!held) return; clearTimeout(freeing); freeing = setTimeout(() => { held = false; if (stale && on) refresh(); }, 80); };
   addEventListener("pointerup", letGo, true);
   addEventListener("pointercancel", letGo, true);
   // Pictures are drawn anew for another width, after the observer is done: a new picture changes the height at once
